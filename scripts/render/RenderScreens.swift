@@ -258,7 +258,9 @@ enum RenderScreens {
         NSApplication.shared.setActivationPolicy(.prohibited)
         if arguments[1] == "timing" {
             Timing.run()
+            ChartChecks.timing()
         } else if arguments[1] == "clicks" {
+            ChartChecks.clicks()
             Clicks.run()
         } else {
             try render(into: folder, language: arguments[3])

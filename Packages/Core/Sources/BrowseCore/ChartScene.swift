@@ -110,6 +110,17 @@ public struct ChartScene: Sendable {
         _ kind: ChartKind, of browser: BrowserModel, size: CGSize, text: ChartText,
         otherDataName: String
     ) -> ChartScene {
+        make(
+            kind, of: browser, size: size, text: text, otherDataName: otherDataName,
+            minimumAngle: HalfRingLayout.minimumAngle)
+    }
+
+    /// Ölçüm için daha küçük yaylar da çizilebilir / Thinner arcs too, for measurements
+    @MainActor
+    package static func make(
+        _ kind: ChartKind, of browser: BrowserModel, size: CGSize, text: ChartText,
+        otherDataName: String, minimumAngle: Double
+    ) -> ChartScene {
         let folder = browser.shownFolder
         let tree = browser.tree
         func name(_ node: NodeID) -> String {
@@ -151,7 +162,8 @@ public struct ChartScene: Sendable {
                     linkWidth: node.linkWidth)
             }
         case .ring:
-            let layout = HalfRingLayout(of: folder, in: tree, size: size)
+            let layout = HalfRingLayout(
+                of: folder, in: tree, size: size, minimumAngle: minimumAngle)
             ringLayout = layout
             // Halka ölçeği hep 6 halkaya göredir; boş kalan dış halkaların yeri kırpılır
             // The scale is always that of 6 rings; the room of the empty outer ones is cut off

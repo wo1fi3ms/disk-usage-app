@@ -121,7 +121,7 @@ Both layouts can be resized without reading the tree again.
 | Place | Outcome |
 |---|---|
 | Inside the user's home folder, `/Applications`, `/Users/Shared` | Allowed |
-| Second level and below in `~/Library`; dot items at the home root and what is in them; inside `/opt/homebrew` and `/usr/local`; photo libraries; backups in the home folder | Extra confirmation |
+| Second level and below in `~/Library`; dot items at the home root and what is in them; inside `/opt/homebrew` and `/usr/local`; photo libraries; backups on the start-up disk | Extra confirmation |
 | Inside a local external volume without macOS, if the user owns the item | Allowed; extra confirmation if the volume ignores ownership |
 
 Blocked even there: those places and the standard home folders themselves, direct children of `~/Library`, keychains, volume roots, mount points, firmlinks, the inside of packages, what is in the Trash, this app, items the system protects or that are locked, folders with several hard links, and the scanned location itself. On external volumes also `Library`, `System`, `Users` and all dot items at the root, and backups with the folders that hold them. Volumes that are read-only, not local, or not APFS or HFS+ with persistent ids are view only, as is an external volume with macOS on it.

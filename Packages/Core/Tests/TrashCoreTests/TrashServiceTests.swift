@@ -124,6 +124,37 @@ private let systemVolume = MountedVolume(
         #expect(exists(fixture.path("file")))
     }
 
+    /// Taşıma sürerken bırakılan kira: başlayan öğe biter, erişim ondan sonra sona erer, kalanlar
+    /// taşınmaz
+    /// A lease released during a move: the item under way is finished, the access ends after that
+    /// and the rest is not moved
+    @Test func aLeaseReleasedDuringAMoveEndsAfterIt() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        try fixture.file("one", size: 10)
+        try fixture.file("two", size: 10)
+        let current = Mutex<AccessLease?>(nil)
+        let endedEarly = Mutex<[Bool]>([])
+        let trash = fixture.environment.moveToTrash
+        fixture.environment.moveToTrash = { url in
+            let lease = current.withLock { $0 }
+            lease?.release()
+            endedEarly.withLock { $0.append(lease?.hasEnded ?? true) }
+            return try trash(url)
+        }
+        let session = try fixture.session()
+        let items = try session.confirm("one", "two")
+        current.withLock { $0 = session.lease }
+
+        let outcomes = session.move(items)
+
+        #expect(endedEarly.withLock { $0 } == [false])
+        #expect(outcomes[0].destination != nil)
+        #expect(outcomes[1] == .notMoved(.blocked(.notVerified(.accessEnded))))
+        #expect(exists(fixture.path("two")))
+        #expect(session.lease.hasEnded)
+    }
+
     @Test func theLeaseHasToBeForTheScannedLocation() throws {
         let fixture = try ImageFixture()
         defer { fixture.remove() }
@@ -386,6 +417,33 @@ private let systemVolume = MountedVolume(
                 ]))
     }
 
+    /// Eşzamanlama kökü taşınmaz, onu içeren klasör de; içindekiler ek onay ister
+    /// A sync root is not moved, nor is a folder that holds one; what is inside asks first
+    @Test func aSyncRootIsBlockedAndSoIsWhatHoldsIt() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        for folder in ["outer", "outer/deep", "outer/deep/cloud", "outer/deep/cloud/inside"] {
+            try fixture.directory(folder)
+        }
+        let isRoot = Mutex(true)
+        fixture.environment.adjustStatus = { name, status in
+            status.isSyncRoot = name == "cloud" && isRoot.withLock { $0 }
+        }
+        let session = try fixture.session()
+        #expect(try session.verdict("outer/deep/cloud") == .blocked(.syncRoot))
+        #expect(try session.verdict("outer/deep") == .blocked(.containsSyncRoot("cloud")))
+        #expect(try session.verdict("outer") == .blocked(.containsSyncRoot("deep/cloud")))
+        #expect(try session.verdict("outer/deep/cloud/inside").concernKinds == [.synced])
+
+        // Onaydan sonra kök olan klasör de taşınmaz
+        // A folder that became one after the confirmation is not moved either
+        isRoot.withLock { $0 = false }
+        let items = try session.confirm("outer")
+        isRoot.withLock { $0 = true }
+        #expect(
+            session.move(items) == [.notMoved(.blocked(.containsSyncRoot("deep/cloud")))])
+    }
+
     @Test func aReasonThatComesUpAfterTheConfirmationIsShownFirst() throws {
         let fixture = try ImageFixture()
         defer { fixture.remove() }
@@ -519,11 +577,41 @@ private let systemVolume = MountedVolume(
         defer { fixture.remove() }
         try fixture.directory("folder")
         let session = try fixture.session()
-        let seen = try session.review("folder")
-        #expect(seen.volumeID != nil)
-        let elsewhere = TrashReview(target: seen.target, verdict: .allowed, volumeID: UUID())
+        var target = try session.review("folder").target
+        #expect(target.volumeID != nil)
+        target.volumeID = UUID()
+        let elsewhere = TrashReview(target: target, verdict: .allowed)
         let outcomes = session.move([try #require(elsewhere.confirmed())])
         #expect(outcomes == [.notMoved(.blocked(.notVerified(.changedSinceScan)))])
+        #expect(exists(fixture.path("folder")))
+    }
+
+    /// Taramadan sonra aynı yere gerçekten başka bir disk takılır. Eski taramanın biriminden
+    /// başka her şey yeni disktekiyle aynı olsa da öğe önerilmez.
+    /// Another disk is really attached at the same place after the scan. The item is not offered
+    /// even when everything but the volume of the old scan is as on the new disk.
+    @Test func aDiskReplacedSinceTheScanIsBlockedInTheReview() throws {
+        let fixture = try ImageFixture(ownVolume: "APFS")
+        defer { fixture.remove() }
+        try fixture.directory("folder")
+        let old = try fixture.session()
+        let node = try old.node("folder")
+        #expect(try old.verdict("folder") == .allowed)
+        let confirmed = try old.confirm("folder")
+
+        try fixture.replaceVolume()
+        try fixture.directory("folder")
+
+        let changed = TrashVerdict.blocked(.notVerified(.changedSinceScan))
+        #expect(try old.verdict("folder") == changed)
+        #expect(old.move(confirmed) == [.notMoved(.blocked(.notVerified(.changedSinceScan)))])
+        let new = try fixture.session()
+        #expect(try new.verdict("folder") == .allowed)
+        for volumeID in [old.scanned.volumeID(of: node), nil] {
+            let tree = RelabelledTree(base: new.scanned, volumeID: volumeID)
+            let reviews = new.service.review([try new.node("folder")], in: tree, lease: new.lease)
+            #expect(reviews.map(\.verdict) == [changed])
+        }
         #expect(exists(fixture.path("folder")))
     }
 

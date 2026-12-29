@@ -41,7 +41,10 @@ private struct HomeFixture {
         [
             "Documents", "Library", "Library/Keychains", "Library/Caches", "Library/Caches/App",
             ".ssh", ".Trash", "Tool.app", "Tool.app/Contents", "Projects", "Projects/.git",
-            "Library/CloudStorage", "Library/CloudStorage/Provider", "Bundle", "Bundle/part",
+            "Library/CloudStorage", "Library/CloudStorage/Provider",
+            "Library/CloudStorage/Provider/folder", "Library/Mobile Documents",
+            "Library/Mobile Documents/com~apple~CloudDocs",
+            "Library/Mobile Documents/com~apple~CloudDocs/folder", "Bundle", "Bundle/part",
         ],
         files: [
             "Documents/file", "Library/Keychains/login", ".ssh/key", ".Trash/old",
@@ -63,7 +66,9 @@ private struct HomeFixture {
         "Library/Caches": .libraryFolder, "Library/Keychains": .keychains,
         "Library/Keychains/login": .keychains, ".Trash": .alreadyInTrash,
         ".Trash/old": .alreadyInTrash, "Tool.app/Contents": .insidePackage,
-        "Bundle/part": .insidePackage,
+        "Bundle/part": .insidePackage, "Library/CloudStorage": .libraryFolder,
+        "Library/CloudStorage/Provider": .syncRoot,
+        "Library/Mobile Documents/com~apple~CloudDocs": .syncRoot,
     ]
     for (path, reason) in blocked {
         #expect(try home.verdict(path) == .blocked(reason), "\(path)")
@@ -71,10 +76,24 @@ private struct HomeFixture {
     #expect(try home.verdict("Library/Caches/App").concernKinds == [.insideLibrary])
     #expect(try home.verdict(".ssh").concernKinds == [.hiddenHomeItem])
     #expect(try home.verdict(".ssh/key").concernKinds == [.hiddenHomeItem])
-    #expect(
-        try home.verdict("Library/CloudStorage/Provider").concernKinds == [
-            .synced, .insideLibrary,
-        ])
+    for folder in ["CloudStorage/Provider", "Mobile Documents/com~apple~CloudDocs"] {
+        #expect(
+            try home.verdict("Library/" + folder + "/folder").concernKinds == [
+                .synced, .insideLibrary,
+            ])
+    }
+}
+
+/// Bulut klasörlerinin yeri bir bağla başka yere alınmışsa kimliğinden tanınır
+/// If the place of the cloud folders was moved elsewhere with a link, its identity tells
+@Test func cloudFoldersBehindALinkAreSyncRoots() throws {
+    let home = try HomeFixture(["Library", "clouds", "clouds/Provider", "clouds/Provider/folder"])
+    defer { home.tree.remove() }
+    #expect(try home.verdict("clouds") == .allowed)
+    try home.tree.symbolicLink("home/Library/CloudStorage", to: "../clouds")
+    #expect(try home.verdict("clouds/Provider") == .blocked(.syncRoot))
+    #expect(try home.verdict("clouds") == .blocked(.containsSyncRoot("Provider")))
+    #expect(try home.verdict("clouds/Provider/folder").concernKinds == [.synced])
 }
 
 @Test func theHomePathMayBeSpelledDifferently() throws {

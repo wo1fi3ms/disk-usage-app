@@ -22,7 +22,8 @@ private struct World {
         let library = Self.home + "/Library"
         places.libraryKey = Self.key(library)
         places.keychainsKey = Self.key(library + "/Keychains")
-        places.cloudStorageKey = Self.key(library + "/CloudStorage")
+        places.syncParentKeys = Set(
+            PlaceFacts.syncParents.map { Self.key(library + "/" + $0) })
         places.trashKeys = [Self.key(Self.home + "/.Trash")]
         places.protectedFolders = Set(
             PlaceFacts.standardHomeFolders.map { Self.key(Self.home + "/" + $0) })
@@ -149,13 +150,37 @@ func photoLibrariesNeedConfirmation(path: String) {
                 examples: [".hidden.photoslibrary", "a/One.photoslibrary"]))
 }
 
-@Test func cloudStorageAlwaysAddsTheWarning() {
+@Test(arguments: ["CloudStorage/Provider", "Mobile Documents/com~apple~CloudDocs"])
+func cloudFoldersAreBlockedAndWhatIsInThemAsksFirst(folder: String) {
     #expect(
-        World().inHome("Library/CloudStorage/Provider/file").concernKinds == [
-            .synced, .insideLibrary,
-        ])
+        World().inHome("Library/" + folder + "/file").concernKinds == [.synced, .insideLibrary])
+    #expect(World().inHome("Library/" + folder) == .blocked(.syncRoot))
+    // Yazımı farklı, kimliği tanınmayan klasör / Spelled differently, with an unknown identity
+    var world = World()
+    world.places.syncParentKeys = []
+    #expect(world.inHome(("Library/" + folder).uppercased()) == .blocked(.syncRoot))
+    // Yalnızca kimliği tanınan klasör / Known by its identity only
+    let parent = "/Library/" + folder.split(separator: "/")[0]
+    let moved = World().verdict(World.home + "/Elsewhere/item") {
+        $0.ancestors[3].key = World.key(World.home + parent)
+    }
+    #expect(moved == .blocked(.syncRoot))
+}
+
+@Test func theMarkOfTheSystemMakesASyncRootAnywhere() {
+    #expect(
+        World().verdict(World.home + "/Projects") {
+            $0.isSyncRoot = true
+            $0.flags = UInt32(UF_IMMUTABLE)
+        } == .blocked(.syncRoot))
+    #expect(
+        World.onExternal().verdict(World.external + "/cloud") { $0.isSyncRoot = true }
+            == .blocked(.syncRoot))
+}
+
+@Test func theCloudFolderAddsTheWarningByItsIdentityToo() {
     // Kimliğinden de tanınır / It is known by its identity too
-    let verdict = World().verdict(World.home + "/Elsewhere/file") {
+    let verdict = World().verdict(World.home + "/Elsewhere/Provider/file") {
         $0.ancestors[3].key = World.key(World.home + "/Library/CloudStorage")
     }
     #expect(verdict.concernKinds == [.synced])

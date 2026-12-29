@@ -113,7 +113,7 @@ struct TrashPolicy {
             note(.backup)
         }
         // Bulut klasörü uyarıyı yalnızca ekler / The cloud folder only ever adds the warning
-        if item.sync.isSynced || isInsideCloudStorage {
+        if item.sync.isSynced || isInSyncParent(directly: false) {
             note(.synced)
         }
         if item.sync.isShared {
@@ -165,6 +165,10 @@ struct TrashPolicy {
         }
         if item.flags & ItemFacts.systemFlags != 0 {
             return .systemProtected
+        }
+        // Kilitten önce: kilidini açmak işe yaramaz / Before the lock: unlocking it is no use
+        if item.isSyncRoot || isInSyncParent(directly: true) {
+            return .syncRoot
         }
         if item.flags & ItemFacts.lockedFlag != 0 {
             return .locked
@@ -296,10 +300,16 @@ struct TrashPolicy {
             || item.ancestors.contains { $0.key == places.libraryKey }
     }
 
-    private var isInsideCloudStorage: Bool {
-        placesBelowHome.contains {
-            $0.count > 2 && NameFolding.fold($0[0]) == "library"
-                && NameFolding.fold($0[1]) == "cloudstorage"
-        } || item.ancestors.contains { $0.key == places.cloudStorageKey }
+    /// Bulut klasörlerinin durduğu bir yerde; `directly` ise onlardan biri
+    /// In a place that holds cloud folders; with `directly`, one of these itself
+    private func isInSyncParent(directly: Bool) -> Bool {
+        let folders = directly ? item.ancestors.suffix(1) : item.ancestors[...]
+        return folders.contains { places.syncParentKeys.contains($0.key) }
+            || placesBelowHome.contains { below in
+                (directly ? below.count == 3 : below.count > 2)
+                    && PlaceFacts.syncParents.contains {
+                        PathComponents.startsFolded(below, with: ["Library", $0])
+                    }
+            }
     }
 }

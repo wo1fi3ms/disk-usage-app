@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import ScanCore
+import VolumeInfo
 
 /// Diskteki bir öğenin şu anki durumu; bağlar izlenmez.
 /// The present state of an item on disk; links are not followed.
@@ -171,18 +172,7 @@ struct OpenFolder: ~Copyable {
 
     /// Birimin UUID'si; yoksa `nil` / The UUID of the volume; `nil` if it has none
     func volumeID() -> UUID? {
-        var request = attrlist()
-        request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
-        request.volattr =
-            attrgroup_t(truncatingIfNeeded: ATTR_VOL_INFO) | attrgroup_t(ATTR_VOL_UUID)
-        var result: (length: UInt32, id: uuid_t) = (0, UUID_NULL)
-        let size = MemoryLayout.size(ofValue: result)
-        guard fgetattrlist(descriptor, &request, &result, size, 0) == 0,
-            result.length == UInt32(size), uuid_is_null(&result.id) == 0
-        else {
-            return nil
-        }
-        return UUID(uuid: result.id)
+        Volumes.id(ofOpenFolder: descriptor)
     }
 
     /// Girdi adları; yarım liste hata sayılır / The entry names; a partial list is an error

@@ -107,6 +107,9 @@ public enum BlockReason: Hashable, Sendable {
     case alreadyInTrash
     case insidePackage
     case thisApplication
+    /// Eşzamanlanan bir alanın kökü: iCloud Drive ya da bir bulut klasörünün kendisi
+    /// The root of a synced area: iCloud Drive, or a cloud folder itself
+    case syncRoot
 
     // Birim / Volume
     case networkVolume
@@ -139,6 +142,7 @@ public enum BlockReason: Hashable, Sendable {
     case containsProtectedFolder(String)
     case containsThisApplication
     case containsLinkedFolder(String)
+    case containsSyncRoot(String)
 
     /// Denetlenemeyen öğe taşınmaz / An item that cannot be checked is not moved
     case notVerified(InspectionFailure)

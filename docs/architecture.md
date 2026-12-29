@@ -30,11 +30,12 @@ Everything that reads files (scan, freed space, volume measurement) takes an `Ac
 - one array of 56-byte nodes: allocated and logical size, parent, first child, child count, name offset and length, flags, volume index, inode and modification time;
 - one UTF-8 name store, limited to 4 GB (a larger tree is an error);
 - a volume table with the device numbers;
-- the groups of hard links, and the mount points inside the scanned location that were not crossed.
+- the groups of hard links, and the mount points inside the scanned location that were not crossed;
+- two volume UUIDs, read from open folders during the scan: that of the scanned location, and that of the volume firmlinks lead to. The System and Data volumes of the start-up disk share a device number, so the volume table cannot tell them apart. A volume without a UUID has none here either.
 
 The children of a folder are adjacent in the node array. Full paths are not stored; they are rebuilt from the parents.
 
-Code outside the tree's construction reads it through `TreeReading` (children, parent, name, sizes, flags, identity, path), so that a later layer can wrap a tree and change what is seen.
+Code outside the tree's construction reads it through `TreeReading` (children, parent, name, sizes, flags, identity, volume UUID, path), so that a later layer can wrap a tree and change what is seen.
 
 A node's identity is its device, inode, modification time, kind (folder, file, symbolic link or other) and data length at scan time. A wrapper passes it on unchanged even where it changes sizes.
 
@@ -150,19 +151,21 @@ Both layouts can be resized without reading the tree again.
 | Second level and below in `~/Library`; dot items at the home root and what is in them; inside `/opt/homebrew` and `/usr/local`; photo libraries; backups on the start-up disk | Extra confirmation |
 | Inside a local external volume without macOS, if the user owns the item | Allowed; extra confirmation if the volume ignores ownership |
 
-Blocked even there: those places and the standard home folders themselves, direct children of `~/Library`, keychains, volume roots, mount points, firmlinks, the inside of packages, what is in the Trash, this app, items the system protects or that are locked, folders with several hard links, and the scanned location itself. On external volumes also `Library`, `System`, `Users` and all dot items at the root, and backups with the folders that hold them. Volumes that are read-only, not local, or not APFS or HFS+ with persistent ids and a UUID are view only, as is an external volume with macOS on it or with a Time Machine backup in the APFS layout.
+Blocked even there: those places and the standard home folders themselves, direct children of `~/Library`, the root of a synced area (see below), keychains, volume roots, mount points, firmlinks, the inside of packages, what is in the Trash, this app, items the system protects or that are locked, folders with several hard links, and the scanned location itself. On external volumes also `Library`, `System`, `Users` and all dot items at the root, and backups with the folders that hold them. Volumes that are read-only, not local, or not APFS or HFS+ with persistent ids and a UUID are view only, as is an external volume with macOS on it or with a Time Machine backup in the APFS layout.
 
 The path is read back from the open descriptor of the parent folder. To be blocked, a match by name (ignoring case, Unicode form and invisible characters) or by device and inode is enough; to be allowed, the path must match byte for byte and the folder by its identity too. This app is known by its identity at launch, by its path, and, when macOS runs it from a randomized read-only location, by its inode alone; if it was not found at launch, nothing is moved.
 
-**Subtree.** The folder is read again from disk. A mount point, a protected folder, this app or a folder with several hard links inside blocks the move. Running applications, protected or locked items, backups, photo libraries, synced items and parts that cannot be read ask for extra confirmation, with a count and the first examples. Synced items are found by the attributes of the item, the folders above it and those below; a question the system answers with an error counts as synced; `~/Library/CloudStorage` always adds the warning.
+**Subtree.** The folder is read again from disk. A mount point, a protected folder, this app, the root of a synced area or a folder with several hard links inside blocks the move. Running applications, protected or locked items, backups, photo libraries, synced items and parts that cannot be read ask for extra confirmation, with a count and the first examples. Synced items are found by the attributes of the item, the folders above it and those below; a question the system answers with an error counts as synced.
 
-**Identity.** Just before the move the parent is opened without following any symbolic link, and the parent and the item must be the ones the scan saw (device, inode, kind; size and modification time for everything but folders). The volume must have the UUID it had in the review. A finding that was not confirmed stops that item, even if the number is the same. Once the subtree is read, everything outside it is asked for again and the policy is applied once more; what changes inside the folder after it was read is not noticed. `trashItem` works by path, so a short window remains. That is why the item at the returned location is compared as well, or, if the Trash cannot be read, the path of a descriptor that follows the item:
+**Synced areas.** The root of a synced area is blocked, and so is a folder that holds one: the item marked as a sync root by the system (`EF_IS_SYNC_ROOT`), and every direct child of `~/Library/CloudStorage` (third-party cloud folders) and of `~/Library/Mobile Documents` (iCloud Drive and the folders of apps). What is inside a synced area needs extra confirmation; inside those two folders the warning is always added.
+
+**Identity.** Just before the move the parent is opened without following any symbolic link, and the parent and the item must be the ones the scan saw (device, inode, kind; size and modification time for everything but folders). The volume must have the UUID it had in the scan; a disk that was replaced by another one is refused in the review already. A finding that was not confirmed stops that item, even if the number is the same. Once the subtree is read, everything outside it is asked for again and the policy is applied once more; what changes inside the folder after it was read is not noticed. `trashItem` works by path, so a short window remains. That is why the item at the returned location is compared as well, or, if the Trash cannot be read, the path of a descriptor that follows the item:
 
 - If another item was moved, the remaining work stops. It is put back with `RENAME_EXCL`, which never replaces anything, and checked again.
 - It stays in the Trash, and its location is reported, if the old path is taken, if another folder is there now, or if the item is synced or the system cannot say.
 - If the result cannot be verified, the work stops and the last known location is reported.
 
-The scan does not record the UUID of the volume, so a disk that is replaced between scan and review is noticed only by device, inode and, for files, size and time. Whoever holds a tree has to drop it when its volume is ejected.
+**Access.** `review` and `move` hold the lease while they work. If it is released during a move, the item under way is finished, the rest is not moved, and only then does the access end.
 
 **Overlay** (`TreeOverlay`): wraps a `ScanTree` and implements `TreeReading` without the moved items. Totals and lower-bound marks of the folders above are worked out again, and the size of a removed counted hard link passes to the first link that remains, so the result equals a new scan that does not cover the Trash.
 

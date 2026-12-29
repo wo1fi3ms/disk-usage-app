@@ -91,7 +91,7 @@ func environment(home: String) -> TrashEnvironment {
 /// is not used here.
 final class TestVolume: @unchecked Sendable {
     let tree: FixtureTree
-    let image: MountedImage
+    private var image: MountedImage
     let trash: ImageTrash
 
     init(_ fileSystem: String, ignoresOwnership: Bool = false) throws {
@@ -107,6 +107,14 @@ final class TestVolume: @unchecked Sendable {
             eject(image)
             throw error
         }
+    }
+
+    /// Aynı yere başka bir disk takar. Yalnızca tek testin kendi biriminde.
+    /// Attaches another disk at the same place. Only for the volume of a single test.
+    func replace() throws {
+        eject(image)
+        image = try MountedImage(
+            in: tree, image: "other.dmg", mountPoint: "volume", ignoresOwnership: false)
     }
 
     func remove() {
@@ -197,6 +205,13 @@ final class ImageFixture {
         try tree.file(work + "/" + relative, size: size)
     }
 
+    /// Yeni diskte de aynı çalışma klasörünü açar / Makes the same work folder on the new disk
+    func replaceVolume() throws {
+        try #require(ownsVolume)
+        try volume.replace()
+        try volume.tree.directory(work)
+    }
+
     func mountInside(_ relative: String) throws {
         nested.append(
             try MountedImage(
@@ -219,6 +234,22 @@ final class ImageFixture {
             tree, relative.isEmpty ? work : work + "/" + relative,
             environment: environment ?? self.environment)
     }
+}
+
+/// Taramanın, birimi başka bildirilen hâli / A scan that reports another volume
+struct RelabelledTree: TreeReading {
+    let base: ScanTree
+    let volumeID: UUID?
+
+    var rootPath: String { base.rootPath }
+    var root: NodeID { base.root }
+    func parent(of node: NodeID) -> NodeID? { base.parent(of: node) }
+    func children(of node: NodeID) -> [NodeID] { base.children(of: node) }
+    func name(of node: NodeID) -> String { base.name(of: node) }
+    func sizes(of node: NodeID) -> NodeSizes { base.sizes(of: node) }
+    func flags(of node: NodeID) -> NodeFlags { base.flags(of: node) }
+    func identity(of node: NodeID) -> NodeIdentity { base.identity(of: node) }
+    func volumeID(of node: NodeID) -> UUID? { volumeID }
 }
 
 /// Bir tarama ve üzerindeki servis / A scan and the service on it

@@ -1,3 +1,4 @@
+import Foundation
 import ScanCore
 import Testing
 
@@ -29,6 +30,7 @@ private struct FlaggedTree: TreeReading {
             modificationTime: FileTime(nanosecondsSince1970: 0),
             kind: .folder, dataLength: 0)
     }
+    func volumeID(of node: NodeID) -> UUID? { nil }
 }
 
 /// `item` düğümünün, bir düğümü işaretli ağaçtaki engeli

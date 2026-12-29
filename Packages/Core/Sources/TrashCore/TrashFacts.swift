@@ -95,6 +95,8 @@ struct ItemFacts {
     var ancestors: [AncestorFacts]
     var isMountPoint = false
     var isLinkedFolder = false
+    /// `EF_IS_SYNC_ROOT`
+    var isSyncRoot = false
     /// Öğenin ve üst klasörlerinin / Of the item and the folders above it
     var sync = SyncState()
     /// Ağacın bayraklarından gelen engel / A block that follows from the flags in the tree
@@ -154,7 +156,9 @@ struct PlaceFacts {
     var homePath: String
     var homeKey: FileKey
     var libraryKey: FileKey?
-    var cloudStorageKey: FileKey?
+    /// Doğrudan altındaki her şey bir eşzamanlama kökü olan klasörler
+    /// The folders of which every direct child is a sync root
+    var syncParentKeys: Set<FileKey> = []
     /// Yalnızca kendileri korunan klasörler / Folders of which only they themselves are protected
     var protectedFolders: Set<FileKey> = []
     /// İçindekilerle birlikte korunan klasörler / Folders protected with their contents
@@ -172,6 +176,10 @@ struct PlaceFacts {
         (["opt", "homebrew"], .installedTools),
         (["usr", "local"], .installedTools),
     ]
+
+    /// `~/Library` içinde: üçüncü taraf bulut klasörleri ile iCloud Drive ve uygulama klasörleri
+    /// In `~/Library`: third-party cloud folders, and iCloud Drive with the folders of apps
+    static let syncParents = ["CloudStorage", "Mobile Documents"]
 
     /// Diskteki adları her dilde İngilizcedir / Their names on disk are English in any language
     static let standardHomeFolders = [

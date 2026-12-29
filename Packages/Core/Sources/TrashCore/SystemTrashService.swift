@@ -25,26 +25,29 @@ public struct SystemTrashService: TrashService {
     public func review(
         _ nodes: [NodeID], in tree: any TreeReading, lease: AccessLease
     ) -> [TrashReview] {
+        let hold = try? lease.hold()
+        defer { withExtendedLifetime(hold) {} }
         let inspector = ItemInspector(environment: environment, lease: lease)
         return nodes.map { node in
             let target = TrashTarget(node, in: tree)
             // Ağaçtan bilinen engel için diske bakılmaz
             // A block known from the tree does not need the disk
             if let reason = target.scanBlock {
-                return TrashReview(target: target, verdict: .blocked(reason), volumeID: nil)
+                return TrashReview(target: target, verdict: .blocked(reason))
             }
             do throws(InspectionFailure) {
-                let result = try inspector.inspect(target)
-                return TrashReview(
-                    target: target, verdict: result.verdict, volumeID: result.volumeID)
+                return TrashReview(target: target, verdict: try inspector.inspect(target).verdict)
             } catch {
-                return TrashReview(
-                    target: target, verdict: .blocked(.notVerified(error)), volumeID: nil)
+                return TrashReview(target: target, verdict: .blocked(.notVerified(error)))
             }
         }
     }
 
     public func move(_ items: [ConfirmedItem], lease: AccessLease) -> TrashReport {
+        // Bırakılan kira sonraki denetimleri durdurur, ama erişim taşımanın ortasında bitmez
+        // A released lease stops the checks that follow, but access does not end mid-move
+        let hold = try? lease.hold()
+        defer { withExtendedLifetime(hold) {} }
         let inspector = ItemInspector(environment: environment, lease: lease)
         // Düğüm numarası yalnızca kendi ağacında anlamlıdır, bu yüzden yola bakılır
         // A node number means something in its own tree only, so paths are compared
@@ -98,9 +101,6 @@ public struct SystemTrashService: TrashService {
         }
         environment.didRecheck()
         let opened = try inspector.open(target)
-        guard opened.parent.volumeID() == item.volumeID else {
-            throw .changedSinceScan
-        }
         guard let (_, name) = splitLast(target.path) else {
             throw .unexpectedLocation
         }
@@ -143,11 +143,6 @@ public struct SystemTrashService: TrashService {
             }
         case .allowed:
             break
-        }
-        // Aynı yere bağlanan başka bir diskte aygıt numarası ve inode da aynı olabilir
-        // On another disk mounted at the same place, device number and inode can be the same too
-        guard let id = item.volumeID, id == inspection.volumeID else {
-            return .blocked(.notVerified(.changedSinceScan))
         }
         return nil
     }

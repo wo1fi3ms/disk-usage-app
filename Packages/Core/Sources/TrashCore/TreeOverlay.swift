@@ -1,3 +1,4 @@
+import Foundation
 import ScanCore
 
 /// Taşınan öğeler çıkarılmış olarak bir `ScanTree`. Ağaca dokunmaz: çıkarılan düğümleri ve
@@ -94,6 +95,10 @@ public struct TreeOverlay: TreeReading {
 
     public func identity(of node: NodeID) -> NodeIdentity {
         base.identity(of: node)
+    }
+
+    public func volumeID(of node: NodeID) -> UUID? {
+        base.volumeID(of: node)
     }
 
     // MARK: Hesap / Calculation

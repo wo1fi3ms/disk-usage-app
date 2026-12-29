@@ -163,6 +163,10 @@ struct SubtreeWalk {
             facts.block = .containsProtectedFolder(relative)
             return nil
         }
+        if status.isSyncRoot || places.syncParentKeys.contains(folder.key) {
+            facts.block = .containsSyncRoot(relative)
+            return nil
+        }
         noteRunningApplications(at: status.key)
         if status.kind == .folder, NameFolding.hasEnding(name, ".app") {
             facts.bundles.append(status.key)

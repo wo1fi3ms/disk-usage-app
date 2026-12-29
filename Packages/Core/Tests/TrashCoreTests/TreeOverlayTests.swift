@@ -156,4 +156,6 @@ func theOverlayEqualsANewScanOfARandomTree(seed: Int) throws {
     #expect(overlay.children(of: overlay.root).isEmpty)
     #expect(overlay.sizes(of: overlay.root) == NodeSizes(allocated: 0, logical: 0))
     #expect(overlay.identity(of: file) == session.scanned.identity(of: file))
+    #expect(overlay.volumeID(of: file) != nil)
+    #expect(overlay.volumeID(of: file) == session.scanned.volumeID(of: file))
 }

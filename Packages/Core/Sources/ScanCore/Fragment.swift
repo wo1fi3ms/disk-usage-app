@@ -1,3 +1,5 @@
+import Foundation
+
 /// Bir parçadaki düğüm / A node of a fragment
 struct NodeRef: Hashable, Sendable {
     let fragment: Int
@@ -29,8 +31,12 @@ struct Fragment: Sendable {
     /// The contents of linked folders, listed once; merging decides which path they go under
     var linkedContents: [(folder: FileID, node: UInt32)] = []
     var firmlinkTargets: Set<FileID> = []
+    /// Firmlink'lerle ve ikinci geçişte girilen birimler
+    /// The volumes entered through firmlinks and in the second pass
+    var firmlinkVolumeIDs: Set<UUID?> = []
     var details: [FileDetail] = []
     /// Yalnızca kök parçada / On the root fragment only
+    var volumeID: UUID?
     var needsDataPass = false
     var rootHandle: DirectoryHandle?
 
@@ -84,7 +90,13 @@ struct Fragment: Sendable {
             }
         }
         let details = fragments.flatMap(\.details)
-        return (tree.finish(), details)
+        // Hepsi Data'dır; değilse ya da biri okunamadıysa hangisi olduğu söylenmez
+        // All of them are Data; if not, or if one could not be read, none is named
+        let entered = fragments.reduce(into: Set<UUID?>()) { $0.formUnion($1.firmlinkVolumeIDs) }
+        let finished = tree.finish(
+            rootVolumeID: fragments.first { $0.id == 0 }?.volumeID,
+            firmlinkVolumeID: entered.count == 1 ? entered.first ?? nil : nil)
+        return (finished, details)
     }
 }
 

@@ -32,19 +32,16 @@ public struct TrashReview: Sendable {
     public let path: String
     public let verdict: TrashVerdict
     let target: TrashTarget
-    /// Bakılan birim; taşıma yalnızca onda yapılır / The volume looked at; the only one moved on
-    let volumeID: UUID?
 
     package init(node: NodeID, in tree: any TreeReading, verdict: TrashVerdict) {
-        self.init(target: TrashTarget(node, in: tree), verdict: verdict, volumeID: nil)
+        self.init(target: TrashTarget(node, in: tree), verdict: verdict)
     }
 
-    init(target: TrashTarget, verdict: TrashVerdict, volumeID: UUID?) {
+    init(target: TrashTarget, verdict: TrashVerdict) {
         node = target.node
         path = target.path
         self.verdict = verdict
         self.target = target
-        self.volumeID = volumeID
     }
 
     /// Kullanıcı, `verdict` içindeki nedenleri görerek onayladıysa çağrılır. Engellenen öğe
@@ -53,9 +50,9 @@ public struct TrashReview: Sendable {
     /// item cannot be confirmed.
     public func confirmed() -> ConfirmedItem? {
         switch verdict {
-        case .allowed: ConfirmedItem(target: target, volumeID: volumeID, concerns: [])
+        case .allowed: ConfirmedItem(target: target, concerns: [])
         case .needsConfirmation(let concerns):
-            ConfirmedItem(target: target, volumeID: volumeID, concerns: concerns)
+            ConfirmedItem(target: target, concerns: concerns)
         case .blocked: nil
         }
     }
@@ -65,7 +62,6 @@ public struct TrashReview: Sendable {
 /// An item the user has confirmed; it only comes from a `TrashReview`.
 public struct ConfirmedItem: Sendable {
     let target: TrashTarget
-    let volumeID: UUID?
     /// Onaylanan nedenler / The reasons that were confirmed
     public let concerns: [Concern]
 

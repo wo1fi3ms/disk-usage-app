@@ -244,6 +244,74 @@ func aDeepFirmlinkLeadsToTheFolderListedOnData(path: String) throws {
     #expect(onData.inode == status.st_ino)
 }
 
+// MARK: Birimin UUID'si / The UUID of the volume
+
+private func volumeID(of path: String) throws -> UUID? {
+    let descriptor = open(path, O_RDONLY | O_DIRECTORY)
+    try #require(descriptor >= 0, "\(path)")
+    defer { close(descriptor) }
+    return Volumes.id(ofOpenFolder: descriptor)
+}
+
+/// System ve Data aynı aygıt numarasını taşır; firmlink'in altındakiler Data'nındır.
+/// System and Data share a device number; what is below a firmlink belongs to Data.
+@Test(.enabled(if: hasDataVolume, "needs the Data volume of a start-up disk"), arguments: [1, 8])
+func whatAFirmlinkLeadsToIsOnTheOtherVolume(workers: Int) throws {
+    var scanner = scanner()
+    scanner.workers = workers
+    let tree = try scanner.scan(
+        .forTesting(directory: URL(filePath: "/usr/libexec", directoryHint: .isDirectory)))
+    let system = try #require(try volumeID(of: "/usr/libexec"))
+    let data = try #require(try volumeID(of: "/usr/libexec/cups"))
+    try #require(system != data)
+
+    let cups = try #require(node("cups", in: tree))
+    let below = try #require(tree.children(of: cups).first)
+    #expect(tree.identity(of: cups).device == tree.identity(of: tree.root).device)
+    #expect(tree.volumeID(of: tree.root) == system)
+    #expect(tree.volumeID(of: cups) == data)
+    #expect(tree.volumeID(of: below) == data)
+    let others = tree.children(of: tree.root).filter { !tree.flags(of: $0).contains(.firmlink) }
+    #expect(!others.isEmpty)
+    #expect(others.allSatisfy { tree.volumeID(of: $0) == system })
+}
+
+/// Data yerine bağlı bir imaj; firmlink ise bu düzende başka bir birimde kalır
+/// A mounted image stands in for Data; a firmlink stays on another volume in this layout
+@Test(arguments: [false, true])
+func theSecondPassRecordsItsVolume(hasFirmlinkElsewhere: Bool) throws {
+    let fixture = try FixtureTree()
+    defer { fixture.remove() }
+    for folder in [
+        "disk", "disk/linked", "disk/System", "disk/System/Volumes", "disk/System/Volumes/Data",
+    ] {
+        try fixture.directory(folder)
+    }
+    let image = try MountedImage(
+        in: fixture, image: "image.dmg", mountPoint: "disk/System/Volumes/Data")
+    defer { #expect(throws: Never.self) { try image.eject() } }
+    try fixture.directory("disk/System/Volumes/Data/homes")
+    var scanner = scanner()
+    scanner.startupDisk = StartupDiskLayout(root: fixture.path("disk"), data: dataPath)
+    scanner.adjustEntry = { name, entry in
+        if name == "linked", hasFirmlinkElsewhere {
+            entry.bsdFlags = (entry.bsdFlags ?? 0) | UInt32(SF_FIRMLINK)
+        }
+    }
+
+    let tree = try scanner.scan(lease(fixture, "disk"))
+
+    let root = try #require(try volumeID(of: fixture.path("disk")))
+    let data = try #require(try volumeID(of: fixture.path("disk/System/Volumes/Data")))
+    try #require(root != data)
+    let homes = try #require(node("System/Volumes/Data/homes", in: tree))
+    let linked = try #require(node("linked", in: tree))
+    #expect(tree.volumeID(of: tree.root) == root)
+    // İki ayrı birim görülürse hangisi olduğu söylenmez / With two volumes seen, none is named
+    #expect(tree.volumeID(of: homes) == (hasFirmlinkElsewhere ? nil : data))
+    #expect(tree.volumeID(of: linked) == (hasFirmlinkElsewhere ? nil : root))
+}
+
 // MARK: Birim rakamları / Volume figures
 
 @Test func theThreeOutcomesOfTheUnseenSpace() {

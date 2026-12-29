@@ -1,3 +1,4 @@
+import Foundation
 import ScanCore
 
 /// Ağaçtan alınan, taşıma sırasında ağaca yeniden bakmayı gerektirmeyen bilgiler
@@ -8,6 +9,9 @@ struct TrashTarget: Sendable {
     let path: String
     let identity: NodeIdentity
     let parentIdentity: NodeIdentity?
+    /// Taranan birim; öğeye yalnızca onda bakılır ve dokunulur
+    /// The scanned volume; the item is looked at and touched on that one only
+    var volumeID: UUID?
     /// Ağacın bayraklarından gelen engel / A block that follows from the flags in the tree
     let scanBlock: BlockReason?
 
@@ -16,6 +20,7 @@ struct TrashTarget: Sendable {
         rootPath = tree.rootPath
         path = tree.path(of: node)
         identity = tree.identity(of: node)
+        volumeID = tree.volumeID(of: node)
         // Üst klasörden köke / From the parent to the root
         var enclosing: [NodeID] = []
         while let parent = tree.parent(of: enclosing.last ?? node) {

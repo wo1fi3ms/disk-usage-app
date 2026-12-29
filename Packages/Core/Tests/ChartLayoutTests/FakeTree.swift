@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import ScanCore
 
 @testable import ChartLayout
@@ -69,6 +70,8 @@ struct FakeTree: TreeReading {
     }
 
     func flags(of node: NodeID) -> NodeFlags { [] }
+
+    func volumeID(of node: NodeID) -> UUID? { nil }
 
     func identity(of node: NodeID) -> NodeIdentity {
         NodeIdentity(

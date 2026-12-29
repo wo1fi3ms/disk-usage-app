@@ -57,6 +57,25 @@ public enum Volumes {
         return found.mountPoint == path ? found : nil
     }
 
+    /// Açık bir klasörün bulunduğu birimin UUID'si; yoksa `nil`. Başlangıç diskinin System ve Data
+    /// birimleri aynı aygıt numarasını taşır ama UUID'leri farklıdır.
+    /// The UUID of the volume an open folder is on; `nil` if it has none. The System and Data
+    /// volumes of the start-up disk share a device number but have different UUIDs.
+    package static func id(ofOpenFolder descriptor: Int32) -> UUID? {
+        var request = attrlist()
+        request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+        request.volattr =
+            attrgroup_t(truncatingIfNeeded: ATTR_VOL_INFO) | attrgroup_t(ATTR_VOL_UUID)
+        var result: (length: UInt32, id: uuid_t) = (0, UUID_NULL)
+        let size = MemoryLayout.size(ofValue: result)
+        guard fgetattrlist(descriptor, &request, &result, size, 0) == 0,
+            result.length == UInt32(size), uuid_is_null(&result.id) == 0
+        else {
+            return nil
+        }
+        return UUID(uuid: result.id)
+    }
+
     /// Birimde kullanılan bayt (`ATTR_VOL_SPACEUSED`). O yoksa toplam eksi boş; APFS'te bu
     /// bütün kapsayıcının kullanımı olacağından `nil`.
     /// Bytes used on the volume (`ATTR_VOL_SPACEUSED`). Without it, total minus free; on APFS

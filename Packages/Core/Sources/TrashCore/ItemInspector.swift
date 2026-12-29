@@ -16,7 +16,6 @@ struct ItemInspector {
     struct Result {
         var verdict: TrashVerdict
         var contents = ContentsFacts()
-        var volumeID: UUID?
         var fileSystemID: fsid_t
     }
 
@@ -37,7 +36,7 @@ struct ItemInspector {
         let status = opened.status
         let volume = try volumeFacts(of: opened.parent)
         var result = Result(
-            verdict: .blocked(.unsupportedVolume), volumeID: volume.id,
+            verdict: .blocked(.unsupportedVolume),
             fileSystemID: try opened.parent.fileSystem().f_fsid)
         guard volume.hasPersistentIDs else {
             // Kimliğe güvenilemez; öğeye daha fazla bakılmaz
@@ -60,9 +59,11 @@ struct ItemInspector {
         return result
     }
 
-    /// Üst klasörü yolundan bağ izlemeden açar; o ve öğe taramada görülenler olmalıdır.
-    /// Opens the parent by its path without following links; it and the item have to be the
-    /// ones the scan saw.
+    /// Üst klasörü yolundan bağ izlemeden açar; o, birimi ve öğe taramada görülenler olmalıdır.
+    /// Aynı yere bağlanan başka bir diskte aygıt numarası ve inode da aynı olabilir.
+    /// Opens the parent by its path without following links; it, its volume and the item have to
+    /// be the ones the scan saw. On another disk mounted at the same place, device number and
+    /// inode can be the same too.
     func open(_ target: TrashTarget) throws(InspectionFailure) -> Opened {
         try checkAccess(target)
         guard let (folder, name) = splitLast(target.path), let expected = target.parentIdentity
@@ -73,7 +74,7 @@ struct ItemInspector {
             throw .pathTooLong
         }
         let parent = try OpenFolder(folder)
-        guard try parent.key() == FileKey(expected) else {
+        guard try parent.key() == FileKey(expected), parent.volumeID() == target.volumeID else {
             throw .changedSinceScan
         }
         let status = try ItemStatus(of: name, in: parent.descriptor, environment: environment)
@@ -175,7 +176,9 @@ struct ItemInspector {
             facts.protectedFolders.formUnion(try Self.keys(join(homePath, name)))
         }
         facts.libraryKey = try Self.keys(join(homePath, "Library")).last
-        facts.cloudStorageKey = try Self.keys(join(homePath, "Library/CloudStorage")).last
+        for name in PlaceFacts.syncParents {
+            facts.syncParentKeys.formUnion(try Self.keys(join(homePath, "Library/" + name)))
+        }
         facts.keychainsKey = try Self.keys(join(homePath, "Library/Keychains")).last
         facts.trashKeys = Set(try Self.keys(join(homePath, ".Trash")))
         for place in PlaceFacts.startupPlaces {
@@ -233,7 +236,8 @@ struct ItemInspector {
         var item = ItemFacts(
             path: path, key: status.key, kind: status.kind, owner: status.owner,
             flags: status.flags, ancestors: [], isMountPoint: status.isMountPoint,
-            isLinkedFolder: status.isLinkedFolder, scanBlock: target.scanBlock)
+            isLinkedFolder: status.isLinkedFolder, isSyncRoot: status.isSyncRoot,
+            scanBlock: target.scanBlock)
         item.sync = syncState(ofItemAt: target.path, isFolder: status.kind == .folder)
         item.sync.isSynced = item.sync.isSynced || status.isSynced
 

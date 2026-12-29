@@ -7,18 +7,22 @@ enum BulkAttributes {
         | group(ATTR_CMN_DEVID) | group(ATTR_CMN_OBJTYPE) | group(ATTR_CMN_MODTIME)
         | group(ATTR_CMN_FLAGS) | group(ATTR_CMN_FILEID)
     static let directory = group(ATTR_DIR_MOUNTSTATUS)
-    static let file = group(ATTR_FILE_ALLOCSIZE) | group(ATTR_FILE_DATALENGTH)
+    static let file =
+        group(ATTR_FILE_LINKCOUNT) | group(ATTR_FILE_ALLOCSIZE) | group(ATTR_FILE_DATALENGTH)
     static let extended = group(ATTR_CMNEXT_EXT_FLAGS)
+    /// Yalnızca seçilen öğeler ve geliştirme denetimi için; taramayı yavaşlatır
+    /// Only for chosen items and the development check; they slow a scan down
+    static let detail = group(ATTR_CMNEXT_PRIVATESIZE) | group(ATTR_CMNEXT_CLONEID)
     /// Genişletilmiş ortak öznitelikleri açar / Enables the extended common attributes
     static let options = UInt64(FSOPT_ATTR_CMN_EXTENDED)
 
-    static func request() -> attrlist {
+    static func request(detail: Bool = false) -> attrlist {
         var list = attrlist()
         list.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
         list.commonattr = common
         list.dirattr = directory
         list.fileattr = file
-        list.forkattr = extended
+        list.forkattr = detail ? extended | Self.detail : extended
         return list
     }
 
@@ -40,9 +44,14 @@ struct BulkEntry {
     var bsdFlags: UInt32?
     var inode: UInt64?
     var mountStatus: UInt32?
+    var linkCount: UInt32?
     var allocatedSize: Int64?
     var dataLength: Int64?
     var extendedFlags: UInt64?
+    /// Dosya silinirse hemen boşalacak bayt / Bytes freed at once if the file were deleted
+    var privateSize: Int64?
+    /// Bütün bloklarını paylaşan kopyalarda aynıdır / The same for copies sharing all blocks
+    var cloneID: UInt64?
 }
 
 struct MalformedAttributeBuffer: Error, Equatable {}
@@ -56,13 +65,15 @@ struct AttributeBufferReader {
     private let buffer: UnsafeRawBufferPointer
     private var offset = 0
     private var remaining: Int
+    private let allowedExtended: attrgroup_t
 
     /// Uzunluk alanı ve dönen öznitelik kümesi / The length field and the returned set
     private static let headerSize = 24
 
-    init(_ buffer: UnsafeRawBufferPointer, entryCount: Int) {
+    init(_ buffer: UnsafeRawBufferPointer, entryCount: Int, detail: Bool = false) {
         self.buffer = buffer
         remaining = entryCount
+        allowedExtended = BulkAttributes.request(detail: detail).forkattr
     }
 
     mutating func next() throws(MalformedAttributeBuffer) -> BulkEntry? {
@@ -85,7 +96,7 @@ struct AttributeBufferReader {
         // An attribute that was not asked for makes the layout unknown
         guard common & ~BulkAttributes.common == 0, volume == 0,
             directory & ~BulkAttributes.directory == 0, file & ~BulkAttributes.file == 0,
-            extended & ~BulkAttributes.extended == 0
+            extended & ~allowedExtended == 0
         else {
             throw MalformedAttributeBuffer()
         }
@@ -120,11 +131,20 @@ struct AttributeBufferReader {
         if directory.contains(ATTR_DIR_MOUNTSTATUS) {
             entry.mountStatus = try cursor.read(UInt32.self)
         }
+        if file.contains(ATTR_FILE_LINKCOUNT) {
+            entry.linkCount = try cursor.read(UInt32.self)
+        }
         if file.contains(ATTR_FILE_ALLOCSIZE) {
             entry.allocatedSize = try cursor.read(Int64.self)
         }
         if file.contains(ATTR_FILE_DATALENGTH) {
             entry.dataLength = try cursor.read(Int64.self)
+        }
+        if extended.contains(ATTR_CMNEXT_PRIVATESIZE) {
+            entry.privateSize = try cursor.read(Int64.self)
+        }
+        if extended.contains(ATTR_CMNEXT_CLONEID) {
+            entry.cloneID = try cursor.read(UInt64.self)
         }
         if extended.contains(ATTR_CMNEXT_EXT_FLAGS) {
             entry.extendedFlags = try cursor.read(UInt64.self)

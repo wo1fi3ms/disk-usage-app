@@ -9,37 +9,12 @@ import Testing
 
 private typealias Name = FixtureTree.Name
 
-private func scanner() -> TreeScanner {
-    DatalessPolicy.disableDownloads()
-    return TreeScanner()
-}
-
-private func lease(_ fixture: FixtureTree, _ relative: String = "") -> AccessLease {
-    .forTesting(directory: URL(filePath: fixture.path(relative), directoryHint: .isDirectory))
-}
-
-/// Köke göre yolun baytlarıyla düğümler. Yalnızca `TreeReading` kullanır.
-/// Nodes by the bytes of their path below the root. Uses `TreeReading` only.
-private func nodes(of tree: some TreeReading) -> [[UInt8]: NodeID] {
-    var result: [[UInt8]: NodeID] = [[]: tree.root]
-    var pending: [(NodeID, [UInt8])] = [(tree.root, [])]
-    while let (node, path) = pending.popLast() {
-        for child in tree.children(of: node) {
-            let childPath =
-                path + (path.isEmpty ? [] : [UInt8(ascii: "/")]) + Array(tree.name(of: child).utf8)
-            result[childPath] = child
-            pending.append((child, childPath))
-        }
-    }
-    return result
-}
-
-private func node(_ path: String, in tree: some TreeReading) -> NodeID? {
-    nodes(of: tree)[Array(path.utf8)]
-}
-
-/// Ağacı, aynı klasörün `fts` görünümüyle öğe öğe ve toplamda karşılaştırır.
-/// Compares the tree with the `fts` view of the same folder, item by item and in total.
+/// Ağacı, aynı klasörün `fts` görünümüyle öğe öğe ve toplamda karşılaştırır. Sabit bağlar
+/// `fts` tarafında ayrıca tekilleştirilir: yolu ad ad, bayt olarak ilk gelen bağ tam boyutuyla,
+/// ötekiler 0 beklenir.
+/// Compares the tree with the `fts` view of the same folder, item by item and in total. Hard
+/// links are reduced on the `fts` side on its own: the link whose path sorts first, name by name
+/// as bytes, is expected at full size and the others at 0.
 private func expectSameAsFts(
     _ tree: some TreeReading, _ root: String, sourceLocation: SourceLocation = #_sourceLocation
 ) throws {
@@ -47,6 +22,7 @@ private func expectSameAsFts(
     let expected = try ftsEntries(of: root)
     #expect(found.count == expected.count, sourceLocation: sourceLocation)
 
+    let counted = countedLinks(expected)
     var allocated: UInt64 = 0
     var logical: UInt64 = 0
     for entry in expected {
@@ -81,18 +57,45 @@ private func expectSameAsFts(
 
         // Klasörlerin ayrılmış bloğu toplama girer (APFS'te sıfır), uzunluğu girmez
         // Folder blocks count towards the total (none on APFS), folder lengths do not
-        allocated += entry.allocated
-        if !entry.isDirectory {
-            logical += entry.logical
+        if entry.isDirectory {
+            allocated += entry.allocated
+        } else {
+            let isCounted = counted.contains(entry.relativePath)
+            allocated += isCounted ? entry.allocated : 0
+            logical += isCounted ? entry.logical : 0
             #expect(
                 tree.sizes(of: node)
-                    == NodeSizes(allocated: entry.allocated, logical: entry.logical),
+                    == NodeSizes(
+                        allocated: isCounted ? entry.allocated : 0,
+                        logical: isCounted ? entry.logical : 0),
                 "\(path)", sourceLocation: sourceLocation)
         }
     }
     #expect(
         tree.sizes(of: tree.root) == NodeSizes(allocated: allocated, logical: logical),
         sourceLocation: sourceLocation)
+}
+
+/// Her dosyanın sayılması beklenen bağının yolu / The path of the link of each file to count
+private func countedLinks(_ entries: [FtsEntry]) -> Set<[UInt8]> {
+    struct File: Hashable {
+        let device: Int32
+        let inode: UInt64
+    }
+    var first: [File: [UInt8]] = [:]
+    for entry in entries where !entry.isDirectory {
+        let file = File(device: entry.device, inode: entry.inode)
+        let names = entry.relativePath.split(separator: UInt8(ascii: "/"))
+        if let other = first[file],
+            !names.lexicographicallyPrecedes(
+                other.split(separator: UInt8(ascii: "/")),
+                by: { $0.lexicographicallyPrecedes($1) })
+        {
+            continue
+        }
+        first[file] = entry.relativePath
+    }
+    return Set(first.values)
 }
 
 @Test func matchesFtsByteForByte() throws {
@@ -105,22 +108,6 @@ private func expectSameAsFts(
     #expect(tree.name(of: tree.root) == (fixture.root as NSString).lastPathComponent)
     try expectSameAsFts(tree, fixture.root)
     #expect(try fixture.openDescriptorCount() == 0)
-}
-
-@Test func everyHardLinkAndCloneIsCounted() throws {
-    let fixture = try FixtureTree.standard()
-    defer { fixture.remove() }
-
-    let tree = try scanner().scan(lease(fixture))
-
-    let big = try #require(node("big", in: tree))
-    for path in ["hard-link", "nested/hard-link", "nested/clone"] {
-        let other = try #require(node(path, in: tree))
-        #expect(tree.sizes(of: other) == tree.sizes(of: big))
-    }
-    #expect(tree.sizes(of: big).logical == 100_000)
-    let clone = try #require(node("nested/clone", in: tree))
-    #expect(tree.flags(of: clone).contains(.mayShareBlocks))
 }
 
 @Test func sparseAndCompressedFilesUseLessThanTheirLength() throws {

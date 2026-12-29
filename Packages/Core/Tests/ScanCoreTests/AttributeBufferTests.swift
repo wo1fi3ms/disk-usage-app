@@ -283,3 +283,31 @@ private let fileName = Array("a.txt".utf8) + [0]
     #expect(TreeScanner.node(for: file, parentDevice: 1).flags.contains(.readFailed))
     #expect(TreeScanner.node(for: BulkEntry(), parentDevice: 1).flags.contains(.readFailed))
 }
+
+@Test func readsTheLinkCountAndTheSharingDetail() throws {
+    var entry = EntryBytes()
+    entry.common |= bits(ATTR_CMN_NAME)
+    entry.file = bits(ATTR_FILE_LINKCOUNT, ATTR_FILE_ALLOCSIZE)
+    entry.extended = bits(ATTR_CMNEXT_PRIVATESIZE, ATTR_CMNEXT_CLONEID, ATTR_CMNEXT_EXT_FLAGS)
+    entry.add(Int32(0), UInt32(0))
+    entry.add(UInt32(3), Int64(4096), Int64(512), UInt64(77), UInt64(1))
+    let bytes = entry.bytes(name: fileName)
+
+    let parsed = try #require(
+        try bytes.withUnsafeBytes { raw -> BulkEntry? in
+            var reader = AttributeBufferReader(raw, entryCount: 1, detail: true)
+            var first = try reader.next()
+            first?.name = nil
+            return first
+        })
+
+    #expect(parsed.linkCount == 3)
+    #expect(parsed.allocatedSize == 4096)
+    #expect(parsed.privateSize == 512)
+    #expect(parsed.cloneID == 77)
+    #expect(parsed.extendedFlags == 1)
+    // İstenmeyen ayrıntı reddedilir / Detail that was not asked for is refused
+    #expect(throws: MalformedAttributeBuffer.self) {
+        try parse(bytes)
+    }
+}

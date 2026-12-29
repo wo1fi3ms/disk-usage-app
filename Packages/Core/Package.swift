@@ -7,15 +7,18 @@ let package = Package(
     products: [
         .library(name: "FileAccess", targets: ["FileAccess"]),
         .library(name: "ScanCore", targets: ["ScanCore"]),
+        .library(name: "VolumeInfo", targets: ["VolumeInfo"]),
     ],
     targets: [
         .target(name: "FileAccess"),
-        .target(name: "ScanCore", dependencies: ["FileAccess"]),
+        .target(name: "VolumeInfo"),
+        .target(name: "ScanCore", dependencies: ["FileAccess", "VolumeInfo"]),
         // Yalnızca testlerin kullandığı fixture üreteci / The fixture generator, used by tests only
         .target(name: "TestSupport", path: "Tests/TestSupport"),
         .testTarget(name: "FileAccessTests", dependencies: ["FileAccess"]),
         .testTarget(
-            name: "ScanCoreTests", dependencies: ["FileAccess", "ScanCore", "TestSupport"]),
+            name: "ScanCoreTests",
+            dependencies: ["FileAccess", "ScanCore", "TestSupport", "VolumeInfo"]),
     ],
     swiftLanguageModes: [.v6]
 )

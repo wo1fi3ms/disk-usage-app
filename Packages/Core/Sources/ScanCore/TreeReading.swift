@@ -35,7 +35,8 @@ public struct NodeFlags: OptionSet, Hashable, Sendable {
 
     public static let directory = NodeFlags(rawValue: 1 << 0)
     public static let symbolicLink = NodeFlags(rawValue: 1 << 1)
-    /// İçine girilmeyen bağlama noktası / A mount point, not entered
+    /// Bağlama noktası; `otherSystemData` dışında içine girilmez
+    /// A mount point; not entered, except for `otherSystemData`
     public static let mountPoint = NodeFlags(rawValue: 1 << 2)
     public static let firmlink = NodeFlags(rawValue: 1 << 3)
     /// `EACCES`: dosya izni / `EACCES`: file permission
@@ -56,6 +57,21 @@ public struct NodeFlags: OptionSet, Hashable, Sendable {
     /// The size of the item or of something below it is missing: the total is a lower bound.
     /// Mount points do not count. A wrapper that removes nodes has to work it out again.
     public static let sizeIsLowerBound = NodeFlags(rawValue: 1 << 10)
+
+    /// Birden çok sabit bağı olan dosya / A file with more than one hard link
+    public static let hardLink = NodeFlags(rawValue: 1 << 11)
+    /// Boyutu başka yerde sayılan öğe; burada 0 görünür: ilk sırada olmayan sabit bağ ya da
+    /// başlangıç diskinde firmlink üzerinden sayılmış klasör (içine girilmez)
+    /// Counted somewhere else and shown as 0 here: a hard link that does not sort first, or a
+    /// folder of the start-up disk already counted through its firmlink (not entered)
+    public static let countedElsewhere = NodeFlags(rawValue: 1 << 12)
+    /// Finder'ın tek öğe gibi gösterdiği klasör / A folder that Finder shows as one item
+    public static let package = NodeFlags(rawValue: 1 << 13)
+    /// Başlangıç diskinin Data birimi: altında yalnızca firmlink'lerle ulaşılmayanlar sayılır.
+    /// `mountPoint` bayrağı da taşır ama içine girilmiştir.
+    /// The Data volume of the start-up disk: below it only what no firmlink leads to is counted.
+    /// It also carries `mountPoint` but has been entered.
+    public static let otherSystemData = NodeFlags(rawValue: 1 << 14)
 
     /// Klasörün içeriği eksik olabilir / The contents of a folder may be incomplete
     public static let unreadable: NodeFlags = [.permissionDenied, .privacyDenied, .readFailed]

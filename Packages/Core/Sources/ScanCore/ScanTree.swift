@@ -7,10 +7,10 @@ public struct ScanTree: TreeReading {
     /// Sabit 56 bayt / A fixed 56 bytes
     struct Node: Sendable {
         var allocatedSize: UInt64
-        /// Klasör olmayanda `identity.dataLength` de budur; sonraki boyut kuralları üzerine
-        /// yazmamalıdır.
-        /// For a non-folder this is also `identity.dataLength`; later size rules must not
-        /// overwrite it.
+        /// Klasör olmayanda `identity.dataLength` de budur; boyut kuralları üzerine yazmaz.
+        /// Başka yerde sayılan dosyada da gerçek boyutlar burada kalır.
+        /// For a non-folder this is also `identity.dataLength`; size rules do not overwrite it.
+        /// A file counted elsewhere keeps its real sizes here too.
         var logicalSize: UInt64
         /// Kökte kendisi / The root points to itself
         var parent: UInt32
@@ -29,6 +29,11 @@ public struct ScanTree: TreeReading {
     let names: [UInt8]
     /// Birim tablosu: `volumeIndex` -> `st_dev` / Volume table: `volumeIndex` -> `st_dev`
     let devices: [Int32]
+    /// Sabit bağ grupları, her biri yol sırasında / Hard link groups, each in path order
+    let linkGroups: [[UInt32]]
+    let linkGroupOfNode: [UInt32: Int]
+    /// Taranan konumun içindeki bağlama noktaları / Mount points inside the scanned location
+    public let mountPoints: [NodeID]
 
     public var root: NodeID { NodeID(index: 0) }
 
@@ -42,14 +47,40 @@ public struct ScanTree: TreeReading {
     }
 
     public func name(of node: NodeID) -> String {
+        String(decoding: bytes(of: node), as: UTF8.self)
+    }
+
+    private func bytes(of node: NodeID) -> ArraySlice<UInt8> {
         let entry = self[node]
         let start = Int(entry.nameOffset)
-        return String(decoding: names[start..<start + Int(entry.nameLength)], as: UTF8.self)
+        return names[start..<start + Int(entry.nameLength)]
+    }
+
+    /// Dosya sistemine verilecek, NUL ile biten ad; `name(of:)` geçersiz UTF-8'i değiştirir
+    /// The name to hand to the file system, NUL terminated; `name(of:)` rewrites invalid UTF-8
+    func nameBytes(of node: NodeID) -> [CChar] {
+        bytes(of: node).map { CChar(bitPattern: $0) } + [0]
     }
 
     public func sizes(of node: NodeID) -> NodeSizes {
         let entry = self[node]
+        if NodeFlags(rawValue: entry.flags).contains(.countedElsewhere) {
+            return NodeSizes(allocated: 0, logical: 0)
+        }
         return NodeSizes(allocated: entry.allocatedSize, logical: entry.logicalSize)
+    }
+
+    /// `hardLink` bayraklı bir düğümün taramada görülen bağları; başka düğümde `nil`.
+    /// The links the scan saw of a node flagged `hardLink`; `nil` for any other node.
+    public func hardLinkGroup(of node: NodeID) -> HardLinkGroup? {
+        guard let index = linkGroupOfNode[node.index] else {
+            return nil
+        }
+        let links = linkGroups[index]
+        let counted = nodes[Int(links[0])]
+        return HardLinkGroup(
+            links: links.map(NodeID.init(index:)),
+            sizes: NodeSizes(allocated: counted.allocatedSize, logical: counted.logicalSize))
     }
 
     public func flags(of node: NodeID) -> NodeFlags {
@@ -89,6 +120,7 @@ struct NewNode {
     var device: Int32
     var inode: UInt64 = 0
     var modificationTime = FileTime(seconds: 0, nanoseconds: 0)
+    var linkCount: UInt32 = 1
 }
 
 /// Ağacı kurar. Bir klasörün çocukları art arda eklenmelidir.
@@ -98,6 +130,9 @@ struct ScanTreeBuilder {
     private var nodes: [ScanTree.Node] = []
     private var names: [UInt8] = []
     private var devices: [Int32] = []
+    /// Birden çok bağı olan dosyaların görülen düğümleri
+    /// The nodes seen of files with more than one link
+    private var linked: [FileID: [UInt32]] = [:]
     private let nameStoreLimit: Int
     private let nodeLimit: Int
 
@@ -140,6 +175,10 @@ struct ScanTreeBuilder {
             throw .treeTooLarge
         }
         let index = UInt32(nodes.count)
+        var flags = node.flags
+        if node.linkCount > 1, node.inode != 0, !flags.contains(.directory) {
+            flags.insert(.hardLink)
+        }
         nodes.append(
             ScanTree.Node(
                 allocatedSize: node.sizes.allocated,
@@ -148,12 +187,15 @@ struct ScanTreeBuilder {
                 firstChild: 0,
                 childCount: 0,
                 nameOffset: UInt32(names.count),
-                flags: node.flags.rawValue,
+                flags: flags.rawValue,
                 nameLength: UInt16(length),
                 volumeIndex: try volumeIndex(of: node.device),
                 inode: node.inode,
                 modificationTime: node.modificationTime.nanosecondsSince1970))
         names.append(contentsOf: name)
+        if flags.contains(.hardLink) {
+            linked[FileID(device: node.device, inode: node.inode), default: []].append(index)
+        }
         return index
     }
 
@@ -205,6 +247,26 @@ struct ScanTreeBuilder {
         nodes[Int(index)].modificationTime = modificationTime.nanosecondsSince1970
     }
 
+    mutating func setDevice(_ device: Int32, of index: UInt32) throws(ScanError) {
+        nodes[Int(index)].volumeIndex = try volumeIndex(of: device)
+    }
+
+    /// Kökün altında verilen adlarla ulaşılan düğüm / The node the names lead to from the root
+    func node(at path: [[UInt8]]) -> UInt32? {
+        var current: UInt32 = 0
+        for name in path {
+            guard
+                let child = children(of: current).first(where: {
+                    nameBytes(of: $0).elementsEqual(name)
+                })
+            else {
+                return nil
+            }
+            current = child
+        }
+        return current
+    }
+
     /// Klasör boyutlarını toplar, eksik toplamları yukarı doğru işaretler ve ağacı verir.
     /// Çocuk her zaman üst düğümden sonra geldiği için tek ters geçiş yeter. Toplamlar taşmak
     /// yerine en büyük değerde kalır.
@@ -213,6 +275,14 @@ struct ScanTreeBuilder {
     /// always comes after its parent, so one backwards pass is enough. Totals stick at the
     /// maximum instead of overflowing.
     consuming func finish() -> ScanTree {
+        let linkGroups = countHardLinksOnce()
+        var linkGroupOfNode: [UInt32: Int] = [:]
+        for (group, links) in linkGroups.enumerated() {
+            for link in links {
+                linkGroupOfNode[link] = group
+            }
+        }
+        var mountPoints: [NodeID] = []
         for index in nodes.indices.reversed() {
             let flags = NodeFlags(rawValue: nodes[index].flags)
             let isUnlisted = flags.isSuperset(of: [.directory, .notLocal])
@@ -222,23 +292,56 @@ struct ScanTreeBuilder {
             if isIncomplete {
                 nodes[index].flags |= NodeFlags.sizeIsLowerBound.rawValue
             }
+            if flags.contains(.mountPoint) {
+                mountPoints.append(NodeID(index: UInt32(index)))
+            }
             guard index > 0 else {
                 break
             }
             let parent = Int(nodes[index].parent)
-            nodes[parent].allocatedSize = saturatingSum(
-                nodes[parent].allocatedSize, nodes[index].allocatedSize)
-            nodes[parent].logicalSize = saturatingSum(
-                nodes[parent].logicalSize, nodes[index].logicalSize)
+            if !flags.contains(.countedElsewhere) {
+                nodes[parent].allocatedSize = saturatingSum(
+                    nodes[parent].allocatedSize, nodes[index].allocatedSize)
+                nodes[parent].logicalSize = saturatingSum(
+                    nodes[parent].logicalSize, nodes[index].logicalSize)
+            }
             if isIncomplete {
                 nodes[parent].flags |= NodeFlags.sizeIsLowerBound.rawValue
             }
         }
-        return ScanTree(rootPath: rootPath, nodes: nodes, names: names, devices: devices)
+        return ScanTree(
+            rootPath: rootPath, nodes: nodes, names: names, devices: devices,
+            linkGroups: linkGroups, linkGroupOfNode: linkGroupOfNode,
+            mountPoints: mountPoints.reversed())
     }
 
-    private func saturatingSum(_ left: UInt64, _ right: UInt64) -> UInt64 {
-        let (sum, overflow) = left.addingReportingOverflow(right)
-        return overflow ? .max : sum
+    /// Her dosyanın bağlarını yol sırasına dizer ve ilki dışındakileri işaretler. Sıra yalnızca
+    /// adlara bağlıdır; listeleme sırası sonucu değiştirmez.
+    /// Puts the links of each file in path order and marks all but the first. The order depends
+    /// on the names alone, so the listing order does not change the result.
+    private mutating func countHardLinksOnce() -> [[UInt32]] {
+        linked.values.map { links in
+            let sorted = links.map { (node: $0, path: path(to: $0)) }.sorted { left, right in
+                left.path.lexicographicallyPrecedes(right.path) {
+                    $0.lexicographicallyPrecedes($1)
+                }
+            }.map(\.node)
+            for other in sorted.dropFirst() {
+                nodes[Int(other)].flags |= NodeFlags.countedElsewhere.rawValue
+            }
+            return sorted
+        }
+    }
+
+    /// Kökten düğüme adlar; yollar ad ad, bayt olarak karşılaştırılır
+    /// The names from the root to the node; paths compare name by name, as bytes
+    private func path(to index: UInt32) -> [ArraySlice<UInt8>] {
+        var result: [ArraySlice<UInt8>] = []
+        var current = index
+        while current != 0 {
+            result.append(nameBytes(of: current))
+            current = nodes[Int(current)].parent
+        }
+        return result.reversed()
     }
 }

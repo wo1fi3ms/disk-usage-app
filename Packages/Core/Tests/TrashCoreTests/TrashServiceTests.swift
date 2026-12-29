@@ -53,7 +53,7 @@ private let systemVolume = MountedVolume(
         #expect(exists(fixture.path("target")))
     }
 
-    @Test(arguments: ["ExFAT", "MS-DOS"])
+    @Test(arguments: ["ExFAT", "MS-DOS"].filter(MountedImage.canMount))
     func nothingIsMovedWithoutPersistentIDs(fileSystem: String) throws {
         let tree = try FixtureTree()
         try tree.directory("home")

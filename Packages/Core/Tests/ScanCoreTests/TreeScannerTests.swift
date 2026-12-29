@@ -547,11 +547,19 @@ private func atFirstInner(_ action: @escaping @Sendable (String) -> Void) -> Tre
     #expect(inside.identity(of: file).device != tree.identity(of: tree.root).device)
 }
 
+/// Atlanan ExFAT durumları sınama çıktısında görünsün
+/// Makes the ExFAT cases that are left out show in the test output
+@Test(
+    .enabled(
+        if: MountedImage.canMount("ExFAT"),
+        "ExFAT cannot be mounted here without rights: its cases are left out"))
+func exFATCasesAreRun() {}
+
 /// FAT ayrılmış boyutu toplu çağrıda vermez; exFAT ve FAT klasörlerinin kendi blokları vardır.
 /// HFS+ klasörlerin bağ sayısını da verir.
 /// FAT leaves the allocated size out of the bulk call; exFAT and FAT folders have own blocks.
 /// HFS+ also gives a link count for folders.
-@Test(arguments: ["ExFAT", "MS-DOS", "HFS+"])
+@Test(arguments: ["ExFAT", "MS-DOS", "HFS+"].filter(MountedImage.canMount))
 func matchesFtsSizesOnOtherFileSystems(fileSystem: String) throws {
     let fixture = try FixtureTree()
     defer { fixture.remove() }

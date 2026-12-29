@@ -100,11 +100,13 @@ func thePercentageIsRoundedDown(used: UInt64, total: UInt64, percent: Int) {
         let tree = MadeUpTree([
             .folder("folder", [], [.file("file", 10)]),
             .folder("App.app", [.package], [.file("binary", 10)]),
+            .file("link", 10, .symbolicLink),
+            .file("socket", 0, .special),
         ])
         let browser = BrowserModel(tree: tree, rootName: "Disk", rootIsDisk: true)
 
         #expect(browser.detail.fileSize == nil)
-        for name in ["folder", "App.app"] {
+        for name in ["folder", "App.app", "link", "socket"] {
             browser.select(.item(tree.node(name)))
             #expect(browser.detail.fileSize == nil, "\(name)")
         }

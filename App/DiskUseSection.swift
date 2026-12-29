@@ -15,12 +15,11 @@ struct DiskUseSection: View {
                 if let capacity = use.capacity {
                     row("Capacity", Texts.size(capacity.total))
                     row("Used", Texts.usedWithPercent(use))
+                    purgeable
                     row("Free", Texts.size(capacity.free))
                 } else {
                     row("Used", Texts.size(use.used))
-                }
-                if let purgeable = use.purgeable, purgeable > 0 {
-                    row("Purgeable (estimate)", Texts.size(purgeable))
+                    purgeable
                 }
             }
             bar
@@ -47,6 +46,15 @@ struct DiskUseSection: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// Dolu alanın içindedir, o yüzden onun altında yazılır
+    /// Part of what is used, so it is written below that
+    @ViewBuilder
+    private var purgeable: some View {
+        if let bytes = use.purgeable, bytes > 0 {
+            row("of which purgeable (estimate)", Texts.size(bytes))
         }
     }
 

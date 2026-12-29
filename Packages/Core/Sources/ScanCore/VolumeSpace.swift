@@ -129,6 +129,9 @@ public struct VolumeMeasurement: Sendable {
         guard let used = Self.used(by: measured) else {
             throw .locationUnavailable(code: 0)
         }
+        // Hemen ardından okunur: arada yazılan, öteki birimlerinmiş gibi görünürdü
+        // Read right after: what is written in between would look like that of other volumes
+        let capacity = Volumes.capacity(at: path)
         let change = Int64(clamping: used) - Int64(clamping: usedBefore)
         let container = measured[0].apfsContainer
         let others = Self.volumes(
@@ -137,7 +140,7 @@ public struct VolumeMeasurement: Sendable {
             used: used, usedChange: change, counted: tree.sizes(of: tree.root).allocated,
             mayShareBlocks: tree.mayShareBlocksSize,
             purgeable: Volumes.purgeableSpace(at: path), otherVolumes: others,
-            capacity: Volumes.capacity(at: path))
+            capacity: capacity)
     }
 
     /// `container` kapsayıcısında olup ölçülmeyen birimler

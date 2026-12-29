@@ -411,7 +411,7 @@ public final class BrowserModel {
         // Only a file has a length to show; that of a folder is blown up by sparse and iCloud
         // files. A file counted elsewhere adds 0 to the totals but its length is its own.
         var fileSize: UInt64?
-        if !flags.contains(.directory) {
+        if flags.isDisjoint(with: [.directory, .symbolicLink, .special]) {
             fileSize =
                 flags.contains(.countedElsewhere)
                 ? tree.identity(of: node).dataLength : sizes.logical

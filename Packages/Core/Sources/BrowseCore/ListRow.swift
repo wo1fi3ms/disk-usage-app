@@ -36,8 +36,8 @@ public struct ItemDetail: Equatable, Sendable {
     public let name: String
     public let kind: ItemKind
     public let allocated: UInt64
-    /// Dosyanın uzunluğu; klasör ve disk için `nil`
-    /// The length of a file; `nil` for a folder and a disk
+    /// Dosyanın uzunluğu; klasör, disk, sembolik bağ ve özel öğe için `nil`
+    /// The length of a file; `nil` for a folder, disk, symbolic link and special item
     public let fileSize: UInt64?
     /// Uzunluk diskteki yerden belirgin büyükse ve nedeni biliniyorsa
     /// When the length is clearly larger than the space on disk and the reason is known

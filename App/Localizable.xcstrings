@@ -1011,6 +1011,22 @@
         }
       }
     },
+    "of which purgeable (estimate)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "of which purgeable (estimate)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "bunun silinebilir kısmı (tahmin)"
+          }
+        }
+      }
+    },
     "On disk" : {
       "localizations" : {
         "en" : {
@@ -1122,22 +1138,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tarama hazırlanıyor…"
-          }
-        }
-      }
-    },
-    "Purgeable (estimate)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Purgeable (estimate)"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Silinebilir (tahmin)"
           }
         }
       }

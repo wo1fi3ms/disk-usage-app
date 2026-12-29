@@ -11,6 +11,7 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 | `Packages/Core`, `ScanCore` | Scan tree, read-only tree interface, single-threaded directory reader, size rules, the two passes over the start-up disk, volume figures, size formatting |
 | `Packages/Core`, `VolumeInfo` | Mount table, used space and purgeable estimate of a volume |
 | `Packages/Core`, `ChartLayout` | Grouping rule, node and half ring layouts, hit testing. No drawing; the app does not use it yet |
+| `Packages/Core`, `TrashCore` | Trash policy, checks before and after a move, Trash service, overlay for moved items. The app does not use it yet |
 | `Packages/Core/Tests` | Tests and the fixture generator (`TestSupport`, not part of any product) |
 | `Config/App.xcconfig` | Product name, bundle identifier, version and deployment target |
 | `scripts/` | Translation check and personal data check |
@@ -111,6 +112,34 @@ Both layouts can be resized without reading the tree again.
 
 **Hit testing** returns an item, or a group with its folder, count, size and largest item. It finds nodes by distance to the circles (with an optional margin for small ones); arcs by polar coordinates and a binary search in the ring.
 
+## Moving to the Trash
+
+`TrashCore` moves scanned items to the Trash with `FileManager.trashItem`. There is no permanent delete, not even when a move fails. `TrashService` has two steps: `review` looks at the chosen nodes and moves nothing; `move` takes only items that came out of a review and were confirmed, checks everything again and handles them one by one. Results are typed reasons, not text. Both steps read the disk on the calling thread.
+
+**Policy** (`TrashPolicy`): a pure function with three outcomes: allowed, extra confirmation with reasons, blocked. It is an allow list, relative to the root of the item's volume; what is not on it is blocked, and blocks come first.
+
+| Place | Outcome |
+|---|---|
+| Inside the user's home folder, `/Applications`, `/Users/Shared` | Allowed |
+| Second level and below in `~/Library`; dot items at the home root and what is in them; inside `/opt/homebrew` and `/usr/local`; photo libraries; backups in the home folder | Extra confirmation |
+| Inside a local external volume without macOS, if the user owns the item | Allowed; extra confirmation if the volume ignores ownership |
+
+Blocked even there: those places and the standard home folders themselves, direct children of `~/Library`, keychains, volume roots, mount points, firmlinks, the inside of packages, what is in the Trash, this app, items the system protects or that are locked, folders with several hard links, and the scanned location itself. On external volumes also `Library`, `System`, `Users` and all dot items at the root, and backups with the folders that hold them. Volumes that are read-only, not local, or not APFS or HFS+ with persistent ids are view only, as is an external volume with macOS on it.
+
+The path is read back from the open descriptor of the parent folder. To be blocked, a match by name (ignoring case, Unicode form and invisible characters) or by device and inode is enough; to be allowed, the path must match byte for byte and the folder by its identity too.
+
+**Subtree.** The folder is read again from disk. A mount point, a protected folder, this app or a folder with several hard links inside blocks the move. Running applications, protected or locked items, backups, photo libraries, synced items and parts that cannot be read ask for extra confirmation, with a count and the first examples. Synced items are found by the attributes of the item, the folders above it and those below; `~/Library/CloudStorage` always adds the warning.
+
+**Identity.** Just before the move the parent is opened without following any symbolic link, and the parent and the item must be the ones the scan saw (device, inode, kind; size and modification time for everything but folders). Reasons that were not confirmed stop that item. After reading the subtree, identity and mount table are checked once more. `trashItem` works by path, so a short window remains. That is why the item at the returned location is compared as well:
+
+- If another item was moved, the remaining work stops. It is put back with `RENAME_EXCL`, which never replaces anything, and checked again.
+- It stays in the Trash, and its location is reported, if the old path is taken, or if it is synced or cannot be shown not to be.
+- If the result cannot be verified, the work stops and the last known location is reported.
+
+**Overlay** (`TreeOverlay`): wraps a `ScanTree` and implements `TreeReading` without the moved items. Totals and lower-bound marks of the folders above are worked out again, and the size of a removed counted hard link passes to the first link that remains, so the result equals a new scan that does not cover the Trash.
+
+Tests make real moves only inside disk images they mount themselves, after checking that the Trash of the image is inside the image. Everything else uses a stand-in.
+
 ## Planned modules
 
 Each is added to `Packages/Core` when it has real content.
@@ -119,7 +148,6 @@ Each is added to `Packages/Core` when it has real content.
 |---|---|
 | `ScanCore` | Also: workers, progress and cancellation |
 | `VolumeInfo` | Also: volume names and capacity for the start screen |
-| `TrashCore` | Protection policy, verification, Trash service, overlay for moved items |
 | `FileAccess` | Also: permission guidance |
 
 The screens and the two chart views will live in the app target.
@@ -129,7 +157,7 @@ The screens and the two chart views will live in the app target.
 These hold for all code, existing and planned.
 
 - **Local only.** Files are read on this Mac and nothing about them leaves it. Network volumes are not scanned in the first release.
-- **Trash only.** The app will only ever move items to the Trash, after confirmation. It will not delete permanently, and protected locations will be blocked.
+- **Trash only.** The app only ever moves items to the Trash, after confirmation. It does not delete permanently, and protected locations are blocked.
 - **No network.** No connections, no telemetry, no built-in updater.
 - **No signing secrets in the repository or on GitHub.** Builds here are signed ad hoc; release signing happens on the owner's machine.
 - **Two languages.** User-facing text exists in English and Turkish. The build checks enforce this for localizable strings in the app target only.

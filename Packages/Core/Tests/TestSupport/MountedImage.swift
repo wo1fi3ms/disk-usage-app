@@ -8,27 +8,40 @@ public final class MountedImage {
     private let mountPoint: String
 
     /// `image` ve `mountPoint` ağaca göredir; `mountPoint` boş bir klasör olmalıdır.
+    /// `ignoresOwnership` verilmezse sistemin varsayılanı geçerlidir.
     /// `image` and `mountPoint` are relative to the tree; `mountPoint` must be an empty folder.
+    /// Without `ignoresOwnership` the default of the system holds.
     public init(
-        in tree: FixtureTree, image: String, mountPoint: String, fileSystem: String = "APFS"
+        in tree: FixtureTree, image: String, mountPoint: String, fileSystem: String = "APFS",
+        ignoresOwnership: Bool? = nil
     ) throws {
         self.tree = tree
         self.mountPoint = tree.path(mountPoint)
-        // `diskutil image` HFS+ oluşturamaz / `diskutil image` cannot make HFS+
-        if fileSystem == "HFS+" {
+        // `diskutil image` HFS+ oluşturamaz; APFS'te de kökü root'un olur ve sahiplik geçerliyse
+        // oraya yazılamaz
+        // `diskutil image` cannot make HFS+, and the root of its APFS volume belongs to root, so
+        // it cannot be written to when ownership counts
+        if fileSystem == "HFS+" || ignoresOwnership != nil {
             try Self.run(
                 "/usr/bin/hdiutil", "create", "-size", "40m", "-fs", fileSystem, "-volname",
                 "Fixture", tree.path(image))
+            let owners = ignoresOwnership.map { ["-owners", $0 ? "off" : "on"] } ?? []
             try Self.run(
-                "/usr/bin/hdiutil", "attach", "-nobrowse", "-mountpoint", self.mountPoint,
-                tree.path(image))
+                "/usr/bin/hdiutil",
+                ["attach", "-nobrowse"] + owners + [
+                    "-mountpoint", self.mountPoint, tree.path(image),
+                ])
         } else {
             try Self.run(
                 "/usr/sbin/diskutil", "image", "create", "blank", "--size", "40m", "--fs",
                 fileSystem, "--volumeName", "Fixture", tree.path(image))
+            let owners =
+                ignoresOwnership.map { ["--mountOptions", $0 ? "noowners" : "owners"] } ?? []
             try Self.run(
-                "/usr/sbin/diskutil", "image", "attach", "--nobrowse", "--mountPoint",
-                self.mountPoint, tree.path(image))
+                "/usr/sbin/diskutil",
+                ["image", "attach", "--nobrowse"] + owners + [
+                    "--mountPoint", self.mountPoint, tree.path(image),
+                ])
         }
     }
 
@@ -38,6 +51,10 @@ public final class MountedImage {
     }
 
     private static func run(_ tool: String, _ arguments: String...) throws {
+        try run(tool, arguments)
+    }
+
+    private static func run(_ tool: String, _ arguments: [String]) throws {
         let process = Process()
         process.executableURL = URL(filePath: tool)
         process.arguments = arguments

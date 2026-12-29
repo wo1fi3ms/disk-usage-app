@@ -1,0 +1,630 @@
+import Darwin
+import FileAccess
+import Foundation
+import ScanCore
+import Synchronization
+import TestSupport
+import Testing
+import VolumeInfo
+
+@testable import TrashCore
+
+private let systemVolume = MountedVolume(
+    mountPoint: "/", source: "/dev/disk0", fileSystem: "apfs", isLocal: true)
+
+/// Gerçek servis yalnızca `ImageFixture` içinde, testin kendi bağladığı imajda çalışır.
+/// The real service runs only inside an `ImageFixture`, on an image the test itself mounted.
+@Suite(.sharedVolumes) struct TrashServiceTests {
+    // MARK: Olağan taşıma / Ordinary moves
+
+    @Test(arguments: ["APFS", "HFS+"])
+    func movesItemsAndKeepsTheirIdentity(fileSystem: String) throws {
+        let fixture = try ImageFixture(fileSystem)
+        defer { fixture.remove() }
+        try fixture.file("full", size: 5_000)
+        try fixture.file("empty")
+        try fixture.directory("folder")
+        try fixture.file("folder/inside", size: 10)
+        try fixture.file("target", size: 10)
+        try fixture.tree.symbolicLink(fixture.work + "/link", to: "target")
+        try fixture.file("de\u{301}composed", size: 10)
+        try fixture.directory("Some.app")
+        try fixture.directory("Some.app/Contents")
+        try fixture.file("Some.app/Contents/tool", size: 10)
+        let paths = ["full", "empty", "folder", "link", "de\u{301}composed", "Some.app"]
+        let inodes = try paths.map { try inode(fixture.path($0)) }
+
+        let session = try fixture.session()
+        for path in paths {
+            #expect(try session.verdict(path) == .allowed, "\(path)")
+        }
+        let nodes = try paths.map(session.node)
+        let items = session.service.review(nodes, in: session.scanned, lease: session.lease)
+            .compactMap { $0.confirmed() }
+        let report = session.service.move(items, lease: session.lease)
+
+        #expect(report.movedNodes == nodes)
+        for (index, entry) in report.entries.enumerated() {
+            let destination = try #require(entry.outcome.destination).path(percentEncoded: false)
+            #expect(destination.contains("/volume/.Trashes/"))
+            #expect(try inode(destination) == inodes[index])
+            #expect(!exists(fixture.path(paths[index])))
+        }
+        #expect(exists(fixture.path("target")))
+    }
+
+    @Test(arguments: ["ExFAT", "MS-DOS"])
+    func nothingIsMovedWithoutPersistentIDs(fileSystem: String) throws {
+        let tree = try FixtureTree()
+        try tree.directory("home")
+        try tree.directory("volume")
+        let image = try MountedImage(
+            in: tree, image: "image.dmg", mountPoint: "volume", fileSystem: fileSystem)
+        defer {
+            try? image.eject()
+            tree.remove()
+        }
+        try tree.file("volume/file", size: 10)
+        // Taşıma çağrılsaydı hata verirdi / The move would fail if it were called
+        let session = try Session(
+            tree, "volume", environment: environment(home: tree.path("home")))
+        #expect(try session.verdict("file") == .blocked(.unsupportedVolume))
+
+        // Karar zorla izin olsa da taşıma yeniden denetler
+        // Even with a forced verdict the move checks again
+        let forced = TrashReview(
+            node: try session.node("file"), in: session.scanned, verdict: .allowed)
+        let outcomes = session.move([try #require(forced.confirmed())])
+        #expect(outcomes == [.notMoved(.blocked(.unsupportedVolume))])
+        #expect(exists(tree.path("volume/file")))
+    }
+
+    @Test func oneFailureDoesNotStopTheRest() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        try fixture.directory("read-only")
+        try fixture.file("read-only/file", size: 10)
+        try fixture.file("changes", size: 10)
+        try fixture.file("good", size: 10)
+        try #require(chmod(fixture.path("read-only"), 0o555) == 0)
+        defer { chmod(fixture.path("read-only"), 0o755) }
+        let session = try fixture.session()
+        let items = try session.confirm("read-only/file", "changes", "good")
+        try fixture.tree.overwrite(fixture.work + "/changes", count: 5)
+
+        let outcomes = session.move(items)
+
+        #expect(outcomes[0] == .notMoved(.failed(.permissionDenied)))
+        #expect(outcomes[1] == .notMoved(.blocked(.notVerified(.changedSinceScan))))
+        #expect(outcomes[2].destination != nil)
+        #expect(exists(fixture.path("read-only/file")))
+        #expect(exists(fixture.path("changes")))
+    }
+
+    @Test func anItemInsideAMovedFolderIsReportedWithIt() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        try fixture.directory("folder")
+        try fixture.file("folder/file", size: 10)
+        let session = try fixture.session()
+        let outcomes = session.move(try session.confirm("folder", "folder/file"))
+        #expect(outcomes[0].destination != nil)
+        #expect(outcomes[1] == .movedWithEnclosingItem)
+    }
+
+    @Test func aReleasedLeaseStopsTheMove() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        try fixture.file("file", size: 10)
+        let session = try fixture.session()
+        let items = try session.confirm("file")
+        session.lease.release()
+        #expect(session.move(items) == [.notMoved(.blocked(.notVerified(.accessEnded)))])
+        #expect(try session.verdict("file") == .blocked(.notVerified(.accessEnded)))
+        #expect(exists(fixture.path("file")))
+    }
+
+    @Test func theLeaseHasToBeForTheScannedLocation() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        try fixture.file("file", size: 10)
+        let session = try fixture.session()
+        let items = try session.confirm("file")
+        let other = AccessLease.forTesting(directory: URL(filePath: fixture.tree.path("home")))
+        let outcomes = session.service.move(items, lease: other).entries.map(\.outcome)
+        #expect(outcomes == [.notMoved(.blocked(.notVerified(.accessEnded)))])
+    }
+
+    // MARK: Birim ve konum / Volume and location
+
+    @Test(arguments: [true, false])
+    func aVolumeInsideTheFolderBlocksTheMove(isInMountTable: Bool) throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        try fixture.directory("outer")
+        try fixture.directory("outer/inner")
+        let session = try fixture.session()
+        let items = try session.confirm("outer")
+        try fixture.mountInside("outer/inner")
+        if !isInMountTable {
+            // Bağlama tablosu bir şey demese de yürüyüş görür
+            // The walk sees it even when the mount table says nothing
+            fixture.environment.mountedVolumes = { [systemVolume] }
+        }
+        let later = try fixture.session()
+        let blocked = BlockReason.containsMountPoint("inner")
+        #expect(try later.verdict("outer/inner") == .blocked(.mountPoint))
+        #expect(try later.verdict("outer") == .blocked(blocked))
+        // Taramadan sonra bağlanan birim de durdurur / So does one mounted after the scan
+        let service = SystemTrashService(environment: fixture.environment)
+        let outcomes = service.move(items, lease: session.lease).entries.map(\.outcome)
+        #expect(outcomes == [.notMoved(.blocked(blocked))])
+        #expect(exists(fixture.path("outer")))
+    }
+
+    @Test func aVolumeThatAppearsDuringTheCheckBlocksTheMove() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        try fixture.directory("folder")
+        let inner = fixture.path("folder/inner")
+        let isMounted = Mutex(false)
+        fixture.environment.didInspect = { isMounted.withLock { $0 = true } }
+        fixture.environment.mountedVolumes = {
+            isMounted.withLock { $0 }
+                ? [
+                    systemVolume,
+                    MountedVolume(
+                        mountPoint: inner, source: "", fileSystem: "apfs", isLocal: true),
+                ] : [systemVolume]
+        }
+        let session = try fixture.session()
+        let outcomes = session.move(try session.confirm("folder"))
+        #expect(outcomes == [.notMoved(.blocked(.containsMountPoint("inner")))])
+        fixture.environment.mountedVolumes = { [] }
+        #expect(
+            try fixture.session().verdict("folder") == .blocked(.notVerified(.unexpectedLocation)))
+    }
+
+    /// Tek imajın kökü adım adım bir macOS kurulumuna benzetilir
+    /// The root of one image is made to look like a macOS installation step by step
+    @Test func systemFoldersAndMacOSOnAnExternalVolume() throws {
+        let fixture = try ImageFixture(ownVolume: "APFS")
+        defer { fixture.remove() }
+        let tree = fixture.tree
+        try tree.directory("volume/Library")
+        try tree.file("volume/Library/file", size: 10)
+        try fixture.file("file")
+        let session = try Session(tree, "volume", environment: fixture.environment)
+        #expect(try session.verdict("Library") == .blocked(.externalSystemFolder))
+        #expect(try session.verdict("Library/file") == .blocked(.externalSystemFolder))
+        #expect(try session.verdict(".Trashes") == .blocked(.alreadyInTrash))
+        let root = session.service.review(
+            [session.scanned.root], in: session.scanned, lease: session.lease)
+        #expect(root.map(\.verdict) == [.blocked(.scannedLocation)])
+        #expect(try fixture.session().verdict("file") == .allowed)
+
+        try tree.directory("volume/users")
+        #expect(try fixture.session().verdict("file") == .blocked(.macOSInstallation))
+        try tree.move("volume/users", to: "volume/System")
+        #expect(try fixture.session().verdict("file") == .allowed)
+        for folder in ["Library", "Library/CoreServices"] {
+            try tree.directory("volume/System/" + folder)
+        }
+        try tree.file("volume/System/Library/CoreServices/SystemVersion.plist", size: 1)
+        let items = try fixture.session().review("file")
+        #expect(items.verdict == .blocked(.macOSInstallation))
+        #expect(items.confirmed() == nil)
+    }
+
+    @Test(arguments: ["APFS", "HFS+"])
+    func aVolumeThatIgnoresOwnershipAsksFirst(fileSystem: String) throws {
+        let fixture = try ImageFixture(ownVolume: fileSystem, ignoresOwnership: true)
+        defer { fixture.remove() }
+        try fixture.file("file", size: 10)
+        let session = try fixture.session()
+        #expect(
+            try session.verdict("file")
+                == .needsConfirmation([Concern(kind: .unknownOwner, count: 1, examples: ["file"])]))
+        #expect(session.move(try session.confirm("file"))[0].destination != nil)
+    }
+
+    @Test func aBackupOnAnExternalVolumeIsBlocked() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        try fixture.directory("folder")
+        try fixture.directory("folder/Mac.sparsebundle")
+        let session = try fixture.session()
+        #expect(try session.verdict("folder") == .blocked(.backup))
+        #expect(try session.verdict("folder/Mac.sparsebundle") == .blocked(.backup))
+    }
+
+    // MARK: Alt ağaç / Subtree
+
+    @Test func theSubtreeAsksWithCountsAndExamples() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        for folder in [
+            "folder", "folder/deep", "folder/deep/Old.photoslibrary",
+            "folder/deep/Old.photoslibrary/originals", "folder/Tool.app", "folder/closed",
+        ] {
+            try fixture.directory(folder)
+        }
+        for name in ["one", "two"] {
+            try fixture.file("folder/deep/" + name, size: 10)
+            try #require(
+                chflags(fixture.path("folder/deep/" + name), UInt32(UF_IMMUTABLE)) == 0)
+        }
+        try fixture.file("folder/restricted", size: 1)
+        try #require(chmod(fixture.path("folder/closed"), 0) == 0)
+        defer { chmod(fixture.path("folder/closed"), 0o755) }
+        fixture.environment.adjustStatus = { name, status in
+            if name == "restricted" {
+                status.flags |= UInt32(SF_RESTRICTED)
+            }
+        }
+        let application = fixture.path("folder/Tool.app")
+        fixture.environment.runningApplications = {
+            [RunningApplication(name: "Tool", path: application)]
+        }
+        let session = try fixture.session()
+        guard case .needsConfirmation(let concerns) = try session.verdict("folder") else {
+            Issue.record("no confirmation asked")
+            return
+        }
+        #expect(
+            concerns.map(\.kind) == [
+                .photoLibrary, .runningApplication, .systemProtected, .locked, .unreadable,
+            ])
+        #expect(concerns[0].examples == ["deep/Old.photoslibrary"])
+        #expect(concerns[1].examples == ["Tool"])
+        #expect(concerns[2].examples == ["restricted"])
+        #expect(concerns[3].count == 2)
+        #expect(Set(concerns[3].examples) == ["deep/one", "deep/two"])
+        #expect(concerns[4].examples == ["closed"])
+        #expect(try session.verdict("folder/deep/one") == .blocked(.locked))
+        #expect(try session.verdict("folder/restricted") == .blocked(.systemProtected))
+        #expect(
+            try session.verdict("folder/deep/Old.photoslibrary/originals")
+                == .blocked(.insidePackage))
+        #expect(try session.verdict("folder/Tool.app").concernKinds == [.runningApplication])
+    }
+
+    @Test func thisApplicationAndWhatHoldsItAreBlocked() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        try fixture.directory("folder")
+        try fixture.directory("folder/This.app")
+        fixture.environment.applicationPath = fixture.path("folder/This.app")
+        let session = try fixture.session()
+        #expect(try session.verdict("folder/This.app") == .blocked(.thisApplication))
+        #expect(try session.verdict("folder") == .blocked(.containsThisApplication))
+    }
+
+    @Test func syncedItemsAreFoundInTheItemAboveItAndBelowIt() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        for folder in ["outer", "outer/synced", "outer/synced/inside", "plain"] {
+            try fixture.directory(folder)
+        }
+        for file in ["outer/synced/inside/file", "outer/synced/file", "plain/evicted"] {
+            try fixture.file(file, size: 1)
+        }
+        fixture.environment.syncState = { url in
+            let isRoot = url.path(percentEncoded: false).hasSuffix("/outer/synced/")
+            return SyncState(isSynced: isRoot, isShared: isRoot)
+        }
+        fixture.environment.adjustStatus = { name, status in
+            if name == "evicted" {
+                status.flags |= UInt32(SF_DATALESS)
+            }
+        }
+        let session = try fixture.session()
+        let both: [Concern.Kind] = [.synced, .sharedWithOthers]
+        for path in ["outer", "outer/synced", "outer/synced/inside", "outer/synced/inside/file"] {
+            #expect(try session.verdict(path).concernKinds == both, "\(path)")
+        }
+        #expect(
+            try session.verdict("outer")
+                == .needsConfirmation(
+                    both.map { Concern(kind: $0, count: 1, examples: ["synced"]) }))
+        #expect(try session.verdict("plain").concernKinds == [.synced])
+        #expect(try session.verdict("plain/evicted").concernKinds == [.synced])
+    }
+
+    @Test func aReasonThatComesUpAfterTheConfirmationIsShownFirst() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        try fixture.directory("folder")
+        let session = try fixture.session()
+        let items = try session.confirm("folder")
+        try fixture.directory("folder/New.photoslibrary")
+        let outcomes = session.move(items)
+        let concern = Concern(kind: .photoLibrary, count: 1, examples: ["New.photoslibrary"])
+        #expect(outcomes == [.notMoved(.needsConfirmation([concern]))])
+        // Yeniden gösterilip onaylanınca taşınır / Once shown and confirmed it is moved
+        #expect(session.move(try session.confirm("folder"))[0].destination != nil)
+    }
+
+    // MARK: Yarış: tarama ile taşıma arasında / Races: between the scan and the move
+
+    enum Swap: CaseIterable {
+        case symbolicLink, file, folder, parent, parentLink, contents, removal
+    }
+
+    /// Bağlamak yavaştır, bu yüzden bütün durumlar tek imajda, ayrı klasörlerdedir
+    /// Mounting is slow, so all cases share one image, in folders of their own
+    @Test func aReplacedItemIsNotMoved() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        for swap in Swap.allCases {
+            for isLate in [false, true] {
+                try check(swap, isLate: isLate, on: fixture)
+            }
+        }
+    }
+
+    private func check(_ swap: Swap, isLate: Bool, on fixture: ImageFixture) throws {
+        let folder = "\(swap)-\(isLate)"
+        for path in [folder, folder + "/aside", folder + "/parent"] {
+            try fixture.directory(path)
+        }
+        try fixture.file(folder + "/parent/item", size: 10)
+        let parent = fixture.path(folder + "/parent")
+        let item = parent + "/item"
+        let aside = fixture.path(folder + "/aside")
+        let replace: @Sendable () -> Void = {
+            switch swap {
+            case .symbolicLink:
+                rename(item, aside + "/item")
+                symlink(aside + "/item", item)
+            case .file:
+                rename(item, aside + "/item")
+                close(open(item, O_CREAT | O_WRONLY, 0o644))
+            case .folder:
+                rename(item, aside + "/item")
+                mkdir(item, 0o755)
+            case .parent:
+                // Öğe aynı, klasörü başka / The same item in another folder
+                rename(parent, aside + "/parent")
+                mkdir(parent, 0o755)
+                rename(aside + "/parent/item", item)
+            case .parentLink:
+                rename(parent, aside + "/parent")
+                symlink(aside + "/parent", parent)
+            case .contents:
+                let descriptor = open(item, O_WRONLY | O_APPEND)
+                write(descriptor, "x", 1)
+                close(descriptor)
+            case .removal:
+                rename(item, aside + "/item")
+            }
+        }
+        var environment = fixture.environment
+        let trash = environment.moveToTrash
+        let moveCount = Mutex(0)
+        environment.moveToTrash = {
+            moveCount.withLock { $0 += 1 }
+            return try trash($0)
+        }
+        if isLate {
+            // İnceleme bitince, son denetimden hemen önce
+            // After the inspection, just before the last check
+            environment.didInspect = replace
+        }
+        let session = try fixture.session(folder, environment: environment)
+        let items = try session.confirm("parent/item")
+        if !isLate {
+            replace()
+        }
+
+        let outcomes = session.move(items)
+
+        let failure: InspectionFailure =
+            switch swap {
+            case .parentLink: .symbolicLinkInPath
+            case .removal: .missing
+            default: .changedSinceScan
+            }
+        #expect(
+            outcomes == [.notMoved(.blocked(.notVerified(failure)))], "\(swap), late: \(isLate)")
+        #expect(moveCount.withLock { $0 } == 0)
+        #expect(swap == .removal || exists(item))
+    }
+
+    // MARK: Uyuşmazlık: taşınan başka bir öğe / Mismatch: another item was moved
+
+    /// Son denetimle taşıma arasına girer: öğeyi kenara alır, yerine başkasını koyar ve onu
+    /// taşıtır. `afterwards` taşımadan sonra çalışır.
+    /// Gets in between the last check and the move: puts the item aside and another in its place,
+    /// which is then moved. `afterwards` runs after the move.
+    private func intruding(
+        _ environment: TrashEnvironment, aside: String, isFolder: Bool = false,
+        afterwards: @escaping @Sendable (String) -> Void = { _ in }
+    ) -> TrashEnvironment {
+        var environment = environment
+        let trash = environment.moveToTrash
+        environment.moveToTrash = { url in
+            let path = TrashCore.path(of: url)
+            rename(path, aside)
+            if isFolder {
+                mkdir(path, 0o755)
+                mkdir(path + "/below", 0o755)
+            } else {
+                close(open(path, O_CREAT | O_WRONLY, 0o644))
+            }
+            let result = try trash(url)
+            afterwards(path)
+            return result
+        }
+        return environment
+    }
+
+    @Test(arguments: ["APFS", "HFS+"])
+    func anotherItemThatWasMovedIsPutBack(fileSystem: String) throws {
+        let fixture = try ImageFixture(fileSystem)
+        defer { fixture.remove() }
+        for isFolder in [false, true] {
+            let folder = "\(isFolder)"
+            try fixture.directory(folder)
+            let name = "item-" + UUID().uuidString
+            if isFolder {
+                try fixture.directory(folder + "/" + name)
+            } else {
+                try fixture.file(folder + "/" + name, size: 10)
+            }
+            try fixture.file(folder + "/next", size: 10)
+            let original = try inode(fixture.path(folder + "/" + name))
+            let aside = fixture.path("aside-\(isFolder)")
+            let session = try fixture.session(
+                folder,
+                environment: intruding(fixture.environment, aside: aside, isFolder: isFolder))
+
+            let outcomes = session.move(try session.confirm(name, "next"))
+
+            #expect(outcomes == [.otherItemPutBack, .notMoved(.stoppedEarlier)])
+            #expect(try inode(aside) == original)
+            #expect(try inode(fixture.path(folder + "/" + name)) != original)
+            #expect(exists(fixture.path(folder + "/next")))
+            #expect(!exists(fixture.tree.path("volume/.Trashes/\(getuid())/" + name)))
+        }
+    }
+
+    @Test func nothingIsPutBackOverAnotherItem() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        try fixture.file("item", size: 10)
+        let environment = intruding(fixture.environment, aside: fixture.path("aside")) { path in
+            let descriptor = open(path, O_CREAT | O_WRONLY | O_EXCL, 0o644)
+            write(descriptor, "new", 3)
+            close(descriptor)
+        }
+        let session = try fixture.session(environment: environment)
+        let outcomes = session.move(try session.confirm("item"))
+        guard case .otherItemInTrash(let location, .oldPathOccupied) = outcomes[0] else {
+            Issue.record("\(outcomes)")
+            return
+        }
+        #expect(exists(TrashCore.path(of: location)))
+        let content = FileManager.default.contents(atPath: fixture.path("item"))
+        #expect(content == Data("new".utf8))
+    }
+
+    enum SyncedPart: CaseIterable {
+        case item, folderAbove, below, unreadableBelow
+    }
+
+    @Test func anItemThatMayBeSyncedIsNeverPutBack() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        for part in SyncedPart.allCases {
+            try check(part, on: fixture)
+        }
+    }
+
+    private func check(_ part: SyncedPart, on fixture: ImageFixture) throws {
+        let folder = "\(part)"
+        let name = "item-\(part)-" + UUID().uuidString
+        try fixture.directory(folder)
+        try fixture.directory(folder + "/" + name)
+        let isMoved = Mutex(false)
+        let below = fixture.tree.path("volume/.Trashes/\(getuid())/\(name)/below")
+        defer { chmod(below, 0o755) }
+        var environment = intruding(
+            fixture.environment, aside: fixture.path("aside-\(part)"), isFolder: true
+        ) { _ in
+            isMoved.withLock { $0 = true }
+            if part == .unreadableBelow {
+                chmod(below, 0)
+            }
+        }
+        environment.syncState = { url in
+            let path = TrashCore.path(of: url)
+            let isMoved = isMoved.withLock { $0 }
+            let isSynced =
+                switch part {
+                case .item: isMoved && path.hasSuffix("/" + name)
+                case .folderAbove: path.hasSuffix("/folderAbove")
+                case .below: isMoved && path.hasSuffix("/below")
+                case .unreadableBelow: false
+                }
+            return SyncState(isSynced: isSynced)
+        }
+        let session = try fixture.session(folder, environment: environment)
+        let outcomes = session.move(try session.confirm(name))
+        guard case .otherItemInTrash(let location, .mayBeSynced) = outcomes[0] else {
+            Issue.record("\(part): \(outcomes)")
+            return
+        }
+        #expect(exists(TrashCore.path(of: location)))
+        #expect(!exists(fixture.path(folder + "/" + name)))
+    }
+
+    @Test func aMoveThatCannotBeVerifiedStopsTheWork() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        try fixture.file("item", size: 10)
+        try fixture.file("next", size: 10)
+        let trash = fixture.environment.moveToTrash
+        fixture.environment.moveToTrash = { url in
+            _ = try trash(url)
+            return nil
+        }
+        let session = try fixture.session()
+        let outcomes = session.move(try session.confirm("item", "next"))
+        guard case .uncertain(let location?) = outcomes[0] else {
+            Issue.record("\(outcomes)")
+            return
+        }
+        #expect(location.path(percentEncoded: false).contains("/.Trashes/"))
+        #expect(outcomes[1] == .notMoved(.stoppedEarlier))
+    }
+
+    /// Hata bildiren ama öğeyi yerinden eden bir taşıma "taşınmadı" diye gösterilmez
+    /// A move that reports an error but did take the item away is not shown as "not moved"
+    @Test func anErrorAfterTheItemHasGoneIsUncertain() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        try fixture.file("item", size: 10)
+        let trash = fixture.environment.moveToTrash
+        fixture.environment.moveToTrash = { url in
+            _ = try trash(url)
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let session = try fixture.session()
+        guard case .uncertain(.some) = session.move(try session.confirm("item"))[0] else {
+            Issue.record("the item is gone but was reported as not moved")
+            return
+        }
+    }
+
+    // MARK: Emniyet / The guard of the tests
+
+    @Test func theGuardRefusesWhatIsNotOnAnImage() throws {
+        let tree = try FixtureTree()
+        defer { tree.remove() }
+        try tree.directory("plain")
+        // Bağlama noktası olmayan klasörün sepeti sorulmadan reddedilir
+        // A folder that is no mount point is refused before its Trash is asked for
+        #expect(throws: TrashOutsideImage.self) { try ImageTrash(root: tree.path("plain")) }
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        try tree.file("outside", size: 1)
+        let outside = URL(filePath: tree.path("outside"))
+        #expect(throws: TrashOutsideImage.self) {
+            _ = try ImageTrash(root: fixture.tree.path("volume")).move(outside)
+        }
+        #expect(exists(tree.path("outside")))
+    }
+}
+
+// MARK: Hata eşlemesi / Mapping of errors
+
+@Test func systemErrorsGetATypedReason() {
+    #expect(MoveFailure(CocoaError(.fileWriteNoPermission)) == .permissionDenied)
+    #expect(MoveFailure(CocoaError(.fileWriteVolumeReadOnly)) == .readOnlyVolume)
+    #expect(MoveFailure(CocoaError(.featureUnsupported)) == .noTrashOnVolume)
+    #expect(MoveFailure(POSIXError(.EPERM)) == .permissionDenied)
+    #expect(
+        MoveFailure(CocoaError(.fileWriteUnknown))
+            == .other(domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError))
+}

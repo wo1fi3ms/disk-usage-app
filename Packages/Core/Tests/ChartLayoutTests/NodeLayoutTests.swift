@@ -143,6 +143,7 @@ private func fullTree(size: (Int) -> UInt64, name: (Int) -> String = { "item \($
     var generator = SeededGenerator(seed: 6)
     let tree = fullTree(size: { UInt64($0 + 1) * 4_000_000 })
     let result = layout(tree, size: CGSize(width: 500, height: 450))
+    var checked = 0
     for _ in 0..<20_000 {
         let point = CGPoint(
             x: Double.random(in: -20...520, using: &generator),
@@ -153,6 +154,8 @@ private func fullTree(size: (Int) -> UInt64, name: (Int) -> String = { "item \($
             return x * x + y * y <= $0.radius * $0.radius
         }
         #expect(result.hit(at: point) == expected?.content)
+        checked += expected == nil ? 0 : 1
     }
+    #expect(checked > 200)
     #expect(result.hit(at: result.nodes[0].centre) == .item(tree.root))
 }

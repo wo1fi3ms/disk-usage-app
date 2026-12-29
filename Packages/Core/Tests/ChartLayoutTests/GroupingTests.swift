@@ -64,6 +64,15 @@ private func expectWhole(_ tree: FakeTree, _ result: FolderGrouping) {
     expectWhole(tree, result)
 }
 
+@Test func aGroupOfOneIsShownEvenPastTheListingLimit() {
+    let (tree, result) = grouping(
+        Array(repeating: million, count: FolderGrouping.listingLimit + 1), pages: .max)
+    #expect(result.items.count == FolderGrouping.listingLimit + 1)
+    #expect(result.group == nil)
+    #expect(!result.canShowMore)
+    expectWhole(tree, result)
+}
+
 @Test func equalSizesAreOrderedByName() {
     let names = (0..<30).map { "name \($0 < 10 ? "0" : "")\($0)" }
     var generator = SeededGenerator(seed: 1)

@@ -43,7 +43,8 @@ public struct FolderGrouping: Hashable, Sendable {
     public static let minimumSeparate = 5
     public static let minimumSize: UInt64 = 1_000_000
     public static let pageSize = 100
-    /// Bir klasörden en çok listelenen öğe / The most items ever listed for one folder
+    /// Bir klasörden en çok listelenen öğe; grupta tek öğe kalacaksa bir fazlası
+    /// The most items listed for one folder; one more if a single item would be left over
     public static let listingLimit = 2000
 
     /// En büyükten küçüğe; eşit boyutlar ada göre / Largest first; equal sizes by name

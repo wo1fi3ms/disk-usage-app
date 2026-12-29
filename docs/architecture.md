@@ -69,15 +69,15 @@ The recorded identity can differ from what `lstat` reports in two places:
 - With 20 items or fewer, all are separate.
 - With more, an item is separate if it is at least 1 % of the folder and at least 1,000,000 bytes; at most 20. If fewer than 5 pass, the 5 largest are separate anyway.
 - The rest is one group with a count and a size. A group never holds a single item.
-- Items are ordered by size, then by name (UTF-8 bytes). Each "page" adds up to 100 items from the group, up to 2,000.
+- Items are ordered by size, then by name (UTF-8 bytes). Each "page" adds up to 100 items from the group, up to 2,000 (2,001 when a single item would be left over).
 - The largest items are picked with a bounded heap, without sorting all children.
 - The total is the sum of the children. A folder's own blocks (exFAT, FAT) are not part of it.
 
-**Node view** (`NodeLayout`): the folder in the centre, its 6 largest separate items and a group node around it, and around each of those items its 2 largest items. Every node has a fixed slot, so circles and labels cannot overlap; the smallest panel is 352 x 390 points and the slots grow with the panel. Item areas are proportional to size, with a minimum radius. The centre has a fixed radius, so it is out of proportion when the largest item fills its slot. Text measuring, size formatting and the group's name are passed in; the module assumes a line height of about 15 points.
+**Node view** (`NodeLayout`): the folder in the centre, its 6 largest separate items and a group node around it, and around each of those items its 2 largest items. With exactly one item more than 6, that seventh item takes the group node's place, without inner items. Every node has a fixed slot, so circles and labels cannot overlap; the smallest panel is 352 x 390 points and the slots grow with the panel. Item areas are proportional to size, with a minimum radius. The centre has a fixed radius, so it is out of proportion when the largest item fills its slot. Text measuring, size formatting and the group's name are passed in; the module assumes a line height of about 15 points.
 
-**Half ring** (`HalfRingLayout`): up to 6 rings over 180 degrees, the grouping rule in every folder. Arcs under 1 degree join the group arc; items of size 0 have no arc. A ring that would take the total past 1,499 arcs is left out, with all rings outside it.
+**Half ring** (`HalfRingLayout`): up to 6 rings over 180 degrees, the grouping rule in every folder. Arcs under 1 degree join the group arc, unless only one item would be in it; items of size 0 have no arc. A ring that would take the total past 1,499 arcs is left out, with all rings outside it.
 
-**Hit testing**: nodes by distance to the circle centres; arcs by polar coordinates and a binary search in the ring.
+**Hit testing**: nodes by distance to the circles (with an optional margin for small ones); arcs by polar coordinates and a binary search in the ring.
 
 ## Planned modules
 

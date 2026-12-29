@@ -28,6 +28,7 @@ private func expectSound(_ tree: FakeTree, _ result: HalfRingLayout) {
             #expect(arc.end > arc.start)
             #expect(arc.size > 0)
             edge = arc.end
+            #expect((arc.parent == nil) == (depth == 0))
             if depth > 0, let parent = arc.parent {
                 let outer = result.rings[depth - 1][parent]
                 #expect(arc.start >= outer.start && arc.end <= outer.end)

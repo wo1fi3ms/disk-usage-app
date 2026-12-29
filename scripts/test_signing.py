@@ -425,13 +425,19 @@ class SigningTests(unittest.TestCase):
                 self.assert_nothing_uploaded()
 
     def test_unreadable_search_list_is_left_alone(self):
-        for text in ("", "something else\n", f'    "{self.keychain}"\n'):
+        for text in ("", "something else\n", '    "/first.keychain-db"\nsomething else\n'):
             with self.subTest(text):
                 (self.state / "search-list").write_text(text)
                 self.assertEqual(self.sign(), 1)
                 self.assertIn("search list", self.output)
                 self.assertEqual((self.state / "search-list").read_text(), text)
                 self.assert_never_opened()
+
+    def test_keychain_that_is_always_on_the_list_stays_there(self):
+        self.search_list += f'    "{self.keychain}"\n'
+        (self.state / "search-list").write_text(self.search_list)
+        self.assertEqual(self.sign(), 0)
+        self.assert_locked()
 
     def test_says_so_when_the_keychain_stays_open(self):
         (self.state / "no-lock").touch()

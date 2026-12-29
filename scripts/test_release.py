@@ -187,8 +187,8 @@ def workflow(name):
     The YAML is read with Ruby, which macOS and GitHub's Ubuntu image already have."""
     script = "print JSON.dump(YAML.load(File.read(ARGV[0])))"
     output = subprocess.run(
-        ["ruby", "-ryaml", "-rjson", "-e", script, str(WORKFLOWS / name)],
-        check=True, capture_output=True, text=True, env={**os.environ, "LC_ALL": "en_US.UTF-8"},
+        ["ruby", "-E", "UTF-8:UTF-8", "-ryaml", "-rjson", "-e", script, str(WORKFLOWS / name)],
+        check=True, capture_output=True, text=True,
     ).stdout
     return json.loads(output)
 

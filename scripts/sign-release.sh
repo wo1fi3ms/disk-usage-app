@@ -50,15 +50,16 @@ work=""
 # `codesign` looks only at keychains on the search list. The keychain joins the list just for signing, so
 # that other programs do not ask for its password while it is locked.
 extend_search_list() {
-    local line listed
-    listed=$(security list-keychains -d user)
+    local line text current=()
+    text=$(security list-keychains -d user)
     while IFS= read -r line; do
         [[ "$line" =~ ^[[:space:]]*\"(/.+)\"$ ]] || fail "the keychain search list could not be read"
-        [ "${BASH_REMATCH[1]}" != "$keychain" ] || continue
-        search_list+=("${BASH_REMATCH[1]}")
-    done <<< "$listed"
-    # Boş liste yazmak oturum zincirini gizlerdi / Writing an empty list would hide the login keychain
-    [ "${#search_list[@]}" -gt 0 ] || fail "the keychain search list is empty"
+        # Zaten listedeyse dokunulmaz / Already on the list: nothing to change
+        [ "${BASH_REMATCH[1]}" != "$keychain" ] || return 0
+        current+=("${BASH_REMATCH[1]}")
+    done <<< "$text"
+    # Geri yazılacak liste ancak tamamı okununca kaydedilir / The list to restore is kept only once all of it was read
+    search_list=("${current[@]}")
     security list-keychains -d user -s "${search_list[@]}" "$keychain"
 }
 restore_search_list() {

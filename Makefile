@@ -20,7 +20,7 @@ test-package:
 	swift test --package-path Packages/Core
 
 test-scripts:
-	python3 -m unittest discover -s scripts -p 'test_*.py'
+	python3 scripts/run_tests.py
 
 check: format-check strings-check personal-data-check
 

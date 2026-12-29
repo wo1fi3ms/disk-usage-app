@@ -13,8 +13,10 @@ import signal
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 import unittest
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,6 +26,9 @@ TEAM = "ABCDE" + "12345"
 REPOSITORY = "wo1fi3ms/sample-app"
 UNSIGNED = "sample-app-1.2.3-unsigned.zip"
 SIGNED = "sample-app-1.2.3.zip"
+# Yalnızca takılan bir betiği durdurur; geçen bir koşu bunu beklemez. Yüklü bir makinede de yetmelidir.
+# Only stops a script that hangs; a passing run never waits for it. It must be enough on a loaded machine too.
+LIMIT = 300
 SETTINGS = """PRODUCT_NAME = Sample
 RELEASE_SLUG = sample-app
 PRODUCT_BUNDLE_IDENTIFIER = org.example.sample
@@ -33,6 +38,10 @@ MACOSX_DEPLOYMENT_TARGET = 15.0
 
 # Her sahte araç çağrısını yazar; davranışı `state` klasöründeki dosyalar değiştirir
 # Every stand-in records its call; files in the `state` folder change what it does
+# Takılan araçlar süreyle değil, test durumu silince biter; `waiting` dosyasını kabuğun kendisi yazar, çünkü o anda
+# koşan bir alt süreç Ctrl+C'yi yutabilirdi
+# Hanging tools end when the test removes the state, never by time; the shell itself writes `waiting`, because a
+# child process running at that moment could swallow the Ctrl+C
 PREFIX = """#!/bin/bash
 here=$(dirname "$0"); state="$here/state"
 printf '%s %s\\n' "$(basename "$0")" "$*" >> "$here/calls"
@@ -41,7 +50,7 @@ is() { [ -e "$state/$1" ]; }
 STAND_INS = {
     "security": """
 if [ "$1" = unlock-keychain ]; then
-    if is hang-unlock; then touch "$state/waiting"; read -r _ < /dev/tty; exit 1; fi
+    if is hang-unlock; then : > "$state/waiting"; read -r _ < /dev/tty; exit 1; fi
     ! is no-unlock
 elif [ "$1" = lock-keychain ]; then
     ! { is no-lock && grep -q unlock-keychain "$here/calls"; }
@@ -82,7 +91,7 @@ case "${arguments[*]}" in *--verbose=2*) is no-timestamp || echo "Timestamp=now"
 id=01234567-89ab-cdef-0123-456789abcdef
 case "$1 $2" in
     "notarytool submit")
-        if is hang; then touch "$state/waiting"; exec sleep 60; fi
+        if is hang; then : > "$state/waiting"; while is hang; do sleep 1; done; exit 1; fi
         ! is no-submit || exit 1
         echo "{\\"id\\": \\"$id\\", \\"status\\": \\"done\\"}" ;;
     "notarytool log")
@@ -147,18 +156,41 @@ class SigningTests(unittest.TestCase):
         self.keychain = self.folder / "test.keychain-db"
         self.keychain.write_text("not a keychain")
         self.settings = self.home / ".config/release-signing/config"
-        self.settings.write_text(
-            f"# test\nIDENTITY_SHA1={SHA1}\nTEAM={TEAM}\nKEYCHAIN={self.keychain}\nNOTARY_PROFILE=test\n"
-        )
         # Apple'ın araç kısayolları önbelleğini burada tutar; ortak klasör testleri hızlandırır
         # Apple's tool shims keep their cache here; one shared folder makes the tests fast
         self.temporary = SHARED_CACHE / "tmp"
         self.temporary.mkdir(exist_ok=True)
         self.search_list = f'    "{self.home}/login.keychain-db"\n    "/Library/Other Keychains/x.keychain"\n'
-        (self.state / "search-list").write_text(self.search_list)
         self.record = self.settings.with_name("signed-commits")
         self.make_repository()
         self.make_draft()
+        self.reset()
+
+    def reset(self, *states):
+        """Önceki koşudan hiçbir iz kalmaz; yalnızca verilen durumlar açıktır.
+        Nothing is left of an earlier run; only the given states are on."""
+        shutil.rmtree(self.state)
+        self.state.mkdir()
+        for state in states:
+            (self.state / state).touch()
+        (self.state / "search-list").write_text(self.search_list)
+        (self.state / "releases").write_text("true 77\n")
+        (self.state / "assets").write_text(UNSIGNED + "\n")
+        for path in (self.tools / "calls", self.tools / "uploaded.zip", self.record, self.clone / "extra"):
+            path.unlink(missing_ok=True)
+        for path in self.temporary.glob("tmp.*"):
+            shutil.rmtree(path)
+        self.settings.write_text(
+            f"# test\nIDENTITY_SHA1={SHA1}\nTEAM={TEAM}\nKEYCHAIN={self.keychain}\nNOTARY_PROFILE=test\n"
+        )
+        self.settings.chmod(0o644)
+
+    @contextmanager
+    def case(self, name, *states):
+        """Öncekilerden bağımsız bir durum / A case that does not depend on the ones before it"""
+        with self.subTest(name):
+            self.reset(*states)
+            yield
 
     def git(self, *arguments):
         return run("git", "-C", str(self.clone), *arguments, env={**os.environ, "HOME": str(self.home)})
@@ -207,8 +239,6 @@ class SigningTests(unittest.TestCase):
             run("codesign", "--force", "--sign", "-", "--options", "runtime", *options, str(item))
         archive = self.tools / "draft" / UNSIGNED
         run("ditto", "-c", "-k", "--norsrc", "--noextattr", "--keepParent", str(app), str(archive))
-        (self.state / "releases").write_text("true 77\n")
-        (self.state / "assets").write_text(UNSIGNED + "\n")
 
     def sign(self, answers=(TAG,), tag=TAG, when_waiting=None):
         """Betiği gerçek bir uçbirimde çalıştırır / Runs the script on a real terminal"""
@@ -225,7 +255,7 @@ class SigningTests(unittest.TestCase):
             os.chdir(self.clone)
             os.execve("/bin/bash", ["/bin/bash", "-p", "scripts/sign-release.sh", tag], environment)
         answers, output, answered = list(answers), "", 0
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + LIMIT
         closed = False
         while time.monotonic() < deadline:
             if when_waiting and (self.state / "waiting").exists():
@@ -245,8 +275,11 @@ class SigningTests(unittest.TestCase):
             while output.count("\r\n> ") > answered:
                 answered += 1
                 answer = answers.pop(0) if answers else ""
-                if answer and "type nothing here" in output:
-                    time.sleep(0.5)  # `read -s` yankıyı kapatsın / Let `read -s` turn the echo off
+                # Gizli okunan soruda, `read -s` yankıyı kapatınca yazılır
+                # At a prompt that is read in silence, type once `read -s` has turned the echo off
+                if answer and "type nothing here" in output.split("\r\n> ")[answered - 1]:
+                    while termios.tcgetattr(terminal)[3] & termios.ECHO and time.monotonic() < deadline:
+                        time.sleep(0.01)
                 os.write(terminal, answer.encode() + b"\n")
         if not closed:
             os.close(terminal)
@@ -256,7 +289,9 @@ class SigningTests(unittest.TestCase):
                 self.output = output
                 return os.waitstatus_to_exitcode(status)
             time.sleep(0.02)
-        os.kill(process, signal.SIGKILL)
+        # Alt süreçler de durur ki sonraki duruma yazmasınlar / Its children stop too, so they cannot write into the next case
+        with suppress(ProcessLookupError, PermissionError):
+            os.killpg(process, signal.SIGKILL)
         os.waitpid(process, 0)
         self.fail(f"the script did not end:\n{output}")
 
@@ -360,8 +395,7 @@ class SigningTests(unittest.TestCase):
         self.assertRegex(self.output, r"does not show; open them one by one:\s+hidden.txt")
 
     def test_apple_can_be_asked_again(self):
-        for state in ("not-ready", "no-log-file"):
-            (self.state / state).touch()
+        self.reset("not-ready", "no-log-file")
         # Bekleme sorusuna yazılan metin ekrana çıkmaz / Text typed at the waiting prompt is not shown
         self.assertEqual(self.sign(answers=(TAG, "typed by mistake")), 0)
         self.assertNotIn("typed by mistake", self.output)
@@ -383,7 +417,6 @@ class SigningTests(unittest.TestCase):
             (self.clone / "extra").write_text("x")
 
         def other_commit():
-            (self.clone / "extra").unlink()
             self.git("commit", "--quiet", "--allow-empty", "--message", "local")
 
         def not_on_main():
@@ -396,7 +429,7 @@ class SigningTests(unittest.TestCase):
             (other_commit, "not at the commit of tag"), (not_on_main, "not on the main branch"),
         )
         for prepare, message in cases:
-            with self.subTest(prepare.__name__):
+            with self.case(prepare.__name__):
                 prepare()
                 self.assertEqual(self.sign(), 1)
                 self.assertIn(message, self.output)
@@ -404,7 +437,7 @@ class SigningTests(unittest.TestCase):
                 self.assert_nothing_uploaded()
 
     def test_other_build_is_refused(self):
-        (self.state / "other-build").touch()
+        self.reset("other-build")
         self.assertEqual(self.sign(), 1)
         self.assertIn("attestation does not match", self.output)
         self.assert_never_opened()
@@ -423,15 +456,19 @@ class SigningTests(unittest.TestCase):
             (good.replace("test.keychain-db", "missing.keychain-db"), "KEYCHAIN"),
         )
         for text, message in cases:
-            with self.subTest(message):
+            with self.case(message):
                 self.settings.write_text(text)
                 self.assertEqual(self.sign(), 1)
                 self.assertIn(message, self.output)
-        self.settings.write_text(good)
+                self.assert_never_opened()
+        self.reset()
         self.settings.chmod(0o666)
         self.assertEqual(self.sign(), 1)
         self.assertIn("others can write", self.output)
+        self.assert_never_opened()
+        self.reset()
         self.assertEqual(self.sign(tag="v1.2.3;id"), 1)
+        self.assertIn("the tag must look like", self.output)
         self.assert_never_opened()
 
     def test_shipped_archive_is_checked(self):
@@ -442,13 +479,11 @@ class SigningTests(unittest.TestCase):
             ("extra-rights", "unexpected entitlements"), ("tampering", "NOT the same"), ("no-ticket", "no valid notarization ticket"),
             ("published-meanwhile", "it must be a draft"),
         ):
-            with self.subTest(state):
-                (self.state / state).touch()
+            with self.case(state, state):
                 self.assertEqual(self.sign(), 1)
                 self.assertIn(message, self.output)
                 self.assert_locked()
                 self.assert_nothing_uploaded()
-                (self.state / state).unlink()
 
     def test_locks_after_every_failure(self):
         for state, message in (
@@ -456,19 +491,18 @@ class SigningTests(unittest.TestCase):
             ("invalid", "not notarized"), ("no-staple", ""), ("other-team", "expected Developer ID"),
             ("refused", "Gatekeeper refuses"), ("not-notarized", "does not see a notarized app"),
         ):
-            with self.subTest(state):
-                (self.state / state).touch()
+            with self.case(state, state):
                 self.assertNotEqual(self.sign(), 0)
                 self.assertIn(message, self.output)
                 self.assert_locked()
                 self.assert_nothing_uploaded()
-                (self.state / state).unlink()
 
     def test_remarks_of_apple_need_an_answer(self):
-        (self.state / "remarks").touch()
+        self.reset("remarks")
         self.assertEqual(self.sign(answers=(TAG, "", "")), 1)
         self.assert_locked()
         self.assert_nothing_uploaded()
+        self.reset("remarks")
         self.assertEqual(self.sign(answers=(TAG, "", "continue")), 0)
 
     def test_locks_when_interrupted(self):
@@ -488,19 +522,14 @@ class SigningTests(unittest.TestCase):
             # While the password is being asked; when the window closes the prompt fails first
             ("hang-unlock", control_c, 130), ("hang-unlock", close_window, 1),
         ):
-            with self.subTest(state=state, action=action.__name__):
-                (self.state / "waiting").unlink(missing_ok=True)
-                (self.state / state).touch()
-                try:
-                    self.assertEqual(self.sign(when_waiting=action), code)
-                finally:
-                    (self.state / state).unlink()
+            with self.case(f"{state}, {action.__name__}", state):
+                self.assertEqual(self.sign(when_waiting=action), code)
                 self.assert_locked()
                 self.assert_nothing_uploaded()
 
     def test_unreadable_search_list_is_left_alone(self):
         for text in ("", "something else\n", '    "/first.keychain-db"\nsomething else\n'):
-            with self.subTest(text):
+            with self.case(text):
                 (self.state / "search-list").write_text(text)
                 self.assertEqual(self.sign(), 1)
                 self.assertIn("search list", self.output)
@@ -514,7 +543,7 @@ class SigningTests(unittest.TestCase):
         self.assert_locked()
 
     def test_says_so_when_the_keychain_stays_open(self):
-        (self.state / "no-lock").touch()
+        self.reset("no-lock")
         self.assertEqual(self.sign(), 1)
         self.assertIn("could NOT be locked", self.output)
         self.assert_nothing_uploaded()

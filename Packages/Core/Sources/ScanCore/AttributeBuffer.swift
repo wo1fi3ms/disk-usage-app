@@ -6,7 +6,7 @@ enum BulkAttributes {
         group(ATTR_CMN_RETURNED_ATTRS) | group(ATTR_CMN_NAME) | group(ATTR_CMN_ERROR)
         | group(ATTR_CMN_DEVID) | group(ATTR_CMN_OBJTYPE) | group(ATTR_CMN_MODTIME)
         | group(ATTR_CMN_FLAGS) | group(ATTR_CMN_FILEID)
-    static let directory = group(ATTR_DIR_MOUNTSTATUS)
+    static let directory = group(ATTR_DIR_LINKCOUNT) | group(ATTR_DIR_MOUNTSTATUS)
     static let file =
         group(ATTR_FILE_LINKCOUNT) | group(ATTR_FILE_ALLOCSIZE) | group(ATTR_FILE_DATALENGTH)
     static let extended = group(ATTR_CMNEXT_EXT_FLAGS)
@@ -43,6 +43,9 @@ struct BulkEntry {
     var modificationTime: FileTime?
     var bsdFlags: UInt32?
     var inode: UInt64?
+    /// Klasöre giden sabit bağ sayısı (yalnızca HFS+'ta birden çok olabilir)
+    /// The number of hard links to a folder (more than one only on HFS+)
+    var folderLinkCount: UInt32?
     var mountStatus: UInt32?
     var linkCount: UInt32?
     var allocatedSize: Int64?
@@ -127,6 +130,9 @@ struct AttributeBufferReader {
         }
         if common.contains(ATTR_CMN_FILEID) {
             entry.inode = try cursor.read(UInt64.self)
+        }
+        if directory.contains(ATTR_DIR_LINKCOUNT) {
+            entry.folderLinkCount = try cursor.read(UInt32.self)
         }
         if directory.contains(ATTR_DIR_MOUNTSTATUS) {
             entry.mountStatus = try cursor.read(UInt32.self)

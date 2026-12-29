@@ -57,8 +57,10 @@ public enum Volumes {
         return found.mountPoint == path ? found : nil
     }
 
-    /// Birimde kullanılan bayt (`ATTR_VOL_SPACEUSED`; yoksa toplam eksi boş)
-    /// Bytes used on the volume (`ATTR_VOL_SPACEUSED`; without it, total minus free)
+    /// Birimde kullanılan bayt (`ATTR_VOL_SPACEUSED`). O yoksa toplam eksi boş; APFS'te bu
+    /// bütün kapsayıcının kullanımı olacağından `nil`.
+    /// Bytes used on the volume (`ATTR_VOL_SPACEUSED`). Without it, total minus free; on APFS
+    /// that would be the use of the whole container, so `nil`.
     public static func usedSpace(at path: String) -> UInt64? {
         var request = attrlist()
         request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
@@ -81,7 +83,9 @@ public enum Volumes {
             return UInt64(used)
         }
         var status = statfs()
-        guard statfs(path, &status) == 0, status.f_blocks >= status.f_bfree else {
+        guard statfs(path, &status) == 0, volume(status).fileSystem != "apfs",
+            status.f_blocks >= status.f_bfree
+        else {
             return nil
         }
         let (bytes, overflow) = (status.f_blocks - status.f_bfree).multipliedReportingOverflow(
@@ -98,10 +102,16 @@ public enum Volumes {
         let keys: Set<URLResourceKey> = [
             .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey,
         ]
-        guard let values = try? url.resourceValues(forKeys: keys),
-            let important = values.volumeAvailableCapacityForImportantUsage, important > 0,
-            let free = values.volumeAvailableCapacity
-        else {
+        let values = try? url.resourceValues(forKeys: keys)
+        return purgeable(
+            important: values?.volumeAvailableCapacityForImportantUsage,
+            free: values?.volumeAvailableCapacity)
+    }
+
+    /// Sıfır "önemli" alan, sistemin bildirmediği demektir
+    /// Zero available for important usage means the system does not say
+    static func purgeable(important: Int64?, free: Int?) -> UInt64? {
+        guard let important, important > 0, let free else {
             return nil
         }
         return UInt64(max(important - Int64(free), 0))

@@ -58,12 +58,15 @@ public struct NodeFlags: OptionSet, Hashable, Sendable {
     /// Mount points do not count. A wrapper that removes nodes has to work it out again.
     public static let sizeIsLowerBound = NodeFlags(rawValue: 1 << 10)
 
-    /// Birden çok sabit bağı olan dosya / A file with more than one hard link
+    /// Birden çok sabit bağı olan dosya ya da (yalnızca HFS+) klasör
+    /// A file, or (HFS+ only) a folder, with more than one hard link
     public static let hardLink = NodeFlags(rawValue: 1 << 11)
-    /// Boyutu başka yerde sayılan öğe; burada 0 görünür: ilk sırada olmayan sabit bağ ya da
-    /// başlangıç diskinde firmlink üzerinden sayılmış klasör (içine girilmez)
-    /// Counted somewhere else and shown as 0 here: a hard link that does not sort first, or a
-    /// folder of the start-up disk already counted through its firmlink (not entered)
+    /// Boyutu başka yerde sayılan öğe; burada 0 görünür. `hardLink` ile: ilk sırada olmayan
+    /// sabit bağ. `hardLink` olmayan klasör: başlangıç diskinde firmlink üzerinden sayılmıştır ve
+    /// taşınmaya hiç sunulmamalıdır. İşaretli klasöre girilmez.
+    /// Counted somewhere else and shown as 0 here. With `hardLink`: a link that does not sort
+    /// first. A folder without `hardLink`: counted through its firmlink on the start-up disk; it
+    /// must never be offered for removal. A folder so flagged is not entered.
     public static let countedElsewhere = NodeFlags(rawValue: 1 << 12)
     /// Finder'ın tek öğe gibi gösterdiği klasör / A folder that Finder shows as one item
     public static let package = NodeFlags(rawValue: 1 << 13)
@@ -108,13 +111,16 @@ public enum NodeKind: Hashable, Sendable {
 ///
 /// `lstat`'tan farklı olabileceği iki yer: bağlama noktası, örttüğü klasörün kimliğini taşır;
 /// exFAT ve FAT'te kalıcı kimlik yoktur, boş dosyanın inode'u ve klasörün zamanı değişebilir.
+/// Başlangıç diskinin Data düğümü ve `readdir` yedeğinin gördüğü bağlama noktaları ise bağlı
+/// birimin kökünün kimliğini taşır.
 ///
 /// What is needed to later check that an item is still the same one. A wrapper passes it on
 /// unchanged, even where it changes sizes.
 ///
 /// It can differ from `lstat` in two places: a mount point carries the identity of the folder it
 /// covers; exFAT and FAT have no persistent ids, so an empty file's inode and a folder's time
-/// may differ.
+/// may differ. The Data node of the start-up disk, and mount points seen by the `readdir`
+/// fallback, carry the identity of the mounted root instead.
 public struct NodeIdentity: Hashable, Sendable {
     /// `st_dev`
     public let device: Int32

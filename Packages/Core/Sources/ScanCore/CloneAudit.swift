@@ -30,6 +30,7 @@
             let excess = counted - used
             let unexplained = excess > extra ? excess - extra : 0
             if unexplained > 0 {
+                scanner.didFindDoubleCount(unexplained)
                 Self.log.error(
                     "Possible double count: \(unexplained, privacy: .public) bytes over")
             }

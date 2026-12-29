@@ -582,6 +582,22 @@ func matchesFtsSizesOnOtherFileSystems(fileSystem: String) throws {
     let freed = try scanner().freedSpaceLowerBound(
         of: empty, in: tree, lease: lease(fixture, "volume/data"))
     #expect(freed == 0)
+    // Klon ve anlık görüntü tutamayan dosya sisteminde dosyaların tamamı boşalır; klasörlerin
+    // kendi blokları alt sınıra katılmaz. macOS burada `._` yan dosyaları da yazar.
+    // On a file system without clones and snapshots files are freed in full; the own blocks of
+    // folders are left out of the lower bound. macOS also writes `._` sidecar files here.
+    sync()
+    func freedSpace(_ path: String) throws -> UInt64 {
+        let item = try #require(node(path, in: tree), "\(path)")
+        return try scanner().freedSpaceLowerBound(
+            of: item, in: tree, lease: lease(fixture, "volume/data"))
+    }
+    let folder = try #require(node("folder", in: tree))
+    let files = tree.children(of: folder).reduce(0) { $0 + tree.sizes(of: $1).allocated }
+    #expect(files >= 100_000)
+    #expect(try freedSpace("folder") == files)
+    let big = try #require(node("folder/big", in: tree))
+    #expect(try freedSpace("folder/big") == tree.sizes(of: big).allocated)
 }
 
 @Test func fixtureRemovesItsOwnFolder() throws {

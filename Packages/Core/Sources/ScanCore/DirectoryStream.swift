@@ -69,10 +69,12 @@ struct DirectoryStream {
             entry.modificationTime = TreeScanner.modificationTime(status)
             entry.bsdFlags = status.st_flags
             entry.objectType = Self.objectType(ofMode: status.st_mode)
-            // Klasörde `st_nlink` alt klasör sayısıdır / For a folder it counts subfolders
+            // Klasörde `st_nlink` bağ sayısı değildir / For a folder it is not the link count
             if status.st_mode & S_IFMT == S_IFDIR {
+                readFolderAttributes(terminated, into: &entry)
                 if status.st_dev != parentDevice {
-                    entry.mountStatus = UInt32(DIR_MNTSTATUS_MNTPOINT)
+                    entry.mountStatus =
+                        (entry.mountStatus ?? 0) | UInt32(DIR_MNTSTATUS_MNTPOINT)
                 }
             } else {
                 entry.linkCount = UInt32(status.st_nlink)
@@ -80,6 +82,32 @@ struct DirectoryStream {
                 entry.dataLength = status.st_size
             }
             return entry
+        }
+    }
+
+    /// Bağlama durumu (otomatik bağlama tetikleyicisi dahil) ve klasörün bağ sayısı `stat`'ta
+    /// yoktur; her dosya sisteminde çalışan `getattrlistat` ile sorulur.
+    /// The mount status (automount triggers included) and the link count of a folder are not in
+    /// `stat`; `getattrlistat`, which works on every file system, is asked for them.
+    private func readFolderAttributes(_ name: UnsafePointer<CChar>, into entry: inout BulkEntry) {
+        var request = attrlist()
+        request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+        request.commonattr = attrgroup_t(ATTR_CMN_RETURNED_ATTRS)
+        request.dirattr = attrgroup_t(ATTR_DIR_LINKCOUNT) | attrgroup_t(ATTR_DIR_MOUNTSTATUS)
+        // Uzunluk, beş kümelik dönen öznitelikler, en çok iki değer
+        // The length, the five groups of returned attributes, at most two values
+        var words = [UInt32](repeating: 0, count: 8)
+        let size = words.count * MemoryLayout<UInt32>.stride
+        guard getattrlistat(folder, name, &request, &words, size, UInt(FSOPT_NOFOLLOW)) == 0 else {
+            return
+        }
+        var next = 6
+        if words[3] & attrgroup_t(ATTR_DIR_LINKCOUNT) != 0 {
+            entry.folderLinkCount = words[next]
+            next += 1
+        }
+        if words[3] & attrgroup_t(ATTR_DIR_MOUNTSTATUS) != 0 {
+            entry.mountStatus = words[next]
         }
     }
 

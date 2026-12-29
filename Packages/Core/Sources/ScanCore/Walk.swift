@@ -23,6 +23,10 @@ struct Walk {
     private var firmlinkTargets: Set<FileID> = []
     /// İkinci geçişte girilmeyen klasörler / Folders not entered in the second pass
     private var countedElsewhere: Set<FileID> = []
+    /// Sabit bağlı klasörlerden girilenler / Folders with hard links that have been entered
+    private var enteredLinks: Set<FileID> = []
+    /// Kök birimde klon ve anlık görüntü olamaz / The root volume holds no clones or snapshots
+    var ownsItsBlocks = false
     /// Klasörler `getattrlistbulk` yerine `readdir` ile listelenir
     /// Folders are listed with `readdir` instead of `getattrlistbulk`
     private var usesFallback = false
@@ -31,8 +35,9 @@ struct Walk {
         let node: UInt32
         /// Kapatıldıysa -1 / -1 once closed
         var descriptor: Int32
-        /// Henüz bakılmamış çocuklar / Children not looked at yet
-        var pending: Range<UInt32> = 0..<0
+        /// Henüz bakılmamış alt klasörler, ada göre tersten; sondan alınır
+        /// Subfolders not looked at yet, by name in reverse; taken from the end
+        var pending: [UInt32] = []
     }
 
     private var frames: [Frame] = []
@@ -132,13 +137,32 @@ struct Walk {
     }
 
     private mutating func nextFolder(in index: Int) -> UInt32? {
-        while let child = frames[index].pending.first {
-            frames[index].pending.removeFirst()
-            if isFolderToRead(child) {
+        while let child = frames[index].pending.popLast() {
+            if isFolderToRead(child), claim(child) {
                 return child
             }
         }
         return nil
+    }
+
+    /// Sabit bağlı klasöre tek yoldan girilir. Klasörler ad sırasında gezildiği için bu, yolu
+    /// ilk sırada olandır. Boşalacak alan okunurken hiç girilmez: öteki yol içeriği tutar.
+    /// A folder with hard links is entered by one path only. Folders are walked in name order, so
+    /// it is the path that sorts first. When reading freed space it is not entered at all: the
+    /// other path keeps the contents.
+    private mutating func claim(_ node: UInt32) -> Bool {
+        guard builder.flags(of: node).contains(.hardLink) else {
+            return true
+        }
+        if detailScope == .all {
+            return false
+        }
+        let folder = FileID(device: builder.device(of: node), inode: builder.inode(of: node))
+        if enteredLinks.insert(folder).inserted {
+            return true
+        }
+        builder.add(flags: .countedElsewhere, to: node)
+        return false
     }
 
     private mutating func enter(_ node: UInt32, descriptor: Int32) throws(ScanError) {
@@ -152,6 +176,10 @@ struct Walk {
         }
         try list(node, descriptor: descriptor)
         frames[frames.count - 1].pending = builder.children(of: node)
+            .filter { builder.flags(of: $0).contains(.directory) }
+            .sorted {
+                builder.nameBytes(of: $1).lexicographicallyPrecedes(builder.nameBytes(of: $0))
+            }
         let name = String(decoding: builder.nameBytes(of: node), as: UTF8.self)
         scanner.didList(name)
     }
@@ -180,7 +208,7 @@ struct Walk {
             for folder in unvisited {
                 builder.add(flags: .readFailed, to: folder)
             }
-            frames[parent].pending = 0..<0
+            frames[parent].pending = []
         }
     }
 
@@ -368,10 +396,16 @@ struct Walk {
             adjust(String(decoding: name, as: UTF8.self), &complete)
         }
         if complete.errorCode == 0, complete.objectType != 2, complete.allocatedSize == nil {
-            complete.allocatedSize = allocatedSize(of: name, in: descriptor)
+            // Ayrıştırıcı adın ardında NUL olduğunu denetlemiştir
+            // The parser has checked that a NUL follows the name
+            complete.allocatedSize = TreeScanner.allocatedSize(
+                of: name.baseAddress!.assumingMemoryBound(to: CChar.self), in: descriptor)
         }
         var node = TreeScanner.node(for: complete, parentDevice: device)
         if node.flags.contains(.directory) {
+            if complete.folderLinkCount ?? 1 > 1 {
+                node.flags.insert(.hardLink)
+            }
             if packages.isPackage(name: name) {
                 node.flags.insert(.package)
             }
@@ -381,21 +415,8 @@ struct Walk {
         } else if detailScope == .all
             || (detailScope == .sharing && node.flags.contains(.mayShareBlocks))
         {
-            details.append(FileDetail(complete, node: node))
+            details.append(FileDetail(complete, node: node, ownsItsBlocks: ownsItsBlocks))
         }
         try builder.append(node, name: name, to: parent)
-    }
-
-    /// FAT `ATTR_FILE_ALLOCSIZE` döndürmez; o zaman `st_blocks` okunur. Ayrıştırıcı adın
-    /// ardında NUL olduğunu denetlemiştir.
-    /// FAT does not return `ATTR_FILE_ALLOCSIZE`; `st_blocks` is read then. The parser has
-    /// checked that a NUL follows the name.
-    private func allocatedSize(of name: UnsafeRawBufferPointer, in descriptor: Int32) -> Int64? {
-        var status = stat()
-        let terminated = name.baseAddress!.assumingMemoryBound(to: CChar.self)
-        guard fstatat(descriptor, terminated, &status, AT_SYMLINK_NOFOLLOW) == 0 else {
-            return nil
-        }
-        return Int64(clamping: TreeScanner.allocatedSize(status))
     }
 }

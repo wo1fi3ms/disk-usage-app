@@ -4,9 +4,9 @@ import Foundation
 import Synchronization
 import TestSupport
 import Testing
-import VolumeInfo
 
 @testable import ScanCore
+@testable import VolumeInfo
 
 private let dataVolume = "/System/Volumes/Data"
 private let hasDataVolume = Volumes.volume(mountedAt: dataVolume) != nil
@@ -81,6 +81,10 @@ private func startupScanner(
     #expect(tree.sizes(of: again) == NodeSizes(allocated: 0, logical: 0))
     #expect(tree.sizes(of: data).logical == 30_000)
     #expect(tree.sizes(of: tree.root).logical == 131_000)
+    // Girilen Data ayrı birim olarak listelenmez / The entered Data volume is not listed apart
+    #expect(tree.mountPoints.isEmpty)
+    #expect(
+        try scanner.freedSpaceLowerBound(of: again, in: tree, lease: lease(fixture, "disk")) == 0)
 
     // İkinci geçiş birincisi bütünüyle bittikten sonra başlar
     // The second pass starts after the first has ended altogether
@@ -119,6 +123,7 @@ private func startupScanner(
     let file = try #require(node("System/Volumes/Data/homes/file", in: tree))
     #expect(tree.identity(of: file).device == status.st_dev)
     #expect(tree.sizes(of: tree.root).logical == 51_000)
+    #expect(tree.mountPoints.isEmpty)
     // Data altındaki öğe de ağaçtaki kimlikleriyle bulunur
     // An item below Data is found by the identities in the tree too
     sync()
@@ -283,8 +288,12 @@ private func measure(
 /// daha sayar; fazlalık yine klon etiketli toplamı aşmaz, yalnızca klon kimlikleri ayırır.
 /// `Applications` counts 16 MB and takes 4 MB. Without the firmlink mark the second pass counts
 /// it again; the excess still stays within what is flagged as clones, only the clone ids tell.
-private func measureAsStartupDisk(marksFirmlink: Bool) throws -> VolumeSpace {
+private func measureAsStartupDisk(
+    marksFirmlink: Bool, hasClones: Bool = true,
+    record: @escaping @Sendable (UInt64) -> Void = { _ in }
+) throws -> VolumeSpace {
     var scanner = scanner()
+    scanner.didFindDoubleCount = record
     scanner.startupDisk = StartupDiskLayout(root: "set by measure", data: dataPath)
     scanner.adjustEntry = { name, entry in
         if name == "Applications", marksFirmlink {
@@ -298,11 +307,13 @@ private func measureAsStartupDisk(marksFirmlink: Bool) throws -> VolumeSpace {
         for folder in ["Applications", "System", "System/Volumes", "System/Volumes/Data"] {
             try fixture.directory("volume/" + folder)
         }
-        try fixture.file("volume/Applications/file", size: 4_000_000)
-        for copy in ["a", "b", "c"] {
-            try fixture.clone("volume/Applications/" + copy, of: "volume/Applications/file")
+        if hasClones {
+            try fixture.file("volume/Applications/file", size: 4_000_000)
+            for copy in ["a", "b", "c"] {
+                try fixture.clone("volume/Applications/" + copy, of: "volume/Applications/file")
+            }
         }
-        try fixture.file("volume/Applications/plain", size: 2_000_000)
+        try fixture.file("volume/Applications/plain", size: hasClones ? 2_000_000 : 10_000_000)
     }.space
 }
 
@@ -317,6 +328,67 @@ private func measureAsStartupDisk(marksFirmlink: Bool) throws -> VolumeSpace {
         UnseenSpace(used: doubled.used, counted: doubled.counted, mayShareBlocks: 32_000_000)
             == .sharedBlocks(excess: doubled.counted - doubled.used))
     #expect(doubled.unseen == .mismatch(used: doubled.used, counted: doubled.counted))
+}
+
+/// Paylaşan dosya yokken kaba sınır zaten tutmaz; çift sayım yine de aranır ve yazılır
+/// With no sharing file the loose bound fails anyway; the double count is still looked for
+@Test func aDoubleCountIsLoggedWhereTheLooseBoundAlreadyFails() throws {
+    let found = Mutex<[UInt64]>([])
+
+    let doubled = try measureAsStartupDisk(marksFirmlink: false, hasClones: false) { excess in
+        found.withLock { $0.append(excess) }
+    }
+
+    #expect(doubled.unseen == .mismatch(used: doubled.used, counted: doubled.counted))
+    #expect(found.withLock { $0 } == [doubled.counted - doubled.used])
+}
+
+@Test func theUsedSpaceIsReadAgainAfterTheScan() throws {
+    let fixture = try FixtureTree()
+    defer { fixture.remove() }
+    try fixture.directory("volume")
+    let image = try MountedImage(in: fixture, image: "image.dmg", mountPoint: "volume")
+    defer { #expect(throws: Never.self) { try image.eject() } }
+    sync()
+    let scanner = scanner()
+    let lease = lease(fixture, "volume")
+
+    // İndirme kapalı değilken yol çözülmez bile / Without the policy not even the path is read
+    var unprotected = scanner
+    unprotected.downloadsAreDisabled = { false }
+    #expect(VolumeMeasurement(lease, scanner: unprotected) == nil)
+
+    let measurement = try #require(VolumeMeasurement(lease, scanner: scanner))
+    try fixture.file("volume/written-meanwhile", size: 3_000_000)
+    sync()
+    let space = try measurement.finish(try scanner.scan(lease))
+
+    #expect(space.usedChange >= 3_000_000)
+    #expect(Int64(space.used) == Int64(measurement.usedBefore) + space.usedChange)
+}
+
+@Test func purgeableSpaceIsWhatImportantUsageAddsToTheFreeSpace() {
+    #expect(Volumes.purgeable(important: 100, free: 40) == 60)
+    #expect(Volumes.purgeable(important: 40, free: 100) == 0)
+    #expect(Volumes.purgeable(important: 0, free: 40) == nil)
+    #expect(Volumes.purgeable(important: nil, free: 40) == nil)
+    #expect(Volumes.purgeable(important: 100, free: nil) == nil)
+}
+
+@Test func theOtherVolumesAreTheUnmeasuredOnesOfTheContainer() {
+    func volume(_ mountPoint: String, _ source: String) -> MountedVolume {
+        MountedVolume(mountPoint: mountPoint, source: source, fileSystem: "apfs", isLocal: true)
+    }
+    let system = volume("/", "/dev/disk3s1s1")
+    let data = volume("/System/Volumes/Data", "/dev/disk3s5")
+    let preboot = volume("/System/Volumes/Preboot", "/dev/disk3s2")
+    let elsewhere = volume("/Volumes/Other", "/dev/disk5s1")
+    let mounted = [system, preboot, data, elsewhere]
+
+    #expect(
+        VolumeMeasurement.volumes(of: "disk3", in: mounted, leftOutOf: [system, data])
+            == [preboot])
+    #expect(VolumeMeasurement.volumes(of: nil, in: mounted, leftOutOf: [system]).isEmpty)
 }
 
 @Test func clonesCountOnceInTheStrictBoundAndAFileCountsOnce() {

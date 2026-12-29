@@ -128,6 +128,51 @@ private func linkedFixture() throws -> FixtureTree {
     #expect(try sizes("nested/hard-link", in: first).logical == 0)
 }
 
+/// Klasör sabit bağını yalnızca HFS+ tutar ve sıradan bir süreç oluşturamaz; iki klasör aynı
+/// kimlik ve iki bağ sayısıyla testte verilir.
+/// Only HFS+ holds hard links to folders and an ordinary process cannot make one; the test gives
+/// two folders one identity and a link count of two.
+@Test func aFolderWithHardLinksIsEnteredByItsFirstPathOnly() throws {
+    let fixture = try FixtureTree()
+    defer { fixture.remove() }
+    for folder in ["holder", "holder/first", "holder/second"] {
+        try fixture.directory(folder)
+    }
+    try fixture.file("holder/first/inside", size: 100_000)
+    try fixture.file("holder/second/inside", size: 100_000)
+    try fixture.file("holder/plain", size: 20_000)
+    sync()
+    var status = stat()
+    #expect(lstat(fixture.path("holder/first"), &status) == 0)
+    let firstInode = status.st_ino
+    var scanner = scanner()
+    scanner.adjustEntry = { name, entry in
+        if name == "first" || name == "second" {
+            entry.folderLinkCount = 2
+        }
+        if name == "second" {
+            entry.inode = firstInode
+        }
+    }
+
+    let tree = try scanner.scan(lease(fixture))
+
+    #expect(try flags("holder/first", in: tree) == [.directory, .hardLink])
+    #expect(try flags("holder/second", in: tree) == [.directory, .hardLink, .countedElsewhere])
+    #expect(node("holder/second/inside", in: tree) == nil)
+    #expect(tree.sizes(of: tree.root).logical == 120_000)
+
+    func freed(_ path: String) throws -> UInt64 {
+        let item = try #require(node(path, in: tree), "\(path)")
+        return try scanner.freedSpaceLowerBound(of: item, in: tree, lease: lease(fixture))
+    }
+    #expect(try freed("holder/first") == 0)
+    #expect(try freed("holder/second") == 0)
+    // Öteki yol içeriği tutar: yalnızca düz dosya / The other path keeps it: the plain file only
+    #expect(try freed("holder") == (try sizes("holder/plain", in: tree).allocated))
+    #expect(try fixture.openDescriptorCount() == 0)
+}
+
 // MARK: Klonlar ve boşalacak alan / Clones and freed space
 
 @Test func everyCloneIsCountedInFull() throws {
@@ -268,6 +313,34 @@ private func leaseOfFolder(_ fixture: FixtureTree, _ relative: String) -> Access
     #expect(try scanner.freedSpaceLowerBound(of: folder, in: tree, lease: lease(fixture)) == 0)
 }
 
+/// İndirme kapalıyken yerelde olmayan klasörün listelenmesi `EDEADLK` verir
+/// With downloads off, listing a folder that is not local fails with `EDEADLK`
+@Test func aFolderThatWouldHaveToBeDownloadedIsNotLocal() throws {
+    let fixture = try FixtureTree()
+    defer { fixture.remove() }
+    try fixture.directory("remote")
+    try fixture.file("remote/inside", size: 10_000)
+    var status = stat()
+    #expect(lstat(fixture.path("remote"), &status) == 0)
+    let remoteInode = status.st_ino
+    var scanner = scanner()
+    let list = scanner.bulkList
+    scanner.bulkList = { descriptor, request, buffer in
+        var status = stat()
+        if fstat(descriptor, &status) == 0, status.st_ino == remoteInode {
+            errno = EDEADLK
+            return -1
+        }
+        return list(descriptor, &request, buffer)
+    }
+
+    let tree = try scanner.scan(lease(fixture))
+
+    #expect(try flags("remote", in: tree) == [.directory, .notLocal, .sizeIsLowerBound])
+    #expect(node("remote/inside", in: tree) == nil)
+    #expect(try fixture.openDescriptorCount() == 0)
+}
+
 @Test func packagesAreMarkedAndStillListed() throws {
     let fixture = try FixtureTree()
     defer { fixture.remove() }
@@ -328,6 +401,23 @@ private func withoutBulk() -> TreeScanner {
             other.flags(of: same) == bulk.flags(of: node).subtracting(.mayShareBlocks), "\(name)")
     }
     #expect(try fixture.openDescriptorCount() == 0)
+}
+
+/// Özel boyut okunamayınca APFS'te hiçbir şeyin boşalacağı söylenemez
+/// Without a private size nothing can be promised as freed on APFS
+@Test func theFallbackPromisesNoFreedSpaceOnAPFS() throws {
+    let fixture = try FixtureTree()
+    defer { fixture.remove() }
+    try fixture.directory("plain")
+    try fixture.file("plain/file", size: 200_000)
+    sync()
+    let scanner = withoutBulk()
+
+    let tree = try scanner.scan(lease(fixture))
+
+    let folder = try #require(node("plain", in: tree))
+    #expect(tree.sizes(of: folder).allocated >= 200_000)
+    #expect(try scanner.freedSpaceLowerBound(of: folder, in: tree, lease: lease(fixture)) == 0)
 }
 
 @Test func theFallbackDoesNotCrossMountPoints() throws {

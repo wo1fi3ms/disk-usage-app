@@ -62,7 +62,9 @@ public struct VolumeMeasurement: Sendable {
     /// Kiralanan konum bir birimin kökü değilse ya da kullanım okunamıyorsa `nil`
     /// `nil` if the leased location is not the root of a volume or its use cannot be read
     public init?(_ lease: AccessLease, scanner: TreeScanner = TreeScanner()) {
-        guard let path = try? TreeScanner.path(of: lease),
+        // Yolu çözmek de indirme kapalıyken yapılır / Resolving the path needs the policy too
+        guard scanner.downloadsAreDisabled(),
+            let path = try? TreeScanner.path(of: lease),
             let volume = Volumes.volume(mountedAt: path)
         else {
             return nil
@@ -103,22 +105,32 @@ public struct VolumeMeasurement: Sendable {
         var unseen = UnseenSpace(
             used: used, counted: counted, mayShareBlocks: tree.mayShareBlocksSize)
         #if DEBUG
-            if case .sharedBlocks = unseen,
-                try CloneAudit(scanner: scanner).unexplainedExcess(
-                    used: used, counted: counted, lease: lease) > 0
+            // Kaba sınır zaten tutmasa da çift sayım aranır ve yazılır
+            // A double count is looked for and logged even where the loose bound already fails
+            if try CloneAudit(scanner: scanner).unexplainedExcess(
+                used: used, counted: counted, lease: lease) > 0
             {
                 unseen = .mismatch(used: used, counted: counted)
             }
         #endif
         let change = Int64(clamping: used) - Int64(clamping: usedBefore)
         let container = measured[0].apfsContainer
-        let others = Volumes.mounted().filter { volume in
-            container != nil && volume.apfsContainer == container
-                && !measured.contains { $0.mountPoint == volume.mountPoint }
-        }
+        let others = Self.volumes(
+            of: container, in: Volumes.mounted(), leftOutOf: measured)
         return VolumeSpace(
             used: used, usedChange: change, counted: counted, unseen: unseen,
             purgeable: Volumes.purgeableSpace(at: path), otherVolumes: others)
+    }
+
+    /// `container` kapsayıcısında olup ölçülmeyen birimler
+    /// The volumes of `container` that were not measured
+    static func volumes(
+        of container: String?, in mounted: [MountedVolume], leftOutOf measured: [MountedVolume]
+    ) -> [MountedVolume] {
+        mounted.filter { volume in
+            container != nil && volume.apfsContainer == container
+                && !measured.contains { $0.mountPoint == volume.mountPoint }
+        }
     }
 
     private static func used(by volumes: [MountedVolume]) -> UInt64? {

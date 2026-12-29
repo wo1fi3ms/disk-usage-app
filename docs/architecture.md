@@ -18,7 +18,7 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 
 ## Access boundary
 
-Everything that reads files (scan, freed space, volume measurement) takes an `AccessLease`, never a path or URL. Outside the package a lease can only come from a `LocationAccess`, whose implementation today is the system open panel. A released lease is refused, also by a scan that is already running. The package has a `package`-level factory for tests.
+Everything that reads files (scan, freed space, volume measurement) takes an `AccessLease`, never a path or URL. `VolumeInfo` is below that line: it takes mount point paths and reads figures of mounted volumes, and lists no files. Outside the package a lease can only come from a `LocationAccess`, whose implementation today is the system open panel. A released lease is refused, also by a scan that is already running. The package has a `package`-level factory for tests.
 
 ## Scan tree
 
@@ -27,7 +27,7 @@ Everything that reads files (scan, freed space, volume measurement) takes an `Ac
 - one array of 56-byte nodes: allocated and logical size, parent, first child, child count, name offset and length, flags, volume index, inode and modification time;
 - one UTF-8 name store, limited to 4 GB (a larger tree is an error);
 - a volume table with the device numbers;
-- the groups of hard links, and the list of mount points inside the scanned location.
+- the groups of hard links, and the mount points inside the scanned location that were not crossed.
 
 The children of a folder are adjacent in the node array. Full paths are not stored; they are rebuilt from the parents.
 
@@ -42,6 +42,7 @@ Sizes:
 - **Allocated** is the space on disk, all forks. A folder's total includes its own blocks, which are zero on APFS and HFS+ but not on exFAT and FAT.
 - **Logical** is the length of the data fork (`st_size`) of everything that is not a folder.
 - A file with several hard links is counted once. The link whose path sorts first (name by name, as bytes) has the size; the others show 0 and are flagged. The node keeps the real sizes, and the tree gives the links of a file in path order, so that a layer which removes the counted link can move the size to the next one.
+- HFS+ can also hold hard links to folders. Such a folder is entered once, by the path that sorts first; the others are flagged and show 0.
 - Every APFS clone is counted at its full size and flagged "may share blocks".
 - A file that is not on this Mac counts with its local allocated size; its logical size is its full length. It is flagged "not local".
 - A node whose size, or the size of something below it, could not be read is flagged as a lower bound. Mount points do not count towards that; a folder that is not local does.
@@ -49,7 +50,7 @@ Sizes:
 
 ### Freed space
 
-For a chosen item, a second read from disk gives the least space that removing it would free: the sum of the private sizes of its files, which leaves out blocks held by clones or snapshots. A file with several hard links counts only if all of them are inside the item. The private size covers the data fork only, so compressed files and resource forks are under-counted, and a file without data gives 0 without being read again.
+For a chosen item, a second read from disk gives the least space that removing it would free: the sum of the private sizes of its files, which leaves out blocks held by clones or snapshots. A file with several hard links counts only if all of them are inside the item. The private size covers the data fork only, so compressed files and resource forks are under-counted, and a file without data gives 0 without being read again. Where no private size is returned, a file counts in full only on HFS+, exFAT and FAT, which hold neither clones nor snapshots; elsewhere it counts as 0. The own blocks of folders are left out. A mount point, a folder that is not local, a folder counted elsewhere and a folder with hard links give 0.
 
 ## Directory reader
 

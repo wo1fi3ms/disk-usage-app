@@ -35,6 +35,9 @@ public struct TreeScanner: Sendable {
     /// Başlangıç diskinde her geçiş bitince numarasıyla çağrılır
     /// Called with its number as each pass over the start-up disk ends
     var didFinishPass: @Sendable (Int) -> Void = { _ in }
+    /// Geliştirme derlemesinde klonların açıklayamadığı fazlalık bulununca
+    /// When a development build finds an excess that clones do not explain
+    var didFindDoubleCount: @Sendable (UInt64) -> Void = { _ in }
 
     public init() {}
 
@@ -150,6 +153,16 @@ public struct TreeScanner: Sendable {
         NewNode(
             flags: .directory, device: status.st_dev, inode: status.st_ino,
             modificationTime: modificationTime(status))
+    }
+
+    /// FAT `ATTR_FILE_ALLOCSIZE` döndürmez; o zaman `st_blocks` okunur
+    /// FAT does not return `ATTR_FILE_ALLOCSIZE`; `st_blocks` is read then
+    static func allocatedSize(of name: UnsafePointer<CChar>, in folder: Int32) -> Int64? {
+        var status = stat()
+        guard fstatat(folder, name, &status, AT_SYMLINK_NOFOLLOW) == 0 else {
+            return nil
+        }
+        return Int64(clamping: allocatedSize(status))
     }
 
     static func allocatedSize(_ status: stat) -> UInt64 {

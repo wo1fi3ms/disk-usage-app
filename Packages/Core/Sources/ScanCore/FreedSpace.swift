@@ -30,15 +30,31 @@ struct FileDetail {
         self.cloneID = cloneID
     }
 
-    init(_ entry: BulkEntry, node: NewNode) {
-        // Öznitelik dönmezse paylaşan dosyada hiçbir şey, ötekinde hepsi boşalır sayılır
-        // Without the attribute nothing is taken as freed for a sharing file, all for another
-        let fallback = node.flags.contains(.mayShareBlocks) ? 0 : node.sizes.allocated
+    /// Özel boyut dönmezse dosyanın tamamı yalnızca klon ve anlık görüntü tutamayan bir dosya
+    /// sisteminde boşalır sayılır; başka yerde hiçbir şey.
+    /// Without a private size all of a file is taken as freed only on a file system that holds
+    /// neither clones nor snapshots; anywhere else nothing.
+    init(_ entry: BulkEntry, node: NewNode, ownsItsBlocks: Bool) {
+        let isShared = !ownsItsBlocks || node.flags.contains(.mayShareBlocks)
+        let fallback = isShared ? 0 : node.sizes.allocated
         self.init(
             file: FileID(device: node.device, inode: node.inode), linkCount: node.linkCount,
             allocated: node.sizes.allocated,
             privateSize: entry.privateSize.map { UInt64(max($0, 0)) } ?? fallback,
             cloneID: entry.cloneID)
+    }
+
+    /// Açık klasörün dosya sistemi klon ve anlık görüntü tutamıyor mu
+    /// Whether the file system of the open folder holds neither clones nor snapshots
+    static func ownsItsBlocks(_ descriptor: Int32) -> Bool {
+        var status = statfs()
+        guard fstatfs(descriptor, &status) == 0 else {
+            return false
+        }
+        let type = withUnsafeBytes(of: status.f_fstypename) {
+            String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        return ["hfs", "msdos", "exfat"].contains(type)
     }
 
     /// Bu dosyalar birlikte gidince en az boşalacak alan. Birden çok bağlı dosya yalnızca bütün
@@ -64,16 +80,17 @@ struct FileDetail {
 extension TreeScanner {
     /// Seçilen öğe (klasörse altıyla birlikte) kaldırılınca gerçekten en az ne kadar yer
     /// boşalacağını diskten okur. Klonların ve anlık görüntülerin tuttuğu bloklar, başka yerde
-    /// bağı kalan dosyalar ve okunamayan klasörler sayılmaz. Özel boyut yalnızca veri çatalını
-    /// kapsadığı için sıkıştırılmış ve kaynak çatallı dosyalar eksik sayılır. Bağlama noktası ve
-    /// yerelde olmayan klasör 0 verir. `lease` ağacın taradığı konum olmalıdır.
+    /// bağı kalan dosyalar, okunamayan klasörler ve klasörlerin kendi blokları sayılmaz. Özel
+    /// boyut yalnızca veri çatalını kapsadığı için sıkıştırılmış ve kaynak çatallı dosyalar eksik
+    /// sayılır. Bağlama noktası, yerelde olmayan klasör, başka yerde sayılan klasör ve sabit
+    /// bağlı klasör 0 verir. `lease` ağacın taradığı konum olmalıdır.
     ///
     /// Reads from disk the least space really freed when the chosen item (with what is below it)
-    /// is removed. Blocks held by clones or snapshots, files with a link left elsewhere and
-    /// unreadable folders do not count. The private size covers the data fork only, so
-    /// compressed files and resource forks are under-counted. A mount point and a folder that is
-    /// not local give 0. `lease`
-    /// must be the location the tree was scanned from.
+    /// is removed. Blocks held by clones or snapshots, files with a link left elsewhere,
+    /// unreadable folders and the own blocks of folders do not count. The private size covers
+    /// the data fork only, so compressed files and resource forks are under-counted. A mount
+    /// point, a folder that is not local, a folder counted elsewhere and a folder with hard
+    /// links give 0. `lease` must be the location the tree was scanned from.
     public func freedSpaceLowerBound(
         of node: NodeID, in tree: ScanTree, lease: AccessLease
     ) throws(ScanError) -> UInt64 {
@@ -89,9 +106,14 @@ extension TreeScanner {
         }
         chain.reverse()
         let flags = tree.flags(of: node)
-        // Bağlama noktası geçilmez, yerelde olmayan klasör açılmaz
-        // A mount point is not crossed, a folder that is not local is not opened
-        if flags.contains(.mountPoint) || flags.isSuperset(of: [.directory, .notLocal]) {
+        // Bağlama noktası geçilmez, yerelde olmayan klasör açılmaz. Ağaçta 0 görünen klasör ve
+        // başka yolu olan klasör kaldırılınca bir şey boşalacağı söylenemez.
+        // A mount point is not crossed, a folder that is not local is not opened. Nothing can be
+        // promised for a folder shown as 0 or one that has another path.
+        let isSkippedFolder =
+            flags.contains(.directory)
+            && !flags.isDisjoint(with: [.notLocal, .countedElsewhere, .hardLink])
+        if flags.contains(.mountPoint) || isSkippedFolder {
             return 0
         }
         // Verisi olmayan dosyanın özel bloğu yoktur. exFAT ve FAT'te numarası kalıcı olmadığı
@@ -142,6 +164,7 @@ extension TreeScanner {
                 path: tree.path(of: node), name: tree.name(of: node),
                 root: Self.rootNode(status)),
             details: .all)
+        walk.ownsItsBlocks = FileDetail.ownsItsBlocks(descriptor)
         try walk.run(from: descriptor)
         return FileDetail.freedLowerBound(walk.details)
     }
@@ -167,7 +190,7 @@ extension TreeScanner {
         request.dirattr = 0
         var bytes = [UInt8](repeating: 0, count: 2048)
         let name = tree.nameBytes(of: node)
-        let entry: BulkEntry? = bytes.withUnsafeMutableBytes { raw in
+        var entry: BulkEntry? = bytes.withUnsafeMutableBytes { raw in
             let result = getattrlistat(
                 folder, name, &request, raw.baseAddress!, raw.count,
                 UInt(BulkAttributes.options) | UInt(FSOPT_NOFOLLOW))
@@ -181,12 +204,17 @@ extension TreeScanner {
             entry?.name = nil
             return entry
         }
+        if entry != nil, entry?.allocatedSize == nil {
+            entry?.allocatedSize = Self.allocatedSize(of: name, in: folder)
+        }
         let identity = tree.identity(of: node)
         guard let entry, entry.inode == identity.inode, entry.device == identity.device else {
             throw .itemChanged
         }
         return FileDetail.freedLowerBound([
-            FileDetail(entry, node: Self.node(for: entry, parentDevice: identity.device))
+            FileDetail(
+                entry, node: Self.node(for: entry, parentDevice: identity.device),
+                ownsItsBlocks: FileDetail.ownsItsBlocks(folder))
         ])
     }
 }

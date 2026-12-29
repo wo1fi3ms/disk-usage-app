@@ -32,7 +32,10 @@ public struct ScanTree: TreeReading {
     /// Sabit bağ grupları, her biri yol sırasında / Hard link groups, each in path order
     let linkGroups: [[UInt32]]
     let linkGroupOfNode: [UInt32: Int]
-    /// Taranan konumun içindeki bağlama noktaları / Mount points inside the scanned location
+    /// Taranan konumun içinde geçilmeyen bağlama noktaları; başlangıç diskinin Data düğümü
+    /// sayıldığı için burada yoktur.
+    /// Mount points inside the scanned location that were not crossed; the Data node of the
+    /// start-up disk is counted, so it is not among them.
     public let mountPoints: [NodeID]
 
     public var root: NodeID { NodeID(index: 0) }
@@ -193,7 +196,8 @@ struct ScanTreeBuilder {
                 inode: node.inode,
                 modificationTime: node.modificationTime.nanosecondsSince1970))
         names.append(contentsOf: name)
-        if flags.contains(.hardLink) {
+        // Klasör bağlarının grubu tutulmaz / Links to folders are not grouped
+        if flags.contains(.hardLink), !flags.contains(.directory) {
             linked[FileID(device: node.device, inode: node.inode), default: []].append(index)
         }
         return index
@@ -292,7 +296,9 @@ struct ScanTreeBuilder {
             if isIncomplete {
                 nodes[index].flags |= NodeFlags.sizeIsLowerBound.rawValue
             }
-            if flags.contains(.mountPoint) {
+            // Data düğümüne girilmiş ve sayılmıştır, ayrı birim olarak listelenmez
+            // The Data node was entered and counted; it is not listed as a separate volume
+            if flags.contains(.mountPoint), !flags.contains(.otherSystemData) {
                 mountPoints.append(NodeID(index: UInt32(index)))
             }
             guard index > 0 else {

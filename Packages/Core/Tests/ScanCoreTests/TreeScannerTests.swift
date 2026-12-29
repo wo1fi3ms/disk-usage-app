@@ -411,6 +411,8 @@ private func branchingFixture() throws -> FixtureTree {
 private func atFirstInner(_ action: @escaping @Sendable (String) -> Void) -> TreeScanner {
     let done = Mutex(false)
     var scanner = scanner()
+    // `..` yolu tek işçinin kendi yürüyüşüdür / The `..` path is one worker's own walk
+    scanner.workers = 1
     scanner.openDirectoryLimit = 1
     scanner.didList = { name in
         let isFirst = done.withLock { done in
@@ -441,9 +443,10 @@ private func atFirstInner(_ action: @escaping @Sendable (String) -> Void) -> Tre
         }
     }
 
-    for limit in [1, 2] {
+    for (limit, workers) in [(1, 1), (2, 1), (1, 8), (64, 8)] {
         var scanner = scanner()
         scanner.openDirectoryLimit = limit
+        scanner.workers = workers
         let tree = try scanner.scan(lease(fixture))
 
         try expectSameAsFts(tree, fixture.root)
@@ -499,6 +502,7 @@ private func atFirstInner(_ action: @escaping @Sendable (String) -> Void) -> Tre
     try fixture.directory("scanned/outer/middle/inner")
     try fixture.file("scanned/outer/middle/inner/file", size: 10)
     var scanner = scanner()
+    scanner.workers = 1
     scanner.openDirectoryLimit = 1
     scanner.didList = { [root = fixture.root] name in
         if name == "inner" {

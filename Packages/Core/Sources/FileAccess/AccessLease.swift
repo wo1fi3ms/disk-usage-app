@@ -8,12 +8,27 @@ import Synchronization
 /// A single location the app may read. App code can only get a lease from a `LocationAccess`;
 /// a bare path or URL cannot be turned into one. After `release()` nothing can be read through
 /// it. In the direct distribution build, starting and ending access need no extra work.
+///
+/// Arka planda okuyan kod kirayı `hold()` ile tutar; erişim, bırakıldıktan sonra da son tutan
+/// ayrılana dek bitmez, böylece sistem çağrısındaki bir işçinin altından çekilmez.
+///
+/// Code that reads in the background keeps the lease with `hold()`; after a release the access
+/// does not end until the last holder has let go, so it is not pulled from under a worker that
+/// is inside a system call.
 public final class AccessLease: Sendable {
+    private struct Holders {
+        var count = 0
+        var hasEnded = false
+    }
+
     private let url: URL
     private let released = Atomic<Bool>(false)
+    private let holders = Mutex(Holders())
+    private let end: @Sendable () -> Void
 
-    init(url: URL) {
+    init(url: URL, end: @escaping @Sendable () -> Void = {}) {
         self.url = url
+        self.end = end
     }
 
     public var isReleased: Bool {
@@ -23,6 +38,42 @@ public final class AccessLease: Sendable {
     /// Erişimi bitirir; geri alınamaz / Ends the access; it cannot be resumed
     public func release() {
         released.store(true, ordering: .releasing)
+        endIfUnused(dropping: 0)
+    }
+
+    /// Verilen değer yaşadıkça erişim sürer. Bırakılmış kira reddedilir.
+    /// The access lasts as long as the returned value lives. A released lease is refused.
+    package func hold() throws(AccessLeaseError) -> AccessHold {
+        let isHeld = holders.withLock { holders in
+            guard !isReleased else {
+                return false
+            }
+            holders.count += 1
+            return true
+        }
+        guard isHeld else {
+            throw .released
+        }
+        return AccessHold(self)
+    }
+
+    /// Erişim gerçekten bitti / The access has really ended
+    package var hasEnded: Bool {
+        holders.withLock { $0.hasEnded }
+    }
+
+    fileprivate func endIfUnused(dropping count: Int) {
+        let endsNow = holders.withLock { holders in
+            holders.count -= count
+            guard holders.count == 0, !holders.hasEnded, isReleased else {
+                return false
+            }
+            holders.hasEnded = true
+            return true
+        }
+        if endsNow {
+            end()
+        }
     }
 
     /// Kiralanan konum. Okuyan her kod konumu buradan alır, böylece bırakılmış kira reddedilir.
@@ -36,8 +87,23 @@ public final class AccessLease: Sendable {
 
     /// Yalnızca testler için; `package` olduğu için uygulama hedefi çağıramaz.
     /// For tests only; being `package`, the app target cannot call it.
-    package static func forTesting(directory: URL) -> AccessLease {
-        AccessLease(url: directory)
+    package static func forTesting(
+        directory: URL, end: @escaping @Sendable () -> Void = {}
+    ) -> AccessLease {
+        AccessLease(url: directory, end: end)
+    }
+}
+
+/// Bir kirayı tutan; yok olunca bırakır / A holder of a lease; lets go when destroyed
+package final class AccessHold: Sendable {
+    private let lease: AccessLease
+
+    fileprivate init(_ lease: AccessLease) {
+        self.lease = lease
+    }
+
+    deinit {
+        lease.endIfUnused(dropping: 1)
     }
 }
 

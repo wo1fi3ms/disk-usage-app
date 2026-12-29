@@ -462,6 +462,8 @@ private func measureAsStartupDisk(
 /// Reads volume figures only; nothing is scanned.
 @Test(.enabled(if: hasDataVolume, "needs the Data volume of a start-up disk"))
 func theStartupDiskAddsSystemAndData() throws {
+    // Bu test öteki testlerden önce de koşabilir / This test may run before any other
+    DatalessPolicy.disableDownloads()
     let measurement = try #require(
         VolumeMeasurement(.forTesting(directory: URL(filePath: "/", directoryHint: .isDirectory))))
     let system = try #require(Volumes.usedSpace(at: "/"))

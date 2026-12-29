@@ -18,4 +18,9 @@ public enum ScanError: Error, Equatable, Sendable {
     /// Bellek ya da dosya tanıtıcısı tükendi ya da beklenmeyen bir hata (`errno`)
     /// Out of memory or file descriptors, or an unexpected error (`errno`)
     case systemFailure(code: Int32)
+    /// Tarama iptal edildi / The scan was cancelled
+    case cancelled
+    /// İptal edilen taramaların 16'dan fazla işçisi hâlâ çıkmadı; yeni tarama başlamaz
+    /// More than 16 workers of cancelled scans have not left yet; no new scan starts
+    case tooManyStuckWorkers
 }

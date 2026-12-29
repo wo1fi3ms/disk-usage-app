@@ -10,27 +10,49 @@ import FileAccess
 /// from the descriptor of its parent, so trees deeper than `PATH_MAX` work too. Only the deepest
 /// few folders stay open; a closed parent is reopened through `..` on the way back and its
 /// identity is checked.
+///
+/// İşçi olarak yürürken (`crew` varken) boşta bekleyen işçilere alt klasör devreder; her devredilen
+/// klasör ayrı bir parça olarak okunur.
+///
+/// Walking as a worker (with a `crew`), it hands subfolders to workers that wait; each one handed
+/// over is read as a fragment of its own.
 struct Walk {
+    /// Bir işçinin yürüyüşünün paylaştığı şeyler / What the walk of a worker shares
+    struct Crew {
+        let run: ScanRun
+        let fragment: Int
+        /// İşin kök klasörünün tam yolu / The full path of the folder of the job
+        let path: [UInt8]
+    }
+
     let scanner: TreeScanner
     let lease: AccessLease
     let buffer: UnsafeMutableRawBufferPointer
     var builder: ScanTreeBuilder
     let detailScope: DetailScope
     private(set) var details: [FileDetail] = []
-    private var packages = PackageTypes()
+    private let crew: Crew?
+    var packages = PackageTypes()
     /// Birinci geçişte firmlink üzerinden girilen klasörler
     /// Folders entered through a firmlink in the first pass
     private var firmlinkTargets: Set<FileID> = []
     /// İkinci geçişte ve Data altında boşalacak alan okunurken girilmeyen klasörler
     /// Folders not entered in the second pass, or when reading freed space below Data
     var countedElsewhere: Set<FileID> = []
-    /// Sabit bağlı klasörlerden girilenler / Folders with hard links that have been entered
-    private var enteredLinks: Set<FileID> = []
+    /// Sabit bağlı klasörlere yapılan ziyaretler / The visits to folders with hard links
+    private var linkVisits: [LinkVisit] = []
+    private var linkedContents: [(folder: FileID, node: UInt32)] = []
     /// Kök birimde klon ve anlık görüntü olamaz / The root volume holds no clones or snapshots
     var ownsItsBlocks = false
     /// Klasörler `getattrlistbulk` yerine `readdir` ile listelenir
     /// Folders are listed with `readdir` instead of `getattrlistbulk`
-    private var usesFallback = false
+    var usesFallback = false
+    /// Geçişin kökü okunuyor: yedek okuyucuya ancak burada geçilir
+    /// The root of a pass is being read: only here may the fallback reader be chosen
+    var isPassRoot = false
+    /// Henüz bildirilmemiş ilerleme / Progress not reported yet
+    private var foundItems = 0
+    private var foundBytes: UInt64 = 0
 
     private struct Frame {
         let node: UInt32
@@ -47,13 +69,14 @@ struct Walk {
 
     init(
         scanner: TreeScanner, lease: AccessLease, buffer: UnsafeMutableRawBufferPointer,
-        builder: ScanTreeBuilder, details: DetailScope
+        builder: ScanTreeBuilder, details: DetailScope, crew: Crew? = nil
     ) {
         self.scanner = scanner
         self.lease = lease
         self.buffer = buffer
         self.builder = builder
         detailScope = details
+        self.crew = crew
     }
 
     /// `node` ve altını okur. Kök tanıtıcısını çağıran kapatır.
@@ -68,69 +91,45 @@ struct Walk {
         }
         try enter(node, descriptor: root)
         while let top = frames.indices.last {
-            try checkLease()
+            try checkStop()
+            shareWork()
             guard let child = nextFolder(in: top) else {
                 try leave()
                 continue
             }
-            if let descriptor = try openFolder(child, in: frames[top].descriptor, firstVisit: true)
-            {
-                try enter(child, descriptor: descriptor)
-            } else {
-                release(child)
+            if let (folder, descriptor) = try visit(child, in: frames[top].descriptor) {
+                try enter(folder, descriptor: descriptor)
             }
         }
     }
 
-    /// İkinci geçiş: birinci geçiş bittikten sonra Data birimini, orada bağlama noktası olarak
-    /// görülen düğümün altına okur. Firmlink ile girilmiş klasörlere girilmez.
-    ///
-    /// The second pass: after the first has ended, reads the Data volume below the node where it
-    /// was seen as a mount point. Folders already entered through a firmlink are not entered.
-    mutating func runDataPass(from root: Int32, path: [String]) throws(ScanError) {
-        guard let node = builder.node(at: path.map { Array($0.utf8) }),
-            builder.flags(of: node).contains(.mountPoint)
-        else {
-            return
-        }
-        countedElsewhere = firmlinkTargets
-        let relative = path.joined(separator: "/")
-        let descriptor = TreeScanner.retryingInterrupted {
-            openat(
-                root, relative,
-                O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC | O_NONBLOCK)
-        }
-        guard descriptor >= 0 else {
-            let code = errno
-            try checkResources(code)
-            builder.add(flags: TreeScanner.flags(forError: code), to: node)
+    /// Kök düğümü üst klasöründen açıp okur / Opens the root node from its parent and reads it
+    mutating func runFolder(in parent: Int32) throws(ScanError) {
+        try checkStop()
+        guard let (folder, descriptor) = try visit(0, in: parent) else {
             return
         }
         defer { close(descriptor) }
-        var status = stat()
-        guard fstat(descriptor, &status) == 0 else {
-            builder.add(flags: .readFailed, to: node)
-            return
-        }
-        // Düğüm artık örttüğü klasör değil, bağlı birimin köküdür
-        // The node now stands for the root of the mounted volume, not the folder it covers
-        try builder.setDevice(status.st_dev, of: node)
-        builder.setIdentity(
-            inode: status.st_ino, modificationTime: TreeScanner.modificationTime(status), of: node)
-        builder.add(allocatedSize: TreeScanner.allocatedSize(status), to: node)
-        // Ancak açılabilen birim girilmiş sayılır / Only a volume that opened counts as entered
-        builder.add(flags: .otherSystemData, to: node)
-        try run(from: descriptor, at: node)
+        try run(from: descriptor, at: folder)
     }
 
-    private func checkLease() throws(ScanError) {
+    /// Yürüyüşün okuduğu parça / The fragment the walk has read
+    consuming func fragment(id: Int) -> Fragment {
+        var fragment = Fragment(id: id, builder: builder)
+        fragment.linkVisits = linkVisits
+        fragment.linkedContents = linkedContents
+        fragment.firmlinkTargets = firmlinkTargets
+        fragment.details = details
+        return fragment
+    }
+
+    private func checkStop() throws(ScanError) {
+        if crew?.run.queue.isStopped == true {
+            throw .cancelled
+        }
         if lease.isReleased {
             throw .accessReleased
         }
-    }
-
-    consuming func finish() -> ScanTree {
-        builder.finish()
     }
 
     private func isFolderToRead(_ node: UInt32) -> Bool {
@@ -138,63 +137,137 @@ struct Walk {
         return flags.contains(.directory)
             && flags.isDisjoint(
                 with: [.mountPoint, .notLocal, .symbolicLink, .countedElsewhere, .unreadable])
+            // Boşalacak alan okunurken sabit bağlı klasöre girilmez: öteki yol içeriği tutar
+            // Not entered when reading freed space: the other path keeps the contents
+            && !(flags.contains(.hardLink) && (detailScope == .all || crew == nil))
     }
 
     private mutating func nextFolder(in index: Int) -> UInt32? {
         while let child = frames[index].pending.popLast() {
-            if isFolderToRead(child), claim(child) {
+            if isFolderToRead(child) {
                 return child
             }
         }
         return nil
     }
 
-    /// Sabit bağlı klasöre tek yoldan girilir. Klasörler ad sırasında gezildiği için bu, yolu
-    /// ilk sırada olandır. Boşalacak alan okunurken hiç girilmez: öteki yol içeriği tutar.
-    /// A folder with hard links is entered by one path only. Folders are walked in name order, so
-    /// it is the path that sorts first. When reading freed space it is not entered at all: the
-    /// other path keeps the contents.
-    private mutating func claim(_ node: UInt32) -> Bool {
-        guard builder.flags(of: node).contains(.hardLink) else {
-            return true
+    /// Bekleyen işçi varsa en sığ açık çerçeveden alt klasör devreder; en derindeki çerçevede
+    /// bir klasör kendine kalır.
+    /// Hands subfolders of the shallowest open frames to workers that wait; one folder of the
+    /// deepest frame stays here.
+    private mutating func shareWork() {
+        guard let crew, crew.run.queue.isHungry else {
+            return
         }
-        if detailScope == .all {
-            return false
+        var level = 0
+        while level < frames.count {
+            let kept = level == frames.count - 1 ? 1 : 0
+            while frames[level].pending.count > kept {
+                guard crew.run.queue.isHungry else {
+                    return
+                }
+                let child = frames[level].pending[frames[level].pending.count - 1]
+                guard isFolderToRead(child) else {
+                    frames[level].pending.removeLast()
+                    continue
+                }
+                // Tanıtıcı kalmadıysa iş burada kalır / Without a descriptor the work stays
+                guard let handle = DirectoryHandle(duplicating: frames[level].descriptor) else {
+                    return
+                }
+                frames[level].pending.removeLast()
+                let name = Array(builder.nameBytes(of: child))
+                crew.run.queue.push(
+                    .folder(
+                        FolderTask(
+                            target: NodeRef(fragment: crew.fragment, index: child),
+                            node: builder.newNode(at: child), name: name, handle: handle,
+                            isOpen: false, isPassRoot: false,
+                            path: path(of: level, in: crew, adding: name),
+                            usesFallback: usesFallback, skipped: countedElsewhere)))
+            }
+            // Kapalı çerçeveler atlanır / Closed frames are passed over
+            level = max(level + 1, firstOpen)
         }
-        if enteredLinks.insert(folderID(of: node)).inserted {
-            return true
-        }
-        builder.add(flags: .countedElsewhere, to: node)
-        return false
     }
 
-    /// Açılamayan yol klasörü tutmaz; sıradaki yol dener
-    /// A path that could not be opened does not hold the folder; the next one may try
-    private mutating func release(_ node: UInt32) {
-        if builder.flags(of: node).contains(.hardLink) {
-            enteredLinks.remove(folderID(of: node))
+    private func path(of level: Int, in crew: Crew, adding name: [UInt8]? = nil) -> [UInt8] {
+        var path = crew.path
+        func add(_ component: some Sequence<UInt8>) {
+            if path.last != UInt8(ascii: "/") {
+                path.append(UInt8(ascii: "/"))
+            }
+            path.append(contentsOf: component)
         }
+        for frame in frames.prefix(level + 1).dropFirst() {
+            add(builder.nameBytes(of: frame.node))
+        }
+        if let name {
+            add(name)
+        }
+        return path
     }
 
-    private func folderID(of node: UInt32) -> FileID {
-        FileID(device: builder.device(of: node), inode: builder.inode(of: node))
+    /// Listede görülen alt klasörü açar; okunacak düğümü ve tanıtıcıyı verir.
+    ///
+    /// Sabit bağlı klasörün içeriği taramada bir kez listelenir: her yol açılmayı dener, ilk
+    /// açabilen içeriği ayrı bir düğüme okur. İçeriğin hangi yolda duracağına birleştirme karar
+    /// verir; böylece sonuç okuma sırasına bağlı değildir. Kimlik açtıktan sonra istenir,
+    /// yani açılamayan yol klasörü tutmaz.
+    ///
+    /// Opens a subfolder seen in a listing; gives the node to read into and the descriptor.
+    ///
+    /// The contents of a linked folder are listed once per scan: every path tries to open it, the
+    /// first that can reads the contents into a node apart. Merging decides which path they go
+    /// under, so the result does not depend on the order of reading. The identity is claimed
+    /// after opening, so a path that cannot be opened does not hold the folder.
+    private mutating func visit(
+        _ node: UInt32, in parent: Int32
+    ) throws(ScanError) -> (node: UInt32, descriptor: Int32)? {
+        let isLinked = builder.flags(of: node).contains(.hardLink)
+        let descriptor = try openFolder(node, in: parent, firstVisit: true)
+        guard isLinked, let crew else {
+            return descriptor.map { (node, $0) }
+        }
+        let folder = FileID(device: builder.device(of: node), inode: builder.inode(of: node))
+        linkVisits.append(LinkVisit(node: node, folder: folder, opened: descriptor != nil))
+        guard let descriptor else {
+            return nil
+        }
+        guard crew.run.queue.claim(folder) else {
+            close(descriptor)
+            return nil
+        }
+        var listed = builder.newNode(at: node)
+        listed.sizes = NodeSizes(allocated: 0, logical: 0)
+        let content: UInt32
+        do {
+            content = try builder.addDetached(listed, name: Array(builder.nameBytes(of: node)))
+        } catch {
+            close(descriptor)
+            throw error
+        }
+        linkedContents.append((folder, content))
+        return (content, descriptor)
     }
 
     private mutating func enter(_ node: UInt32, descriptor: Int32) throws(ScanError) {
         // Listeleme hata verirse tanıtıcı kapansın diye önce çerçeve eklenir
         // The frame goes in first, so the descriptor is closed if listing throws
         frames.append(Frame(node: node, descriptor: descriptor))
-        if frames.count - firstOpen > scanner.openDirectoryLimit {
+        // Tek başına yürüyen pay değil bütün sınırı kullanır
+        // A walk on its own uses the whole limit, not a share of it
+        let limit = crew == nil ? scanner.openDirectoryLimit : scanner.openDirectoryShare
+        if frames.count - firstOpen > limit {
             close(frames[firstOpen].descriptor)
             frames[firstOpen].descriptor = -1
             firstOpen += 1
         }
         try list(node, descriptor: descriptor)
+        isPassRoot = false
+        report()
         frames[frames.count - 1].pending = builder.children(of: node)
             .filter { builder.flags(of: $0).contains(.directory) }
-            .sorted {
-                builder.nameBytes(of: $1).lexicographicallyPrecedes(builder.nameBytes(of: $0))
-            }
         let name = String(decoding: builder.nameBytes(of: node), as: UTF8.self)
         scanner.didList(name)
     }
@@ -279,7 +352,7 @@ struct Walk {
         }
         guard descriptor >= 0 else {
             let code = errno
-            try checkResources(code)
+            try Self.checkResources(code)
             if firstVisit {
                 builder.add(flags: TreeScanner.flags(forError: code), to: node)
             }
@@ -314,7 +387,7 @@ struct Walk {
         return descriptor
     }
 
-    private func checkResources(_ code: Int32) throws(ScanError) {
+    static func checkResources(_ code: Int32) throws(ScanError) {
         if code == EMFILE || code == ENFILE || code == ENOMEM {
             throw .systemFailure(code: code)
         }
@@ -329,7 +402,7 @@ struct Walk {
         let device = builder.device(of: node)
         var isFirstCall = true
         while true {
-            try checkLease()
+            try checkStop()
             let count = scanner.bulkList(descriptor, &request, buffer)
             if count == 0 {
                 return
@@ -341,11 +414,11 @@ struct Walk {
                 }
                 // Dosya sistemi çağrıyı desteklemiyor; bütün birim `readdir` ile okunur
                 // The file system lacks the call; the whole volume is read with `readdir`
-                if node == frames.first?.node, isFirstCall, code == ENOTSUP || code == EINVAL {
+                if isPassRoot, isFirstCall, code == ENOTSUP || code == EINVAL {
                     usesFallback = true
                     return try listWithoutBulk(node, descriptor: descriptor)
                 }
-                try checkResources(code)
+                try Self.checkResources(code)
                 builder.add(flags: TreeScanner.flags(forError: code), to: node)
                 return
             }
@@ -365,6 +438,7 @@ struct Walk {
                 }
                 try add(entry, to: node, device: device, in: descriptor)
             }
+            report()
         }
     }
 
@@ -376,13 +450,13 @@ struct Walk {
         do {
             stream = try DirectoryStream(descriptor)
         } catch {
-            try checkResources(error.code)
+            try Self.checkResources(error.code)
             builder.add(flags: TreeScanner.flags(forError: error.code), to: node)
             return
         }
         defer { stream.close() }
         while true {
-            try checkLease()
+            try checkStop()
             let entry: BulkEntry?
             do {
                 entry = try stream.next(parentDevice: device)
@@ -433,5 +507,25 @@ struct Walk {
             details.append(FileDetail(complete, node: node, ownsItsBlocks: ownsItsBlocks))
         }
         try builder.append(node, name: name, to: parent)
+        if crew?.run.meter != nil {
+            foundItems += 1
+            // Sabit bağlı dosya her bağında payıyla sayılır
+            // A file with hard links counts by its share at each link
+            if !node.flags.contains(.directory) {
+                foundBytes = saturatingSum(
+                    foundBytes, node.sizes.allocated / UInt64(max(node.linkCount, 1)))
+            }
+        }
+    }
+
+    private mutating func report() {
+        guard let crew, let meter = crew.run.meter, foundItems > 0 else {
+            return
+        }
+        meter.add(items: foundItems, bytes: foundBytes) {
+            String(decoding: path(of: frames.count - 1, in: crew), as: UTF8.self)
+        }
+        foundItems = 0
+        foundBytes = 0
     }
 }

@@ -1,0 +1,176 @@
+import FileAccess
+import Foundation
+import Synchronization
+
+/// Süren bir taramanın anlık durumu. Sayılar yaklaşıktır: sabit bağlı dosya payıyla sayılır ve
+/// klonlar her kopyada sayılır.
+/// How a running scan stands. The numbers are approximate: a file with hard links counts by its
+/// share and clones count in every copy.
+public struct ScanProgress: Equatable, Sendable {
+    /// Taramanın numarası; eski numaralı değer atılır
+    /// The number of the scan; a value with an old number is to be discarded
+    public let scan: Int
+    /// Bulunan öğe sayısı / Items found
+    public let items: Int
+    /// Bulunan ayrılmış bayt / Allocated bytes found
+    public let allocatedBytes: UInt64
+    /// Okunmakta olan klasörlerden birinin tam yolu
+    /// The full path of one of the folders being read
+    public let folder: String
+    /// Bütün bir birim taranıyorsa taramadan önceki kullanım; yaklaşık yüzde
+    /// `allocatedBytes`'ın buna oranıdır. Klasör taramasında `nil`, yüzde gösterilmez.
+    /// The used space before the scan when a whole volume is scanned; the approximate share done
+    /// is `allocatedBytes` over this. `nil` for a folder scan, which has no percentage.
+    public let volumeUsedBytes: UInt64?
+}
+
+/// Başlatılmış bir tarama. `cancel` beklemez.
+/// A scan that has been started. `cancel` does not wait.
+public struct Scan: Sendable {
+    /// Süreçte artan numara / Rises within the process
+    public let number: Int
+    /// Saniyede en çok 10 değer; yalnızca en yenisi tutulur. Tarama bitince ya da iptal edilince
+    /// akış biter. Tek bir okuyucu içindir.
+    /// At most 10 values a second; only the newest is kept. The stream ends when the scan ends or
+    /// is cancelled. It is for a single reader.
+    public let progress: AsyncStream<ScanProgress>
+    let run: ScanRun
+
+    /// Sonucu bekler. İptal edilmişse `.cancelled` atar. Bekleyen görev iptal edilirse tarama da
+    /// iptal edilir.
+    /// Waits for the result. Throws `.cancelled` if cancelled. Cancelling the waiting task
+    /// cancels the scan too.
+    public func tree() async throws(ScanError) -> ScanTree {
+        let run = run
+        let result = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                run.completion.onFinish { continuation.resume(returning: $0) }
+            }
+        } onCancel: {
+            run.cancel()
+        }
+        return try result.get().tree
+    }
+
+    /// Hemen döner; işçiler beklenmez ve sonradan getirdikleri atılır
+    /// Returns at once; the workers are not waited for and what they bring later is discarded
+    public func cancel() {
+        run.cancel()
+    }
+}
+
+/// Taramanın sonucu; yalnızca ilk verilen geçerlidir
+/// The result of a scan; only the first one given counts
+final class ScanCompletion: Sendable {
+    typealias Value = Result<(tree: ScanTree, details: [FileDetail]), ScanError>
+    typealias Handler = @Sendable (Value) -> Void
+
+    private struct State {
+        var value: Value?
+        var handlers: [Handler] = []
+    }
+
+    private let state = Mutex(State())
+
+    var isFinished: Bool {
+        state.withLock { $0.value != nil }
+    }
+
+    /// Değer ilk kez veriliyorsa `true` / `true` if this value is the first
+    @discardableResult
+    func finish(_ value: Value) -> Bool {
+        let handlers: [Handler]? = state.withLock { state in
+            guard state.value == nil else {
+                return nil
+            }
+            state.value = value
+            let handlers = state.handlers
+            state.handlers = []
+            return handlers
+        }
+        for handler in handlers ?? [] {
+            handler(value)
+        }
+        return handlers != nil
+    }
+
+    /// Sonuç hazırsa hemen çağrılır / Called at once if the result is already there
+    func onFinish(_ handler: @escaping Handler) {
+        let value: Value? = state.withLock { state in
+            if state.value == nil {
+                state.handlers.append(handler)
+            }
+            return state.value
+        }
+        if let value {
+            handler(value)
+        }
+    }
+
+    /// Çağıran iş parçacığını engeller / Blocks the calling thread
+    func wait() -> Value {
+        let done = DispatchSemaphore(value: 0)
+        let box = Mutex<Value?>(nil)
+        onFinish { value in
+            box.withLock { $0 = value }
+            done.signal()
+        }
+        done.wait()
+        return box.withLock { $0! }
+    }
+}
+
+/// İşçilerin ortak sayaçları; aralığı dolunca bir değer yayınlar
+/// The counters of the workers; publishes a value once the interval has passed
+final class ProgressMeter: Sendable {
+    private struct State {
+        var items = 0
+        var bytes: UInt64 = 0
+        var volumeUsed: UInt64?
+        var lastPublished: ContinuousClock.Instant?
+    }
+
+    private let scan: Int
+    private let interval: Duration
+    private let state = Mutex(State())
+    private let continuation: AsyncStream<ScanProgress>.Continuation
+
+    init(
+        scan: Int, interval: Duration,
+        continuation: AsyncStream<ScanProgress>.Continuation
+    ) {
+        self.scan = scan
+        self.interval = interval
+        self.continuation = continuation
+    }
+
+    func setVolumeUsed(_ bytes: UInt64?) {
+        state.withLock { $0.volumeUsed = bytes }
+    }
+
+    /// `folder` yalnızca yayın zamanı gelmişse çağrılır
+    /// `folder` is called only when a value is due
+    func add(items: Int, bytes: UInt64, folder: () -> String) {
+        let now = ContinuousClock.now
+        let due: State? = state.withLock { state in
+            state.items += items
+            state.bytes = saturatingSum(state.bytes, bytes)
+            if let last = state.lastPublished, now - last < interval {
+                return nil
+            }
+            state.lastPublished = now
+            return state
+        }
+        guard let due else {
+            return
+        }
+        continuation.yield(
+            ScanProgress(
+                scan: scan, items: due.items, allocatedBytes: due.bytes, folder: folder(),
+                volumeUsedBytes: due.volumeUsed))
+    }
+
+    func finish() {
+        continuation.finish()
+    }
+}

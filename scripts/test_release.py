@@ -295,7 +295,10 @@ class StepTest(TemporaryFolderTest):
         tool = self.tools / "gh"
         (self.folder / "gh.out").write_text(output)
         tool.write_text(
-            f"#!/bin/bash\nprintf '%s\\n' \"$*\" >> '{self.log}'\n[ \"$1\" != api ] || cat '{self.folder}/gh.out'\n"
+            f"#!/bin/bash\nprintf '%s\\n' \"$*\" >> '{self.log}'\n"
+            f"if [ \"$1\" = api ]; then cat '{self.folder}/gh.out'; fi\n"
+            "if [ \"$1 $2\" = 'release download' ]; then for file; do :; done; printf archive > \"$file\"; fi\n"
+            f"if [ \"$1\" = attestation ]; then [ ! -e '{self.folder}/other-build' ]; fi\n"
         )
         tool.chmod(0o755)
 
@@ -344,6 +347,17 @@ class DraftStepTests(StepTest):
         self.assertNotEqual(self.step("Verify the digest", SHA256="0" * 64).returncode, 0)
         (self.work / "dist/extra").write_text("x")
         self.assertNotEqual(self.step("Verify the digest").returncode, 0)
+
+    def test_build_machine(self):
+        name = "Require a build machine of GitHub"
+        self.gh("0 GitHub Actions\n")
+        self.assertEqual(self.step(name, GITHUB_RUN_ID="5").returncode, 0)
+        for answer in ("1 Default\n", "0 GitHub Actions\n1 Default\n", ""):
+            with self.subTest(answer):
+                self.gh(answer)
+                self.assertNotEqual(self.step(name, GITHUB_RUN_ID="5").returncode, 0)
+        # Adımın aradığı ad, derleme işinin adıdır / The name the step looks for is that of the build job
+        self.assertEqual(workflow("release.yml")["jobs"]["build"]["name"], "Test and build")
 
     def test_draft(self):
         self.gh("")
@@ -421,6 +435,14 @@ class CaskStepTests(StepTest):
         self.update(DRY_RUN="")
         self.assertEqual(self.published(), self.CASK.strip())
 
+    def test_older_version_is_refused(self):
+        cask = self.tap / "Casks/sample-app.rb"
+        for current, accepted in (("1.10.0", False), ("1.2.4", False), ("1.2.3", True), ("1.2.2", True)):
+            with self.subTest(current):
+                cask.write_text(self.CASK.replace("1.0.0", current))
+                result = self.step("Rewrite version and digest")
+                self.assertEqual(result.returncode == 0, accepted, result.stdout)
+
     def test_unexpected_cask_is_refused(self):
         cask = self.tap / "Casks/sample-app.rb"
         cask.write_text(self.CASK.replace("  url", '  version "9"\n  url'))
@@ -457,6 +479,16 @@ class PreReleaseStepTests(StepTest):
     def test_pre_release_can_be_tried(self):
         result = self.step("v1.2.3-rc.1", "true", dry_run="true")
         self.assertEqual(result.values, {"prerelease": "true", "update": "true"})
+
+    def test_attested_build(self):
+        self.gh("c" * 40 + "\n")
+        name = "Build attested for this tag"
+        result = self.run_step("homebrew.yml", "check", name, TAG="v1.2.3")
+        self.assertEqual(result.values, {"sha256": hashlib.sha256(b"archive").hexdigest()})
+        self.assertIn("--pattern sample-app-1.2.3-unsigned.zip", self.calls())
+        self.assertIn(f"release.yml@refs/tags/v1.2.3 --source-ref refs/tags/v1.2.3 --source-digest {'c' * 40}", self.calls())
+        (self.folder / "other-build").touch()
+        self.assertNotEqual(self.run_step("homebrew.yml", "check", name, TAG="v1.2.3").returncode, 0)
 
     def test_other_tags_are_an_error(self):
         for tag in ("nightly", "v1.2.3$(id)", ""):

@@ -55,7 +55,10 @@ extend_search_list() {
     while IFS= read -r line; do
         [[ "$line" =~ ^[[:space:]]*\"(/.+)\"$ ]] || fail "the keychain search list could not be read"
         # Zaten listedeyse dokunulmaz / Already on the list: nothing to change
-        [ "${BASH_REMATCH[1]}" != "$keychain" ] || return 0
+        if [ "${BASH_REMATCH[1]}" = "$keychain" ]; then
+            echo "Note: the signing keychain is on the keychain search list already and will stay there."
+            return 0
+        fi
         current+=("${BASH_REMATCH[1]}")
     done <<< "$text"
     # Geri yazılacak liste ancak tamamı okununca kaydedilir / The list to restore is kept only once all of it was read
@@ -67,6 +70,13 @@ restore_search_list() {
     security list-keychains -d user -s "${search_list[@]}" ||
         echo "WARNING: the signing keychain is still on the keychain search list." >&2
     search_list=()
+}
+
+# Ctrl+Z zinciri açık bırakırdı / Ctrl+Z would leave the keychain open
+open_keychain() {
+    trap '' TSTP
+    opened=yes
+    security unlock-keychain "$keychain"
 }
 
 # Her çıkışta önce zincir kilitlenir; ikinci bir Ctrl+C bunu kesemez
@@ -93,6 +103,7 @@ finish() {
     local status=$?
     trap '' INT TERM HUP
     lock_keychain || status=1
+    restore_search_list
     [ -z "$child" ] || kill "$child" 2> /dev/null || true
     [ -z "$work" ] || rm -rf "$work"
     exit "$status"
@@ -184,8 +195,10 @@ check_draft
 gh release download "$tag" --repo "$repository" --pattern "$unsigned" --dir "$work"
 archive="$work/$unsigned"
 [ -f "$archive" ] || fail "the draft has no $unsigned"
-# Kanıt: bu dosyayı bu deponun release.yml'i, bu etiketten ve bu commit'ten GitHub'ın makinesinde derledi
-# Proof: release.yml of this repository built this file from this tag and commit on a machine of GitHub
+# Kanıt: dosya, bu deponun release.yml'inin bu etiket ve commit'teki koşusundan geldi. Derlemenin GitHub'ın
+# makinesinde yapıldığını kanıt değil, o iş akışının kendi denetimi sağlar.
+# Proof: the file came from a run of release.yml of this repository at this tag and commit. That the build ran
+# on a machine of GitHub is not in the attestation; the workflow itself checks it.
 gh attestation verify "$archive" --repo "$repository" \
     --cert-identity "$url/.github/workflows/release.yml@refs/tags/$tag" \
     --source-ref "refs/tags/$tag" --source-digest "$commit" --deny-self-hosted-runners > /dev/null ||
@@ -208,6 +221,10 @@ while IFS= read -r -d '' item; do
 done < "$work/order"
 
 step "Review"
+# Bu bir hatırlatmadır: betiğin kendisi de incelenen kodun parçasıdır. Asıl inceleme, betik çalıştırılmadan
+# önce elle yapılır (docs/releasing.md).
+# This is a reminder: the script is itself part of the code under review. The review proper is done by hand,
+# before the script is run (docs/releasing.md).
 # Başlangıç, bu Mac'te en son imzalanan commit'tir; GitHub'daki etiketler sahipten habersiz atılmış olabilir
 # The start is the last commit signed on this Mac; tags on GitHub may exist without the owner's knowledge
 base=""
@@ -232,7 +249,7 @@ fi
 git diff --no-ext-diff --shortstat "$base" HEAD
 hidden=$(git diff --no-ext-diff --numstat "$base" HEAD | sed -n $'s/^-\t-\t//p')
 [ -z "$hidden" ] || printf 'Files a diff does not show; open them one by one:\n%s\n' "$hidden"
-echo "Read it in another window, from this folder:"
+echo "This is what you should have read BEFORE starting this script:"
 # `less -+R` kaçış dizilerini gösterir; renkle gizlenen satır kalmaz
 # `less -+R` shows escape sequences, so no line can hide behind a colour
 echo "    git -c color.ui=never -c core.pager='less -+R' diff --no-ext-diff --no-textconv $base HEAD"
@@ -243,11 +260,8 @@ step "Signing"
 echo "macOS asks for the keychain password. When it asks about codesign, choose Allow, never Always Allow."
 # Önce kilitlenir ki parola her seferinde sorulsun / Locked first, so that the password is asked every time
 security lock-keychain "$keychain"
-# Ctrl+Z zinciri açık bırakırdı / Ctrl+Z would leave the keychain open
-trap '' TSTP
-opened=yes
 extend_search_list
-security unlock-keychain "$keychain"
+open_keychain
 while IFS= read -r -d '' item; do
     echo "signing ${item#"$work/app/"}"
     codesign --force --sign "$identity" --keychain "$keychain" --options runtime --timestamp \
@@ -259,16 +273,28 @@ step "Notarization"
 pack() { ditto -c -k --norsrc --noextattr --keepParent "$app" "$1"; }
 pack "$work/submission.zip"
 submitted=0
-run_waiting xcrun notarytool submit "$work/submission.zip" --wait --output-format json \
+run_waiting xcrun notarytool submit "$work/submission.zip" --output-format json \
     --keychain-profile "$notary_profile" --keychain "$keychain" > "$work/submission.json" || submitted=$?
-submission=$(json_value "$work/submission.json" id 2> /dev/null || true)
-[[ "$submission" =~ ^[0-9a-fA-F-]{36}$ ]] || fail "Apple did not take the submission (exit $submitted)"
-run_waiting xcrun notarytool log "$submission" "$work/log.json" \
-    --keychain-profile "$notary_profile" --keychain "$keychain" > /dev/null ||
-    fail "the log of submission $submission could not be read"
-# Bundan sonrası anahtar istemez / Nothing after this needs the key
+# Apple çalışırken zincir kapalı durur / The keychain is closed while Apple works
 lock_keychain
 stop_on_signals
+submission=$(json_value "$work/submission.json" id 2> /dev/null || true)
+[ "$submitted" -eq 0 ] && [[ "$submission" =~ ^[0-9a-fA-F-]{36}$ ]] ||
+    fail "Apple did not take the submission (exit $submitted)"
+echo "Submission: $submission"
+answered=no
+while [ "$answered" = no ]; do
+    printf 'Apple usually answers within 15 minutes. Press Return to ask; the keychain password is needed again.\n> '
+    IFS= read -r _ || fail "stopped while waiting for Apple"
+    # Günlük ancak iş bitince verilir; yanlış parola da yalnızca yeniden sordurur
+    # The log exists only once the work is done; a wrong password just asks again, too
+    if open_keychain && run_waiting xcrun notarytool log "$submission" "$work/log.json" \
+        --keychain-profile "$notary_profile" --keychain "$keychain" > /dev/null; then
+        answered=yes
+    fi
+    lock_keychain
+    stop_on_signals
+done
 
 verdict=$(json_value "$work/log.json" status)
 issues=$(json_value "$work/log.json" issues)
@@ -276,7 +302,7 @@ echo "Apple's answer: $verdict"
 if [ "$verdict" != Accepted ] || { [ -n "$issues" ] && [ "$issues" != "[]" ]; }; then
     cat "$work/log.json"
 fi
-[ "$verdict" = Accepted ] && [ "$submitted" -eq 0 ] || fail "the app was not notarized"
+[ "$verdict" = Accepted ] || fail "the app was not notarized"
 if [ -n "$issues" ] && [ "$issues" != "[]" ]; then
     confirm "Apple accepted the app with the remarks above. To go on, type: continue" continue
 fi

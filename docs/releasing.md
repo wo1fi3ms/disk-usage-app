@@ -7,7 +7,7 @@ How a release of this app is made, and what you can and cannot verify about it. 
 1. The maintainer puts a tag, `vX.Y.Z` or `vX.Y.Z-rc.N` for a pre-release, on a commit of `main`.
 2. GitHub Actions ([release.yml](../.github/workflows/release.yml)) tests and builds the app without a signing identity, attests the build and opens a **draft** release.
 3. The maintainer reads the changes since the last signed release, then runs [scripts/sign-release.sh](../scripts/sign-release.sh) on their own Mac. It signs the app, has Apple notarize it and adds it to the draft.
-4. The maintainer publishes the draft. [homebrew.yml](../.github/workflows/homebrew.yml) then updates the Homebrew cask; pre-releases are skipped.
+4. The maintainer publishes the draft by hand. [homebrew.yml](../.github/workflows/homebrew.yml) then updates the Homebrew cask; pre-releases are skipped.
 
 The signing key never reaches GitHub. It is in a keychain of its own on the maintainer's Mac, locked except while a release is being signed.
 
@@ -20,14 +20,17 @@ A release has two archives:
 | `disk-usage-app-<version>.zip` | The app to install: signed with a Developer ID, notarized by Apple, with Apple's ticket stapled to it |
 | `disk-usage-app-<version>-unsigned.zip` | The build it was made from. Its signature is ad hoc, that is, without an identity. For checking only |
 
-**The unsigned archive was built by this repository.** The attestation names the repository, the workflow, the tag and the commit:
+Run the commands in a clone of this repository, at the tag.
+
+**The unsigned archive came from the release workflow of this repository.** The attestation names the repository, the workflow, the tag and the commit:
 
 ```sh
 gh attestation verify disk-usage-app-<version>-unsigned.zip --repo wo1fi3ms/disk-usage-app \
-  --cert-identity "https://github.com/wo1fi3ms/disk-usage-app/.github/workflows/release.yml@refs/tags/v<version>"
+  --cert-identity "https://github.com/wo1fi3ms/disk-usage-app/.github/workflows/release.yml@refs/tags/v<version>" \
+  --source-digest "$(git rev-parse HEAD)"
 ```
 
-**The app was signed with a Developer ID and notarized.** Unpack the signed archive, then:
+**The app was signed with a Developer ID and notarized.** These commands accept an app of any developer with such an identity; the team id to expect will be added here with the first release. Unpack the signed archive, then:
 
 ```sh
 codesign --verify --deep --strict --verbose=2 <App>.app
@@ -35,7 +38,7 @@ xcrun stapler validate <App>.app
 spctl --assess --type execute --verbose=2 <App>.app   # should say: source=Notarized Developer ID
 ```
 
-**Both archives hold the same app.** In a clone of this repository, at the tag:
+**Both archives hold the same app.** This is what ties the signed app to this repository:
 
 ```sh
 scripts/verify-release.sh disk-usage-app-<version>.zip disk-usage-app-<version>-unsigned.zip
@@ -70,11 +73,21 @@ KEYCHAIN=<full path of the separate .keychain-db file>
 NOTARY_PROFILE=<name given to notarytool store-credentials>
 ```
 
-Sign from a fresh clone of the tag, in a terminal, with coding agents and other programs closed:
+**First read, then run.** The signing script is part of what is being released, so a review that it leads through would prove nothing: a changed script could show a harmless diff. Take a fresh clone of the tag and run nothing from it yet:
 
 ```sh
 git clone --branch v<version> https://github.com/wo1fi3ms/disk-usage-app.git signing
 cd signing
+tail -n 1 ~/.config/release-signing/signed-commits   # tag and commit signed last on this Mac
+git -c color.ui=never -c core.pager='less -+R' diff --no-ext-diff --no-textconv <commit> HEAD
+git diff --numstat <commit> HEAD | grep '^-'         # files the diff does not show; open them one by one
+```
+
+The first time there is no such file. Then the whole source is new, and `<commit>` is the empty tree, `4b825dc642cb6eb9a060e54bf8d69288fbee4904`.
+
+Read **all of it**, `scripts/` and `.github/` first. Then close coding agents and other programs and sign, in a terminal:
+
+```sh
 scripts/sign-release.sh v<version>
 ```
 
@@ -82,20 +95,31 @@ The script, in this order:
 
 1. checks that this copy is unchanged, at the commit the tag has on GitHub, and that the commit is on `main`;
 2. downloads the unsigned archive from the draft and verifies the attestation for repository, workflow, tag and commit;
-3. shows what changed since the last commit signed on this Mac (recorded next to the settings file; the whole source the first time) and goes on only when the tag is typed as confirmation that **all of it** was read;
-4. opens the keychain. `security` asks for the password itself; the script never sees it. The keychain is on the search list, which `codesign` needs, only while it is open (until step 6);
-5. signs nested code first, then the app, with the hardened runtime and a secure timestamp;
-6. sends the app to Apple, waits, reads the log and locks the keychain;
+3. shows the range that should have been read and goes on only when the tag is typed as confirmation;
+4. opens the keychain. `security` asks for the password itself; the script never sees it. `codesign` finds only keychains on the user's search list, so the keychain is added to it now and taken off again when it is locked;
+5. signs nested code first, then the app, with the hardened runtime and a secure timestamp, sends the app to Apple and locks the keychain;
+6. waits for Return, opens the keychain again, reads Apple's log and locks the keychain. If Apple is not ready, it asks again;
 7. staples the ticket, packs the app again, and checks that archive: signature, team, version, ticket, Gatekeeper, and that it equals the attested build;
-8. adds it to the draft and prints its SHA-256.
+8. adds it to the draft, notes the commit as signed and prints the SHA-256 of the archive.
 
-When macOS asks whether `codesign` may use the key, choose **Allow**, never **Always Allow**. The keychain is locked on every way out: success, error, Ctrl+C, a closed window. Only a killed process or a crash gets past that, so the keychain should also be set to lock itself (`security set-keychain-settings -l -u -t 1200`).
+When macOS asks whether `codesign` may use the key, choose **Allow**, never **Always Allow**. The keychain is locked on every way out: success, error, Ctrl+C, a closed window. Only a killed process or a crash gets past that, so the keychain should also be set to lock itself: `security set-keychain-settings -l -u -t 1200 <full path of the separate .keychain-db file>`. Without the path the command changes the login keychain.
 
 The script never publishes. Compare the SHA-256 with the one on the release page, then publish there.
 
 ### Homebrew
 
-The cask changes only for a published release with a stable version, and only after the signature, the team (repository variable `SIGNING_TEAM_ID`), the version and the stapled ticket were checked on the file users will download. The cask file itself has to be in the tap already; the workflow changes its `version` and `sha256` lines and nothing else. Run by hand with `dry_run` on, it does everything but push, and accepts a pre-release too.
+The cask changes only for a published release with a stable version, and only after these were checked on the file users will download: signature, team (repository variable `SIGNING_TEAM_ID`), app version, stapled ticket, and that it holds the same app as the build attested for this very tag. An older version never replaces a newer one. The cask file itself has to be in the tap already; the workflow changes its `version` and `sha256` lines and nothing else. Run by hand with `dry_run` on, it does everything but push, and accepts a pre-release too.
+
+### Settings on GitHub the pipeline relies on
+
+The workflow files cannot protect themselves: whoever can push a `v*` tag can also change what runs for it. These settings close that and are made by hand:
+
+- a ruleset for `main`: pull requests only, with `ci-ok` required;
+- a ruleset for `v*` tags that restricts creating, moving and deleting them;
+- the environment `release`, limited to `main` and `v*` tags, with a required reviewer. It holds the deploy key of the tap, `TAP_DEPLOY_KEY`;
+- immutable releases, so that a published file or tag cannot be replaced.
+
+An administrator can change all of them, so a login with that right does not belong in the hands of a program.
 
 ### What this does not protect against
 

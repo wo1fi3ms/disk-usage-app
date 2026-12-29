@@ -69,6 +69,11 @@ if [ $signing = yes ] && is no-runtime; then
     for i in "${!arguments[@]}"; do [ "${arguments[$i]}" != runtime ] || arguments[$i]=kill; done
 fi
 if [ $signing = yes ] && is extra-rights; then arguments=(--entitlements "$here/rights.plist" "${arguments[@]}"); fi
+if [ $signing = yes ] && is tampering; then
+    for item in "${arguments[@]}"; do
+        [ ! -d "$item" ] || { mkdir "$item/Contents/Resources"; echo x > "$item/Contents/Resources/added"; }
+    done
+fi
 if [ $signing = yes ] && is no-sign; then echo "errSecInternalComponent" >&2; exit 1; fi
 /usr/bin/codesign "${arguments[@]}" || exit $?
 case "${arguments[*]}" in *--verbose=2*) is no-timestamp || echo "Timestamp=now" >&2 ;; esac
@@ -81,6 +86,7 @@ case "$1 $2" in
         ! is no-submit || exit 1
         echo "{\\"id\\": \\"$id\\", \\"status\\": \\"done\\"}" ;;
     "notarytool log")
+        if is not-ready; then rm "$state/not-ready"; exit 1; fi
         ! is published-meanwhile || echo "false 77" > "$state/releases"
         [ "$3" = "$id" ] || exit 1
         if is invalid; then echo '{"status": "Invalid", "issues": [{"message": "bad"}]}' > "$4"
@@ -292,8 +298,10 @@ class SigningTests(unittest.TestCase):
         self.assertEqual(len(required), 2)
         for line in required:
             self.assertIn(f'certificate leaf[subject.OU] = "{TEAM}"', line)
-        # Zincir, onay günlüğü okunur okunmaz ve yüklemeden önce kapanır
-        # The keychain closes right after the notary log is read, before the upload
+        # Zincir, Apple beklenirken kapalıdır; günlük okunur okunmaz ve yüklemeden önce yine kapanır
+        # The keychain is closed while Apple works, and again right after the log is read, before the upload
+        submitted = next(i for i, line in enumerate(calls) if "notarytool submit" in line)
+        self.assertIn("lock-keychain", calls[submitted + 1])
         last_lock = max(i for i, line in enumerate(calls) if "lock-keychain" in line)
         self.assertLess(next(i for i, line in enumerate(calls) if "notarytool log" in line), last_lock)
         self.assertLess(last_lock, next(i for i, line in enumerate(calls) if "stapler staple" in line))
@@ -328,6 +336,7 @@ class SigningTests(unittest.TestCase):
         self.git("push", "--quiet", "--force", str(self.folder / "github" / REPOSITORY), "main", TAG)
         self.assertEqual(self.sign(answers=("no",)), 1)
         self.assertIn(f"v1.2.2, commit {first}", self.output)
+        self.assertIn(f"diff --no-ext-diff --no-textconv {first} HEAD", self.output)
         self.assertIn("Commits since then: 1", self.output)
 
     def test_review_covers_everything_the_first_time(self):
@@ -335,6 +344,22 @@ class SigningTests(unittest.TestCase):
         self.assertIn("the whole source is new", self.output)
         self.assert_never_opened()
         self.assert_nothing_uploaded()
+
+    def test_files_a_diff_hides_are_named(self):
+        (self.clone / ".gitattributes").write_text("hidden.txt -diff\n")
+        (self.clone / "hidden.txt").write_text("x\n")
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "--message", "hide")
+        self.git("tag", "--force", TAG)
+        self.git("push", "--quiet", "--force", str(self.folder / "github" / REPOSITORY), "main", TAG)
+        self.assertEqual(self.sign(answers=("no",)), 1)
+        self.assertRegex(self.output, r"does not show; open them one by one:\s+hidden.txt")
+
+    def test_apple_can_be_asked_again(self):
+        (self.state / "not-ready").touch()
+        self.assertEqual(self.sign(), 0)
+        self.assert_locked()
+        self.assertEqual(len(self.calls("security unlock-keychain")), 3)
 
     def test_stops_before_the_keychain_opens(self):
         def not_draft():
@@ -407,7 +432,7 @@ class SigningTests(unittest.TestCase):
         (self.tools / "rights.plist").write_bytes(plistlib.dumps({"com.apple.security.cs.debugger": True}))
         for state, message in (
             ("no-runtime", "no hardened runtime"), ("no-timestamp", "no secure timestamp"),
-            ("extra-rights", "unexpected entitlements"), ("no-ticket", "no valid notarization ticket"),
+            ("extra-rights", "unexpected entitlements"), ("tampering", "NOT the same"), ("no-ticket", "no valid notarization ticket"),
             ("published-meanwhile", "it must be a draft"),
         ):
             with self.subTest(state):
@@ -434,10 +459,10 @@ class SigningTests(unittest.TestCase):
 
     def test_remarks_of_apple_need_an_answer(self):
         (self.state / "remarks").touch()
-        self.assertEqual(self.sign(answers=(TAG, "")), 1)
+        self.assertEqual(self.sign(answers=(TAG, "", "")), 1)
         self.assert_locked()
         self.assert_nothing_uploaded()
-        self.assertEqual(self.sign(answers=(TAG, "continue")), 0)
+        self.assertEqual(self.sign(answers=(TAG, "", "continue")), 0)
 
     def test_locks_when_interrupted(self):
         def control_c(process, terminal):

@@ -42,9 +42,11 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      attestations: read
     outputs:
       update: ${{ steps.release.outputs.update }}
       prerelease: ${{ steps.release.outputs.prerelease }}
+      unsigned_sha256: ${{ steps.attested.outputs.sha256 }}
     steps:
       - name: Stable, pre-release or neither
         id: release
@@ -62,6 +64,22 @@ jobs:
           fi
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
           echo "update=$update" >> "$GITHUB_OUTPUT"
+
+      # Ön sürüm ile kararlı sürüm uygulamada aynı numarayı taşır; hangi etiketten geldiğini kanıt gösterir
+      # A pre-release and the stable release carry the same number in the app; the attestation tells the tag
+      - name: Build attested for this tag
+        id: attested
+        if: ${{ steps.release.outputs.update == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive="${GITHUB_REPOSITORY#*/}-${TAG#v}-unsigned.zip"
+          commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/refs%2Ftags%2F$TAG" --jq .sha)"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --output unsigned.zip
+          gh attestation verify unsigned.zip --repo "$GITHUB_REPOSITORY" \
+            --cert-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$TAG" \
+            --source-ref "refs/tags/$TAG" --source-digest "$commit" --deny-self-hosted-runners
+          echo "sha256=$(shasum -a 256 unsigned.zip | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
   # Depo kodunu çalıştırır; sırrı yoktur / Runs code of the repository; has no secret
   verify:
@@ -84,17 +102,22 @@ jobs:
           persist-credentials: false
 
       # Cask'ın indireceği adresten alınır / Taken from the address the cask will download from
-      - name: Signature, team and stapled ticket
+      - name: Signature, team, stapled ticket and origin
         id: verify
         env:
           SIGNING_TEAM: ${{ vars.SIGNING_TEAM_ID }}
+          UNSIGNED_SHA256: ${{ needs.check.outputs.unsigned_sha256 }}
         run: |
           facts="$(python3 scripts/release_info.py --tag "$TAG" --repository "$GITHUB_REPOSITORY" \
             --main refs/remotes/origin/main)"
-          archive="$(printf '%s\n' "$facts" | sed -n 's/^signed_archive=//p')"
-          curl --fail --silent --show-error --location --proto '=https' --output signed.zip \
-            "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$archive"
+          for kind in signed unsigned; do
+            archive="$(printf '%s\n' "$facts" | sed -n "s/^${kind}_archive=//p")"
+            curl --fail --silent --show-error --location --proto '=https' --output "$kind.zip" \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$archive"
+          done
           scripts/check-signed-zip.sh signed.zip "$SIGNING_TEAM"
+          echo "$UNSIGNED_SHA256  unsigned.zip" | shasum -a 256 --check --strict
+          scripts/verify-release.sh signed.zip unsigned.zip
           printf '%s\n' "$facts" | grep -E '^(slug|version)=' >> "$GITHUB_OUTPUT"
           echo "sha256=$(shasum -a 256 signed.zip | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
@@ -146,6 +169,10 @@ jobs:
             [ "$(grep -cE "^  $field \"[^\"]*\"\$" "$cask")" = 1 ] ||
               { echo "::error::$cask must have exactly one $field line"; exit 1; }
           done
+          # Eski bir sürüm yenisinin yerini almaz / An older version does not replace a newer one
+          current="$(sed -nE 's/^  version "([^"]*)"$/\1/p' "$cask")"
+          [ "$(printf '%s\n' "$current" "$VERSION" | sort -V | tail -n 1)" = "$VERSION" ] ||
+            { echo "::error::The cask already has the newer version $current"; exit 1; }
           sed -E -e "s/^  version \"[^\"]*\"\$/  version \"$VERSION\"/" \
             -e "s/^  sha256 \"[^\"]*\"\$/  sha256 \"$SHA256\"/" "$cask" > "$RUNNER_TEMP/cask.rb"
           cat "$RUNNER_TEMP/cask.rb" > "$cask"

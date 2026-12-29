@@ -55,10 +55,12 @@ public struct TreeScanner: Sendable {
 
         let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: bufferSize, alignment: 8)
         defer { buffer.deallocate() }
+        var root = Self.rootNode(status)
+        root.sizes.allocated = Self.allocatedSize(status)
         var walk = Walk(
             scanner: self, lease: lease, buffer: buffer,
             builder: try ScanTreeBuilder(
-                rootPath: path, rootName: Array(name.utf8), root: Self.rootNode(status),
+                rootPath: path, rootName: Array(name.utf8), root: root,
                 nameStoreLimit: nameStoreLimit))
         try walk.run(from: descriptor)
         return walk.builder.finish()
@@ -82,6 +84,12 @@ public struct TreeScanner: Sendable {
         NewNode(
             flags: .directory, device: status.st_dev, inode: status.st_ino,
             modificationTime: modificationTime(status))
+    }
+
+    static func allocatedSize(_ status: stat) -> UInt64 {
+        let (bytes, overflow) = UInt64(max(status.st_blocks, 0)).multipliedReportingOverflow(
+            by: 512)
+        return overflow ? .max : bytes
     }
 
     static func modificationTime(_ status: stat) -> FileTime {
@@ -319,6 +327,11 @@ private struct Walk {
             }
             return nil
         }
+        if firstVisit {
+            // Klasörün kendi blokları: APFS ve HFS+'ta sıfır, exFAT ve FAT'te değil
+            // The folder's own blocks: none on APFS and HFS+, some on exFAT and FAT
+            builder.add(allocatedSize: TreeScanner.allocatedSize(status), to: node)
+        }
         if isNewFirmlink {
             builder.setIdentity(
                 inode: status.st_ino, modificationTime: TreeScanner.modificationTime(status),
@@ -372,9 +385,27 @@ private struct Walk {
                     builder.add(flags: .readFailed, to: node)
                     continue
                 }
+                var complete = entry
+                if complete.errorCode == 0, complete.objectType != 2, complete.allocatedSize == nil
+                {
+                    complete.allocatedSize = allocatedSize(of: name, in: descriptor)
+                }
                 try builder.append(
-                    TreeScanner.node(for: entry, parentDevice: device), name: name, to: node)
+                    TreeScanner.node(for: complete, parentDevice: device), name: name, to: node)
             }
         }
+    }
+
+    /// FAT `ATTR_FILE_ALLOCSIZE` döndürmez; o zaman `st_blocks` okunur. Ayrıştırıcı adın
+    /// ardında NUL olduğunu denetlemiştir.
+    /// FAT does not return `ATTR_FILE_ALLOCSIZE`; `st_blocks` is read then. The parser has
+    /// checked that a NUL follows the name.
+    private func allocatedSize(of name: UnsafeRawBufferPointer, in descriptor: Int32) -> Int64? {
+        var status = stat()
+        let terminated = name.baseAddress!.assumingMemoryBound(to: CChar.self)
+        guard fstatat(descriptor, terminated, &status, AT_SYMLINK_NOFOLLOW) == 0 else {
+            return nil
+        }
+        return Int64(clamping: TreeScanner.allocatedSize(status))
     }
 }

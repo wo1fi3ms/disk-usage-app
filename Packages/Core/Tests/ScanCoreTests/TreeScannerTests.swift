@@ -391,6 +391,41 @@ private func movableFixture() throws -> FixtureTree {
     #expect(inside.identity(of: file).device != tree.identity(of: tree.root).device)
 }
 
+/// FAT ayrılmış boyutu toplu çağrıda vermez; exFAT ve FAT klasörlerinin kendi blokları vardır.
+/// FAT leaves the allocated size out of the bulk call; exFAT and FAT folders have own blocks.
+@Test(arguments: ["ExFAT", "MS-DOS"])
+func matchesFtsSizesOnOtherFileSystems(fileSystem: String) throws {
+    let fixture = try FixtureTree()
+    defer { fixture.remove() }
+    try fixture.directory("volume")
+    let image = try MountedImage(
+        in: fixture, image: "image.dmg", mountPoint: "volume", fileSystem: fileSystem)
+    defer { #expect(throws: Never.self) { try image.eject() } }
+    try fixture.directory("volume/data")
+    try fixture.directory("volume/data/folder")
+    try fixture.directory("volume/data/empty-folder")
+    try fixture.file("volume/data/folder/big", size: 100_000)
+    try fixture.file("volume/data/folder/empty-file")
+
+    let tree = try scanner().scan(lease(fixture, "volume/data"))
+
+    let found = nodes(of: tree)
+    let expected = try ftsEntries(of: fixture.path("volume/data"))
+    #expect(found.count == expected.count)
+    var allocated: UInt64 = 0
+    var logical: UInt64 = 0
+    for entry in expected {
+        let node = try #require(found[entry.relativePath])
+        #expect(tree.flags(of: node).isDisjoint(with: .unreadable))
+        allocated += entry.allocated
+        if !entry.isDirectory {
+            logical += entry.logical
+            #expect(tree.sizes(of: node).allocated == entry.allocated)
+        }
+    }
+    #expect(tree.sizes(of: tree.root) == NodeSizes(allocated: allocated, logical: logical))
+}
+
 @Test func fixtureRemovesItsOwnFolder() throws {
     let fixture = try FixtureTree.standard()
 

@@ -178,6 +178,11 @@ struct ScanTreeBuilder {
         nodes[Int(index)].flags |= flags.rawValue
     }
 
+    mutating func add(allocatedSize: UInt64, to index: UInt32) {
+        nodes[Int(index)].allocatedSize = saturatingSum(
+            nodes[Int(index)].allocatedSize, allocatedSize)
+    }
+
     mutating func setIdentity(inode: UInt64, modificationTime: FileTime, of index: UInt32) {
         nodes[Int(index)].inode = inode
         nodes[Int(index)].modificationTime = modificationTime.nanosecondsSince1970

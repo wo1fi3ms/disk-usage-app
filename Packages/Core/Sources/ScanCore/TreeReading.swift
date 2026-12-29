@@ -8,8 +8,10 @@ public struct NodeID: Hashable, Sendable {
     }
 }
 
-/// Bayt cinsinden boyutlar. Klasörde alt ağacın toplamıdır; klasör girdisinin kendisi sayılmaz.
-/// Sizes in bytes. For a folder, the total of its subtree; the folder entry itself adds nothing.
+/// Bayt cinsinden boyutlar. Klasörde alt ağacın toplamıdır; ayrılmış toplama klasörün kendi
+/// blokları da girer (APFS'te sıfır), uzunluk toplamına yalnızca klasör olmayanlar girer.
+/// Sizes in bytes. For a folder, the total of its subtree; the allocated total includes the
+/// folder's own blocks (none on APFS), the logical total only what is not a folder.
 public struct NodeSizes: Hashable, Sendable {
     /// Diskte ayrılmış, bütün çatallar / Allocated on disk, all forks
     public var allocated: UInt64
@@ -69,8 +71,10 @@ public struct FileTime: Hashable, Sendable {
     }
 }
 
-/// Bir öğenin daha sonra aynı öğe olup olmadığını denetlemeye yeten alanlar.
-/// What is needed to later check that an item is still the same one.
+/// Bir öğenin daha sonra aynı öğe olup olmadığını denetlemeye yeten alanlar. exFAT ve FAT'te
+/// kalıcı kimlik yoktur: boş dosyanın inode'u ve klasörün zamanı `lstat`'tan farklı olabilir.
+/// What is needed to later check that an item is still the same one. exFAT and FAT have no
+/// persistent ids: an empty file's inode and a folder's time may differ from `lstat`.
 public struct NodeIdentity: Hashable, Sendable {
     /// `st_dev`
     public let device: Int32

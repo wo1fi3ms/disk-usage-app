@@ -9,12 +9,14 @@ public final class MountedImage {
 
     /// `image` ve `mountPoint` ağaca göredir; `mountPoint` boş bir klasör olmalıdır.
     /// `image` and `mountPoint` are relative to the tree; `mountPoint` must be an empty folder.
-    public init(in tree: FixtureTree, image: String, mountPoint: String) throws {
+    public init(
+        in tree: FixtureTree, image: String, mountPoint: String, fileSystem: String = "APFS"
+    ) throws {
         self.tree = tree
         self.mountPoint = tree.path(mountPoint)
         try Self.diskutil(
-            "image", "create", "blank", "--size", "20m", "--volumeName", "Fixture",
-            tree.path(image))
+            "image", "create", "blank", "--size", "40m", "--fs", fileSystem, "--volumeName",
+            "Fixture", tree.path(image))
         try Self.diskutil(
             "image", "attach", "--nobrowse", "--mountPoint", self.mountPoint, tree.path(image))
     }

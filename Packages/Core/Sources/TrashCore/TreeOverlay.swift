@@ -106,14 +106,19 @@ public struct TreeOverlay: TreeReading {
         return result
     }
 
-    /// Alttaki adların boyutunu bir kez sayan gruplar
-    /// The groups that count once the size of the names below
+    /// Alttaki adlar çıkınca sayımı değişebilecek gruplar: sayılan ad ya da öteki bağı olan
+    /// bir kopyanın temsilcisi gidiyorsa. Sayılmayan bir kopyanın gitmesi ötekileri değiştirmez.
+    /// The groups whose count can change when the names below leave: the counted name goes, or
+    /// the name that stands for a copy with other links. A copy that was not counted leaves
+    /// the others as they are.
     private func countGroups(in node: NodeID) -> Set<Int> {
         var result: Set<Int> = []
         var pending = [node]
         while let current = pending.popLast() {
-            let flags = base.flags(of: current)
+            let flags = flags(of: current)
             if !flags.contains(.directory), !flags.isDisjoint(with: [.hardLink, .mayShareBlocks]),
+                !flags.contains(.countedElsewhere)
+                    || flags.isSuperset(of: [.countedAsCopy, .hardLink]),
                 let group = base.countGroup(of: current)
             {
                 result.insert(group)
@@ -159,9 +164,11 @@ public struct TreeOverlay: TreeReading {
             }
             if size != sizes(of: node) {
                 outdated.formUnion(enclosing(node))
+                changedSizes[node] = size
             }
-            changedSizes[node] = size
-            changedFlags[node] = flags
+            if flags != self.flags(of: node) {
+                changedFlags[node] = flags
+            }
         }
         return outdated
     }

@@ -98,9 +98,10 @@ struct SampleTree: TreeReading {
             device: 1, inode: UInt64(index(node)),
             modificationTime: FileTime(seconds: 0, nanoseconds: 0),
             kind: bits[index(node)].contains(.directory) ? .folder : .file,
-            // Yalnızca kopyanın uzunluğu panelde kimlikten gelir
-            // Only the length of a copy comes from the identity in the panel
-            dataLength: bits[index(node)].contains(.countedAsCopy) ? 23 * gigabyte : 0)
+            // Başka yerde sayılanın uzunluğu panelde kimlikten gelir
+            // The length of what is counted elsewhere comes from the identity in the panel
+            dataLength: bits[index(node)].contains(.countedAsCopy)
+                ? 23 * gigabyte : bits[index(node)].contains(.hardLink) ? 6 * gigabyte : 0)
     }
 }
 

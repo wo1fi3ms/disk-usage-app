@@ -108,10 +108,9 @@ private func expectLikeANewScan(_ steps: [[String]]) throws {
         directory: URL(filePath: fixture.path("scanned"), directoryHint: .isDirectory))
     let all = try node("all", in: tree)
 
-    // Diskten okunan alt sınır ağacın saydığını aşmaz
-    // The lower bound read from disk is no more than what the tree counted
-    let freed = try scanner.freedSpaceLowerBound(of: all, in: tree, lease: lease)
-    #expect(freed <= tree.sizes(of: all).allocated)
+    // Hepsi gitse de alt sınır 0'dır: paylaşılan kopyaların özel boyutu yoktur
+    // Even with all of them the lower bound is 0: shared copies have no private size
+    #expect(try scanner.freedSpaceLowerBound(of: all, in: tree, lease: lease) == 0)
     #expect(tree.sizes(of: all).allocated < 2_000_000)
 
     var overlay = TreeOverlay(tree)

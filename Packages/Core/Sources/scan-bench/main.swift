@@ -4,9 +4,10 @@ import Darwin
 import FileAccess
 import Foundation
 import ScanCore
+import Synchronization
 
 private let usage = """
-    usage: scan-bench <path> [--workers 1...8] [--runs N] [--allow-home-and-root]
+    usage: scan-bench <path> [--workers 1...8] [--runs N] [--progress] [--allow-home-and-root]
     """
 
 private func fail(_ message: String) -> Never {
@@ -18,6 +19,7 @@ private struct Options {
     var path: String
     var workers = 8
     var runs = 5
+    var reportsProgress = false
     var allowsHomeAndRoot = false
 }
 
@@ -35,6 +37,7 @@ private func parse(_ arguments: [String]) -> Options {
         switch argument {
         case "--workers": options.workers = number(argument, in: 1...8)
         case "--runs": options.runs = number(argument, in: 1...1000)
+        case "--progress": options.reportsProgress = true
         case "--allow-home-and-root": options.allowsHomeAndRoot = true
         default:
             guard path == nil, !argument.hasPrefix("-") else {
@@ -115,11 +118,33 @@ scanner.workers = options.workers
 private let clock = ContinuousClock()
 private var seconds: [Double] = []
 
+/// Uygulama gibi, ilerleme sayaçlarıyla / As the app does it, with the progress counters
+private nonisolated func scanAsTheAppDoes(
+    _ scanner: TreeScanner, _ lease: AccessLease
+) throws -> ScanTree {
+    let scan = try scanner.start(lease)
+    let done = DispatchSemaphore(value: 0)
+    let box = Mutex<Result<ScanTree, any Error>?>(nil)
+    Task {
+        do {
+            let tree = try await scan.tree()
+            box.withLock { $0 = .success(tree) }
+        } catch {
+            box.withLock { $0 = .failure(error) }
+        }
+        done.signal()
+    }
+    done.wait()
+    return try box.withLock { $0! }.get()
+}
+
 for _ in 0..<options.runs {
     var tree: ScanTree?
     let elapsed: Duration
     do {
-        elapsed = try clock.measure { tree = try scanner.scan(lease) }
+        elapsed = try clock.measure {
+            tree = try options.reportsProgress ? scanAsTheAppDoes(scanner, lease) : scanner.scan(lease)
+        }
     } catch {
         fail("scan failed: \(error)")
     }

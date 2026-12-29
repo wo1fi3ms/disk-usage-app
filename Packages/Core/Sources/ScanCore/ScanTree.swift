@@ -81,12 +81,13 @@ public struct ScanTree: TreeReading {
         return NodeSizes(allocated: entry.allocatedSize, logical: entry.logicalSize)
     }
 
-    /// Boyutu `node` ile birlikte bir kez sayılan adlar, yol sırasında; ilki sayılır. Böyle bir
-    /// ortağı olmayan düğümde `nil`. Sabit bağlı klasörün grubu tutulmaz: boyutu öteki yola
-    /// aktarılamaz.
+    /// Boyutu `node` ile birlikte bir kez sayılan adlar, yol sırasında; ilki sayılır. Sabit bağı
+    /// ya da kopyası olmayan düğümde `nil`; öteki bağı taramanın dışında olan dosya tek adlı bir
+    /// gruptur. Sabit bağlı klasörün grubu tutulmaz: boyutu öteki yola aktarılamaz.
     /// The names whose size counts once with that of `node`, in path order; the first is counted.
-    /// `nil` for a node that shares its count with none. A folder with hard links has no group:
-    /// its size cannot be passed on to the other path.
+    /// `nil` for a node without hard links or copies; a file whose other link is outside the scan
+    /// is a group of one name. A folder with hard links has no group: its size cannot be passed
+    /// on to the other path.
     func namesCountedOnce(with node: NodeID) -> [NodeID]? {
         countGroup(of: node).map { group in
             members(ofCountGroup: group).sorted { precedes($0, $1) }
@@ -262,8 +263,16 @@ struct ScanTreeBuilder: Sendable {
             sizes: NodeSizes(allocated: node.allocatedSize, logical: node.logicalSize),
             flags: NodeFlags(rawValue: node.flags), device: device(of: index), inode: node.inode,
             modificationTime: FileTime(nanosecondsSince1970: node.modificationTime),
-            cloneID: sortedPosition(of: index, count: cloneNodes.count) { cloneNodes[$0] }
-                .map { cloneIDs[$0] } ?? 0)
+            cloneID: cloneID(of: index))
+    }
+
+    private func cloneID(of index: UInt32) -> UInt64 {
+        guard flags(of: index).contains(.mayShareBlocks),
+            let found = sortedPosition(of: index, count: cloneNodes.count, at: { cloneNodes[$0] })
+        else {
+            return 0
+        }
+        return cloneIDs[found]
     }
 
     @discardableResult
@@ -402,45 +411,45 @@ struct ScanTreeBuilder: Sendable {
     }
 
     /// Birden çok adla görülen boyutu bir kez sayar. Önce her dosyanın sabit bağları: yol
-    /// sırasında ilk gelen sayılır. Sonra saf kopyalar: aynı birimde aynı klon kimliğini taşıyan
-    /// dosyalar bağlarıyla birlikte tek grup olur ve boyut yine yol sırasındaki ilk addadır. Sıra
-    /// yalnızca adlara bağlıdır; listeleme ve işçi sırası sonucu değiştirmez.
+    /// sırasında ilk gelen sayılır. Sonra saf kopyalar: aynı birimde aynı klon kimliğini ve aynı
+    /// ayrılmış boyutu taşıyan dosyalar bağlarıyla birlikte tek grup olur ve boyut yine yol
+    /// sırasındaki ilk addadır. Sıra yalnızca adlara bağlıdır; listeleme ve işçi sırası sonucu
+    /// değiştirmez.
+    ///
+    /// Kimlik veri akışınındır, ayrılmış boyut ise bütün çatalların: kaynak çatalı sonradan
+    /// yazılan kopya kimliğini korur ama büyür ve tam sayılır.
     ///
     /// Counts once a size seen under several names. First the hard links of each file: the first
-    /// in path order is counted. Then pure copies: files of one volume with the same clone id
-    /// form one group with their links, and the size is again on the first name in path order.
-    /// The order depends on the names alone; neither listing nor workers change the result.
+    /// in path order is counted. Then pure copies: files of one volume with the same clone id and
+    /// the same allocated size form one group with their links, and the size is again on the first
+    /// name in path order. The order depends on the names alone; neither listing nor workers
+    /// change the result.
+    ///
+    /// The id belongs to the data stream, the allocated size to all forks: a copy whose resource
+    /// fork was written later keeps its id but grows, and counts in full.
     private mutating func countSharedSizesOnce() -> CountGroups {
         var links = linked.values.map { $0.sorted { precedes($0, $1) } }
         linked = [:]
         links.sort { $0[0] < $1[0] }
-        var linksOfFirst: [UInt32: Int] = [:]
+        var groupOfLink: [UInt32: Int] = [:]
         for (number, group) in links.enumerated() {
-            linksOfFirst[group[0]] = number
+            for link in group {
+                groupOfLink[link] = number
+            }
             for other in group.dropFirst() {
                 nodes[Int(other)].flags |= NodeFlags.countedElsewhere.rawValue
             }
         }
 
-        // Her dosya bir kez: sabit bağlı dosyayı sayılan bağı temsil eder
-        // Each file once: a hard linked file is stood for by its counted link
-        var files: [(volume: UInt16, cloneID: UInt64, node: UInt32)] = []
-        files.reserveCapacity(cloneNodes.count)
-        for (node, cloneID) in zip(cloneNodes, cloneIDs)
-        where !flags(of: node).contains(.countedElsewhere) {
-            files.append((nodes[Int(node)].volumeIndex, cloneID, node))
-        }
-        cloneNodes = []
-        cloneIDs = []
-        files.sort { ($0.volume, $0.cloneID, $0.node) < ($1.volume, $1.cloneID, $1.node) }
-
+        var files = cloneFiles(links: links, groupOfLink: groupOfLink)
         var groups = CountGroups()
+        groups.reserve(files.count)
         var start = 0
         while start < files.count {
             let first = files[start]
             var end = start + 1
             while end < files.count, files[end].volume == first.volume,
-                files[end].cloneID == first.cloneID
+                files[end].cloneID == first.cloneID, files[end].allocated == first.allocated
             {
                 end += 1
             }
@@ -456,11 +465,16 @@ struct ScanTreeBuilder: Sendable {
             }
             var members: [UInt32] = []
             for copy in copies {
-                if inode(of: copy.node) != inode(of: counted) {
-                    nodes[Int(copy.node)].flags |=
-                        NodeFlags([.countedElsewhere, .countedAsCopy]).rawValue
+                // Taramada iki kez görülen dosya da bir kez sayılır
+                // A file seen twice during the scan counts once too
+                if copy.node != counted {
+                    var mark = NodeFlags.countedElsewhere
+                    if inode(of: copy.node) != inode(of: counted) {
+                        mark.insert(.countedAsCopy)
+                    }
+                    nodes[Int(copy.node)].flags |= mark.rawValue
                 }
-                if let number = linksOfFirst[copy.node] {
+                if let number = groupOfLink[copy.node] {
                     members += links[number]
                     links[number] = []
                 } else {
@@ -469,11 +483,56 @@ struct ScanTreeBuilder: Sendable {
             }
             groups.append(members)
         }
+        files = []
         for group in links where !group.isEmpty {
             groups.append(group)
         }
         groups.index()
         return groups
+    }
+
+    private typealias CloneFile = (volume: UInt16, cloneID: UInt64, allocated: UInt64, node: UInt32)
+
+    /// Klon kimliği olan her dosya bir kez, kimlik ve boyut sırasında; sabit bağlı dosyayı sayılan
+    /// bağı temsil eder. Kimlikler burada bırakılır.
+    /// Each file with a clone id once, in the order of id and size; a hard linked file is stood
+    /// for by its counted link. The ids are let go here.
+    private mutating func cloneFiles(
+        links: [[UInt32]], groupOfLink: [UInt32: Int]
+    ) -> [CloneFile] {
+        var files: [CloneFile] = []
+        files.reserveCapacity(cloneNodes.count)
+        func add(_ node: UInt32, _ cloneID: UInt64) {
+            let entry = nodes[Int(node)]
+            files.append((entry.volumeIndex, cloneID, entry.allocatedSize, node))
+        }
+        var taken: Set<Int> = []
+        var others: [(group: Int, cloneID: UInt64)] = []
+        for (node, cloneID) in zip(cloneNodes, cloneIDs) {
+            let number = groupOfLink[node]
+            if flags(of: node).contains(.countedElsewhere) {
+                if let number {
+                    others.append((number, cloneID))
+                }
+            } else {
+                add(node, cloneID)
+                if let number {
+                    taken.insert(number)
+                }
+            }
+        }
+        // Sayılan bağ, dosya klonlanmadan önce listelenmiş olabilir; öteki bağın kimliği geçerlidir
+        // The counted link may have been listed before the file was cloned; another link tells
+        for (number, cloneID) in others where taken.insert(number).inserted {
+            add(links[number][0], cloneID)
+        }
+        cloneNodes = []
+        cloneIDs = []
+        files.sort {
+            ($0.volume, $0.cloneID, $0.allocated, $0.node)
+                < ($1.volume, $1.cloneID, $1.allocated, $1.node)
+        }
+        return files
     }
 
     private func precedes(_ left: UInt32, _ right: UInt32) -> Bool {

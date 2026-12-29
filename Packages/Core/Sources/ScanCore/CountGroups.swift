@@ -21,6 +21,10 @@ struct CountGroups: Sendable {
 
     var count: Int { starts.count - 1 }
 
+    mutating func reserve(_ names: Int) {
+        members.reserveCapacity(names)
+    }
+
     mutating func append(_ group: some Sequence<UInt32>) {
         members.append(contentsOf: group)
         starts.append(UInt32(members.count))

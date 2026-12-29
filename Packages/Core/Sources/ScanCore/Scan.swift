@@ -148,10 +148,13 @@ final class ScanCompletion: Sendable {
     }
 }
 
-/// Aynı bloklar: bir birimde aynı klon kimliği / The same blocks: one clone id on one volume
+/// Ağacın bir kez sayacağı bloklar: aynı klon kimliği ve ayrılmış boyut. Tarama bağlama noktası
+/// geçmediği için aygıt gerekmez.
+/// Blocks the tree will count once: the same clone id and allocated size. A scan crosses no mount
+/// point, so the device is not needed.
 struct CloneStream: Hashable, Sendable {
-    let device: Int32
     let cloneID: UInt64
+    let bytes: UInt64
 }
 
 /// İşçilerin ortak sayaçları; aralığı dolunca bir değer yayınlar
@@ -190,14 +193,14 @@ final class ProgressMeter: Sendable {
     /// `clones` içindekiler `bytes`'a dahil değildir; her biri yalnızca ilk görüldüğünde eklenir
     /// What is in `clones` is not part of `bytes`; each is added when first seen only
     func add(
-        items: Int, bytes: UInt64, clones: [(stream: CloneStream, bytes: UInt64)] = [],
+        items: Int, bytes: UInt64, clones: [CloneStream] = [],
         folder: () -> String
     ) {
         let now = ContinuousClock.now
         let due: (items: Int, bytes: UInt64, volumeUsed: UInt64?)? = state.withLock { state in
             state.items += items
             state.bytes = saturatingSum(state.bytes, bytes)
-            for clone in clones where state.seen.insert(clone.stream).inserted {
+            for clone in clones where state.seen.insert(clone).inserted {
                 state.bytes = saturatingSum(state.bytes, clone.bytes)
             }
             if let last = state.lastPublished, now - last < interval {

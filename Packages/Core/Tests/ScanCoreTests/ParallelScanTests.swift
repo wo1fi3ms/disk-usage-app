@@ -228,10 +228,49 @@ private func wideFixture() throws -> FixtureTree {
     }
 }
 
-/// Yalnızca yerelde, istenirse: verilen klasörde 1 ve 8 işçi aynı ağacı ve `fts` ile aynı
+/// `fts` ve `getattrlist` ile bağımsız ayrılmış toplam: her dosya ve her saf kopya kümesi bir kez
+/// The allocated total worked out apart, with `fts` and `getattrlist`: each file and each set of
+/// pure copies once
+private func totalCountingOnce(below root: String) throws -> UInt64 {
+    var files: Set<[UInt64]> = []
+    var copies: Set<[UInt64]> = []
+    var total: UInt64 = 0
+    var request = attrlist()
+    request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+    request.forkattr = attrgroup_t(ATTR_CMNEXT_CLONEID | ATTR_CMNEXT_EXT_FLAGS)
+    for entry in try ftsEntries(of: root) {
+        if !entry.isDirectory {
+            guard files.insert([UInt64(entry.device), entry.inode]).inserted else {
+                continue
+            }
+            var reply = [UInt8](repeating: 0, count: 64)
+            let path = root + "/" + String(decoding: entry.relativePath, as: UTF8.self)
+            let read = getattrlist(
+                path, &request, &reply, reply.count,
+                UInt32(FSOPT_ATTR_CMN_EXTENDED | FSOPT_NOFOLLOW))
+            if read == 0, entry.allocated > 0 {
+                let (id, flags) = reply.withUnsafeBytes {
+                    (
+                        $0.loadUnaligned(fromByteOffset: 4, as: UInt64.self),
+                        $0.loadUnaligned(fromByteOffset: 12, as: UInt64.self)
+                    )
+                }
+                if flags & UInt64(EF_MAY_SHARE_BLOCKS) != 0, id != 0,
+                    !copies.insert([id, entry.allocated]).inserted
+                {
+                    continue
+                }
+            }
+        }
+        total += entry.allocated
+    }
+    return total
+}
+
+/// Yalnızca yerelde, istenirse: verilen klasörde 1 ve 8 işçi aynı ağacı ve bağımsız hesapla aynı
 /// toplamı verir. `SCAN_COMPARE_PATH=/Applications swift test --filter theWorkersAgreeOnAFolder`
 /// Local and on request only: in the given folder 1 and 8 workers give the same tree, with the
-/// totals of `fts`.
+/// total worked out apart.
 @Test(
     .enabled(
         if: ProcessInfo.processInfo.environment["SCAN_COMPARE_PATH"] != nil,
@@ -246,7 +285,8 @@ func theWorkersAgreeOnAFolder() throws {
     for _ in 0..<3 {
         let tree = try scanner().scan(lease)
         #expect(Content(tree) == expected)
-        try expectSameAsFts(tree, tree.rootPath)
+        #expect(
+            tree.sizes(of: tree.root).allocated == (try totalCountingOnce(below: tree.rootPath)))
     }
     print("compared \(expected.entries.count) items below \(path)")
 }

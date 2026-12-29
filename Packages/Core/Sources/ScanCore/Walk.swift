@@ -58,7 +58,7 @@ struct Walk {
     /// Henüz bildirilmemiş ilerleme / Progress not reported yet
     private var foundItems = 0
     private var foundBytes: UInt64 = 0
-    private var foundClones: [(stream: CloneStream, bytes: UInt64)] = []
+    private var foundClones: [CloneStream] = []
 
     private struct Frame {
         let node: UInt32
@@ -526,8 +526,8 @@ struct Walk {
             // Sabit bağlı dosya her bağında payıyla sayılır; aynı klon yalnızca bir kez
             // A file with hard links counts by its share at each link; a clone only once
             if node.cloneID != 0 {
-                let stream = CloneStream(device: node.device, cloneID: node.cloneID)
-                foundClones.append((stream, node.sizes.allocated))
+                foundClones.append(
+                    CloneStream(cloneID: node.cloneID, bytes: node.sizes.allocated))
             } else if !node.flags.contains(.directory) {
                 foundBytes = saturatingSum(
                     foundBytes, node.sizes.allocated / UInt64(max(node.linkCount, 1)))

@@ -46,9 +46,9 @@ Sizes:
 
 - **Allocated** is the space on disk, all forks. A folder's total includes its own blocks, which are zero on APFS and HFS+ but not on exFAT and FAT.
 - **Logical** is the length of the data fork (`st_size`) of everything that is not a folder.
-- A file with several hard links is counted once. The link whose path sorts first (name by name, as bytes) has the size; the others show 0 and are flagged. The node keeps the real sizes, and the tree gives the links of a file in path order, so that a layer which removes the counted link can move the size to the next one.
+- A file with several hard links is counted once. The link whose path sorts first (name by name, as bytes) has the size; the others show 0 and are flagged. The node keeps the real sizes and the tree keeps the names that share one count together, so that a layer which removes the counted one can move the size to the next in path order.
 - HFS+ can also hold hard links to folders. The contents of such a folder are listed once and put under the path that sorts first among those that can be opened; the others are flagged and show 0. Unlike files they form no group, so the size cannot be passed on.
-- APFS clones that are pure copies (files of one volume with the same clone id) are counted once, at the path that sorts first; the others show 0 and are flagged as copies counted elsewhere. Only copies the scan saw count: in a scan of one folder, a copy outside it does not matter. A file with hard links is first handled as a hard link and then takes part as one file. A copy that was partly changed has a clone id of its own: it counts in full and is flagged "may share blocks", as is the counted copy, so where such files exist the totals are an upper bound. File systems without clones, and files that do not report that they may share blocks, count as before.
+- APFS clones that are pure copies (files of one volume with the same clone id and the same allocated size) are counted once, at the path that sorts first; the others show 0 and are flagged as copies counted elsewhere. Only copies the scan saw count: in a scan of one folder, a copy outside it does not matter. A file with hard links is first handled as a hard link and then takes part as one file. A copy that was partly changed has a clone id of its own: it counts in full and is flagged "may share blocks", as is the counted copy, so where such files exist the totals are an upper bound. The same holds for a copy whose resource fork was written afterwards: it keeps the id but not the size. Copies with the same id and size whose resource forks differ only in content are not told apart. File systems without clones, and files that do not report that they may share blocks, count as before.
 - Clone ids are read with the listing and kept only for files that may share blocks and take space, in a table apart from the nodes (12 bytes each). Grouping them needs one sort.
 - A file that is not on this Mac counts with its local allocated size; its logical size is its full length. It is flagged "not local".
 - A node whose size, or the size of something below it, could not be read is flagged as a lower bound. Mount points do not count towards that; a folder that is not local does.
@@ -90,7 +90,7 @@ A scan uses at most 8 workers on threads of its own, not on Swift's shared pool.
 
 ### Benchmark
 
-`scan-bench <path> [--workers 1...8] [--runs N]` prints the median and range of the scan time, the item count, the totals, peak memory and the load. It refuses the start-up disk and the home folder unless `--allow-home-and-root` is given.
+`scan-bench <path> [--workers 1...8] [--runs N] [--progress]` prints the median and range of the scan time, the item count, the totals, peak memory and the load. With `--progress` it scans as the app does, counting progress. It refuses the start-up disk and the home folder unless `--allow-home-and-root` is given.
 
 ```bash
 swift run -c release --package-path Packages/Core scan-bench /Applications

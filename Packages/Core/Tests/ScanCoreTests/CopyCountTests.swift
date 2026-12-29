@@ -167,6 +167,59 @@ private func fixture(_ folders: [String]) throws -> FixtureTree {
     #expect(tree.namesCountedOnce(with: NodeID(index: twice)) == nil)
 }
 
+/// Kaynak çatalı sonradan yazılan kopya kimliğini korur ama büyür: tam sayılır
+/// A copy whose resource fork was written later keeps the id but grows: it counts in full
+@Test func aCopyThatGrewByAForkCountsInFull() throws {
+    let files = try fixture([])
+    defer { files.remove() }
+    try files.file("a", size: 1_000_000)
+    try files.clone("b", of: "a")
+    try files.clone("c", of: "a")
+    try files.resourceFork("b", size: 3_000_000)
+
+    let seen = try scan(files)
+
+    let one = try seen.allocated("a")
+    #expect(try seen.allocated("b") >= one + 3_000_000)
+    #expect(try seen.flags("b") == .mayShareBlocks)
+    #expect(try seen.flags("c") == copy)
+    #expect(try seen.total.allocated == one + seen.allocated("b"))
+}
+
+/// Taramanın ortasındaki değişiklikler, kurulmuş düğümlerle: bir dosya iki kez görülür ya da
+/// sayılan bağı klonlanmadan önce listelenir
+/// Changes in the middle of a scan, with made nodes: a file is seen twice, or its counted link
+/// is listed before the file was cloned
+@Test func changesDuringAScanDoNotCountACopyTwice() throws {
+    func file(_ inode: UInt64, cloneID: UInt64, links: UInt32 = 1) -> NewNode {
+        NewNode(
+            sizes: NodeSizes(allocated: 4096, logical: 100),
+            flags: cloneID == 0 ? [] : .mayShareBlocks, device: 1, inode: inode,
+            linkCount: links, cloneID: cloneID)
+    }
+    func tree(_ files: [(String, NewNode)]) throws -> ScanTree {
+        var builder = try ScanTreeBuilder(
+            rootPath: "/made-up", rootName: Array("made-up".utf8),
+            root: NewNode(flags: .directory, device: 1, inode: 1))
+        for (name, node) in files {
+            try builder.append(node, name: Array(name.utf8), to: 0)
+        }
+        return builder.finish()
+    }
+
+    // `a` taşınıp `z` adıyla yeniden görüldü / `a` moved and was seen again as `z`
+    let seenTwice = try tree([
+        ("a", file(12, cloneID: 7)), ("m", file(11, cloneID: 7)), ("z", file(12, cloneID: 7)),
+    ])
+    #expect(seenTwice.sizes(of: seenTwice.root).allocated == 4096)
+
+    let linkedFirst = try tree([
+        ("a", file(20, cloneID: 0, links: 2)), ("b", file(20, cloneID: 9, links: 2)),
+        ("c", file(21, cloneID: 9)),
+    ])
+    #expect(linkedFirst.sizes(of: linkedFirst.root).allocated == 4096)
+}
+
 /// Yol sırası ad addır: `a/z`, `a-b`'den öncedir / Path order is name by name
 @Test func pathsCompareNameByName() throws {
     let files = try fixture(["a", "a-b"])

@@ -15,7 +15,8 @@ public enum TrashVerdict: Hashable, Sendable {
 public struct Concern: Hashable, Sendable {
     /// Gösterim sırasındadır / In the order they are listed
     public enum Kind: Int, CaseIterable, Hashable, Sendable {
-        /// Öğe diğer aygıtlardan da kalkar / The item also disappears from other devices
+        /// Öğe diğer aygıtlardan da kalkar, ya da bunun olmayacağı söylenemiyor
+        /// The item also disappears from other devices, or this cannot be ruled out
         case synced
         /// Eşzamanlanan öğe başkalarıyla paylaşılıyor / The synced item is shared with others
         case sharedWithOthers
@@ -47,25 +48,41 @@ public struct Concern: Hashable, Sendable {
     /// En çok `exampleLimit` ad ya da öğeye göre yol / At most `exampleLimit` names, or paths
     /// relative to the item
     public let examples: [String]
+    /// Bulunanların tamamı; öğenin kendisi için `""`
+    /// Everything that was found; `""` for the item itself
+    let findings: Set<String>
 
     public static let exampleLimit = 5
 
     package init(kind: Kind, count: Int, examples: [String]) {
+        self.init(kind: kind, count: count, examples: examples, findings: Set(examples))
+    }
+
+    init(kind: Kind, count: Int, examples: [String], findings: Set<String>) {
         self.kind = kind
         self.count = count
         self.examples = Array(examples.prefix(Self.exampleLimit))
+        self.findings = findings
     }
 
-    /// Kullanıcının onayladığı bu neden, taşımadan hemen önce bulunanı da kapsıyor mu
-    /// Whether this reason, as confirmed by the user, also covers what is found just before
-    /// the move
+    /// Yalnızca gösterilenlere bakar / Looks only at what is shown
+    public static func == (first: Concern, second: Concern) -> Bool {
+        first.kind == second.kind && first.count == second.count
+            && first.examples == second.examples
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(kind)
+        hasher.combine(count)
+        hasher.combine(examples)
+    }
+
+    /// Kullanıcının onayladığı bu neden, taşımadan hemen önce bulunanı da kapsıyor mu. Sayı
+    /// yetmez: aynı türden başka bir bulgu onaylanmış olmaz.
+    /// Whether this reason, as confirmed by the user, also covers what is found just before the
+    /// move. The number is not enough: another finding of the same kind was not confirmed.
     func covers(_ found: Concern) -> Bool {
-        guard kind == found.kind, count >= found.count else {
-            return false
-        }
-        // Bunlar adıyla onaylanır / These are confirmed by name
-        let isNamed = kind == .runningApplication || kind == .photoLibrary
-        return !isNamed || Set(examples).isSuperset(of: found.examples)
+        kind == found.kind && findings.isSuperset(of: found.findings)
     }
 }
 
@@ -105,8 +122,8 @@ public enum BlockReason: Hashable, Sendable {
     /// Harici birimin kökündeki `Library`, `System`, `Users` ya da noktalı klasör
     /// `Library`, `System`, `Users` or a dot item at the root of an external volume
     case externalSystemFolder
-    /// Harici birimde yedek ya da yedek taşıyan klasör
-    /// A backup on an external volume, or a folder holding one
+    /// Harici birimde yedek, yedek taşıyan klasör ya da bir Time Machine diski
+    /// A backup on an external volume, a folder holding one, or a Time Machine disk
     case backup
 
     // Öğe / Item
@@ -142,6 +159,9 @@ public enum InspectionFailure: Error, Hashable, Sendable {
     /// The lease was released, or is not for the location of the tree
     case accessEnded
     case downloadPolicyNotInEffect
+    /// Bu uygulamanın kendisi bulunamadı, bu yüzden korunamaz
+    /// This application itself was not found, so it cannot be protected
+    case applicationNotFound
     case systemError(code: Int32)
 
     init(code: Int32) {

@@ -22,8 +22,8 @@ struct SubtreeWalk {
     /// If the item itself is synced or shared, what is inside is not counted again
     let sync: SyncState
     var facts = ContentsFacts()
-    private var runningApplications: [FileKey: String] = [:]
-    private var foundApplications: Set<String> = []
+    /// Inode'a göre / By inode
+    private var runningApplications: [UInt64: [RunningApplication]] = [:]
 
     private struct Folder {
         /// Öğeye göre; öğenin kendisi için boş / Relative to the item; empty for the item
@@ -51,9 +51,8 @@ struct SubtreeWalk {
     mutating func noteRunningApplications(itemPath: String, itemKey: FileKey) {
         let item = PathComponents(itemPath)?.names ?? []
         for application in environment.runningApplications() {
-            var status = stat()
-            if stat(application.path, &status) == 0 {
-                runningApplications[ItemStatus(status).key] = application.name
+            if let identity = application.identity {
+                runningApplications[identity.key.inode, default: []].append(application)
             }
             if let names = PathComponents(application.path)?.names, !item.isEmpty,
                 PathComponents.startsFolded(names, with: item)
@@ -61,17 +60,34 @@ struct SubtreeWalk {
                 found(application: application.name)
             }
         }
-        if let name = runningApplications[itemKey] {
-            found(application: name)
+        noteRunningApplications(at: itemKey, name: item.last ?? "")
+    }
+
+    private mutating func noteRunningApplications(at key: FileKey, name: String) {
+        for application in runningApplications[key.inode] ?? []
+        where application.identity?.matches(key, name: name) == true {
+            found(application: application.name)
         }
     }
 
     private mutating func found(application name: String) {
-        if foundApplications.insert(name).inserted {
-            facts.concerns[.runningApplication] = ContentsFacts.Tally(
-                count: foundApplications.count,
-                examples: Array(foundApplications.sorted().prefix(Concern.exampleLimit)))
+        var names = facts.concerns[.runningApplication]?.findings ?? []
+        names.insert(name)
+        facts.concerns[.runningApplication] = ContentsFacts.Tally(
+            count: names.count, examples: Array(names.sorted().prefix(Concern.exampleLimit)),
+            findings: names)
+    }
+
+    /// Tanıtıcı ya da bellek kalmaması öğenin bir özelliği değildir; onaylanamaz, iş durur
+    /// Running out of descriptors or memory says nothing about the item; it cannot be confirmed
+    /// and ends the check
+    private mutating func noteUnreadable(
+        _ path: String, _ failure: InspectionFailure
+    ) throws(InspectionFailure) {
+        if case .systemError(let code) = failure, [EMFILE, ENFILE, ENOMEM].contains(code) {
+            throw failure
         }
+        facts.add(.unreadable, path)
     }
 
     mutating func run(
@@ -84,7 +100,7 @@ struct SubtreeWalk {
         do {
             root = try OpenFolder(name, in: parent.descriptor)
         } catch {
-            facts.add(.unreadable, name)
+            try noteUnreadable(name, error)
             return
         }
         var pending = [Folder(path: "", key: key, sync: sync)]
@@ -99,7 +115,7 @@ struct SubtreeWalk {
                     throw .changedSinceScan
                 }
                 for name in try opened.names() {
-                    if let child = look(at: name, in: opened, folder: folder) {
+                    if let child = try look(at: name, in: opened, folder: folder) {
                         pending.append(child)
                     }
                     if facts.block != nil {
@@ -107,7 +123,7 @@ struct SubtreeWalk {
                     }
                 }
             } catch {
-                facts.add(.unreadable, folder.path.isEmpty ? name : folder.path)
+                try noteUnreadable(folder.path.isEmpty ? name : folder.path, error)
             }
         }
     }
@@ -115,13 +131,13 @@ struct SubtreeWalk {
     /// Girilecek bir alt klasörse onu verir / Returns the item if it is a folder to be entered
     private mutating func look(
         at name: String, in opened: borrowing OpenFolder, folder: Folder
-    ) -> Folder? {
+    ) throws(InspectionFailure) -> Folder? {
         let relative = folder.path.isEmpty ? name : folder.path + "/" + name
         let status: ItemStatus
         do {
             status = try ItemStatus(of: name, in: opened.descriptor, environment: environment)
         } catch {
-            facts.add(.unreadable, relative)
+            try noteUnreadable(relative, error)
             return nil
         }
         if status.isMountPoint || status.key.device != device {
@@ -132,7 +148,7 @@ struct SubtreeWalk {
             facts.block = .containsLinkedFolder(relative)
             return nil
         }
-        if status.key == places.applicationKey {
+        if places.applications.contains(where: { $0.matches(status.key, name: name) }) {
             facts.block = .containsThisApplication
             return nil
         }
@@ -144,9 +160,7 @@ struct SubtreeWalk {
             facts.block = .containsProtectedFolder(relative)
             return nil
         }
-        if let application = runningApplications[status.key] {
-            found(application: application)
-        }
+        noteRunningApplications(at: status.key, name: name)
         if status.flags & ItemFacts.systemFlags != 0 {
             facts.add(.systemProtected, relative)
         } else if status.flags & ItemFacts.lockedFlag != 0 {
@@ -159,12 +173,16 @@ struct SubtreeWalk {
             facts.add(.photoLibrary, relative)
         }
         var state = SyncState(isSynced: status.isSynced)
-        // Dosyanın eşzamanlandığını klasörü söyler; her dosyaya sormak yavaştır
-        // The folder tells that a file is synced; asking about each file is slow
-        if status.kind == .folder {
+        // Dosyanın eşzamanlandığını klasörü söyler; her dosyaya sormak yavaştır. Eşzamanlanan
+        // klasörde yalnızca dosyanın tek başına paylaşılıp paylaşılmadığı sorulur.
+        // The folder tells that a file is synced; asking about each file is slow. In a synced
+        // folder the only question left is whether the file alone is shared.
+        if status.kind == .folder || (folder.sync.isSynced && !folder.sync.isShared) {
             state.add(
                 environment.syncState(
-                    URL(filePath: join(path, relative), directoryHint: .isDirectory)))
+                    URL(
+                        filePath: join(path, relative),
+                        directoryHint: status.kind == .folder ? .isDirectory : .notDirectory)))
         }
         if state.isSynced, !folder.sync.isSynced {
             facts.add(.synced, relative)

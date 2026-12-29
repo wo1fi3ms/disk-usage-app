@@ -12,6 +12,8 @@ import ScanCore
 public struct SystemTrashService: TrashService {
     private let environment: TrashEnvironment
 
+    /// Uygulama açılırken kurulmalıdır: uygulamanın kendi kimliği o anda okunur
+    /// To be created when the application starts: that is when its own identity is read
     public init() {
         self.init(environment: .system)
     }
@@ -29,12 +31,15 @@ public struct SystemTrashService: TrashService {
             // Ağaçtan bilinen engel için diske bakılmaz
             // A block known from the tree does not need the disk
             if let reason = target.scanBlock {
-                return TrashReview(target: target, verdict: .blocked(reason))
+                return TrashReview(target: target, verdict: .blocked(reason), volumeID: nil)
             }
             do throws(InspectionFailure) {
-                return TrashReview(target: target, verdict: try inspector.inspect(target).verdict)
+                let result = try inspector.inspect(target)
+                return TrashReview(
+                    target: target, verdict: result.verdict, volumeID: result.volumeID)
             } catch {
-                return TrashReview(target: target, verdict: .blocked(.notVerified(error)))
+                return TrashReview(
+                    target: target, verdict: .blocked(.notVerified(error)), volumeID: nil)
             }
         }
     }
@@ -71,26 +76,24 @@ public struct SystemTrashService: TrashService {
         _ item: ConfirmedItem, inspector: ItemInspector
     ) throws(InspectionFailure) -> TrashOutcome {
         let target = item.target
-        let inspection = try inspector.inspect(target)
-        var isSynced = false
-        switch inspection.verdict {
-        case .blocked(let reason):
-            return .notMoved(.blocked(reason))
-        case .needsConfirmation(let concerns):
-            let isCovered = concerns.allSatisfy { found in
-                item.concerns.contains { $0.covers(found) }
-            }
-            guard isCovered else {
-                return .notMoved(.needsConfirmation(concerns))
-            }
-            isSynced = concerns.contains { $0.kind == .synced }
-        case .allowed:
-            break
+        let first = try inspector.inspect(target)
+        if let reason = reasonNotToMove(item, first) {
+            return .notMoved(reason)
         }
         environment.didInspect()
 
-        // Alt ağacı okumak uzun sürebilir; kimlik ve bağlama tablosu son anda yeniden okunur
-        // Reading the subtree can take long; identity and mount table are read again at the end
+        // Alt ağacı okumak uzun sürebilir: onun dışındaki her şey yeniden sorulur ve politika bir
+        // daha uygulanır. Kimlik ve bağlama tablosu en son okunur.
+        // Reading the subtree can take long: everything else is asked for again and the policy is
+        // applied once more. Identity and mount table are read last.
+        let inspection = try inspector.inspect(target, known: first.contents)
+        if let reason = reasonNotToMove(item, inspection) {
+            return .notMoved(reason)
+        }
+        var isSynced = false
+        if case .needsConfirmation(let concerns) = inspection.verdict {
+            isSynced = concerns.contains { $0.kind == .synced }
+        }
         let opened = try inspector.open(target)
         guard let (_, name) = splitLast(target.path) else {
             throw .unexpectedLocation
@@ -100,6 +103,8 @@ public struct SystemTrashService: TrashService {
             return .notMoved(.blocked(.containsMountPoint(mount)))
         }
 
+        let tracked = TrackedItem(
+            name, in: opened.parent, key: opened.status.key, fileSystemID: inspection.fileSystemID)
         let url = URL(
             filePath: target.path,
             directoryHint: opened.status.kind == .folder ? .isDirectory : .notDirectory)
@@ -110,39 +115,72 @@ public struct SystemTrashService: TrashService {
             if let now = try? inspector.open(target), now.status.key == opened.status.key {
                 return .notMoved(.failed(MoveFailure(error)))
             }
-            return .uncertain(
-                lastKnown: location(of: opened.status.key, on: inspection.fileSystemID))
+            return .uncertain(lastKnown: tracked.path().map { URL(filePath: $0) })
         }
         return verify(
-            destination, expected: opened.status, target: target, isSynced: isSynced,
-            fileSystemID: inspection.fileSystemID, inspector: inspector)
+            destination, expected: opened.status, tracked: tracked, target: target,
+            isSynced: isSynced, inspector: inspector)
+    }
+
+    private func reasonNotToMove(
+        _ item: ConfirmedItem, _ inspection: ItemInspector.Result
+    ) -> NotMovedReason? {
+        switch inspection.verdict {
+        case .blocked(let reason):
+            return .blocked(reason)
+        case .needsConfirmation(let concerns):
+            let isCovered = concerns.allSatisfy { found in
+                item.concerns.contains { $0.covers(found) }
+            }
+            if !isCovered {
+                return .needsConfirmation(concerns)
+            }
+        case .allowed:
+            break
+        }
+        // Aynı yere bağlanan başka bir diskte aygıt numarası ve inode da aynı olabilir
+        // On another disk mounted at the same place, device number and inode can be the same too
+        guard let id = item.volumeID, id == inspection.volumeID else {
+            return .blocked(.notVerified(.changedSinceScan))
+        }
+        return nil
     }
 
     // MARK: Taşımadan sonra / After the move
 
     private func verify(
-        _ destination: URL?, expected: ItemStatus, target: TrashTarget, isSynced: Bool,
-        fileSystemID: fsid_t, inspector: ItemInspector
+        _ destination: URL?, expected: ItemStatus, tracked: borrowing TrackedItem,
+        target: TrashTarget, isSynced: Bool, inspector: ItemInspector
     ) -> TrashOutcome {
-        var status = stat()
+        let known = tracked.path()
+        let lastKnown = known.map { URL(filePath: $0) }
         guard let destination else {
-            return .uncertain(lastKnown: location(of: expected.key, on: fileSystemID))
+            return .uncertain(lastKnown: lastKnown)
         }
+        var status = stat()
         let path = TrashCore.path(of: destination)
         guard lstat(path, &status) == 0 else {
-            // Sepete bakma izni olmayabilir; öğenin yeri numarasından da sorulabilir
-            // Looking into the Trash may not be allowed; the item's place can be asked by number
-            let known = location(of: expected.key, on: fileSystemID)
-            if let known, let found = PathComponents(TrashCore.path(of: known)),
-                found == PathComponents(path)
+            // Sepete bakma izni olmayabilir; izlenen öğe yerini yine de söyler
+            // Looking into the Trash may not be allowed; the tracked item still tells its place
+            if let known, let place = PathComponents(known),
+                let expected = try? PathComponents(inspector.withoutLinks(path)), place == expected
             {
                 return .moved(to: destination)
             }
-            return .uncertain(lastKnown: known ?? destination)
+            return .uncertain(lastKnown: lastKnown ?? destination)
         }
         let found = ItemStatus(status)
         if found.key == expected.key, found.kind == expected.kind {
             return .moved(to: destination)
+        }
+        // Beklenen öğe de sepetteyse doğru öğe taşınmış, sepet sonra değişmiştir
+        // If the expected item is in the Trash too, the right one was moved and the Trash changed
+        // afterwards
+        if let place = known.flatMap(PathComponents.init),
+            let other = (try? inspector.withoutLinks(path)).flatMap(PathComponents.init),
+            PathComponents.startsFolded(place.names, with: other.names.dropLast())
+        {
+            return .uncertain(lastKnown: lastKnown)
         }
         return putBack(
             path, at: destination, target: target, isSynced: isSynced, inspector: inspector)
@@ -164,6 +202,9 @@ public struct SystemTrashService: TrashService {
             let path = try inspector.withoutLinks(path)
             let wrong = try ItemStatus(of: path, environment: environment)
             let parent = try OpenFolder(folder)
+            guard try parent.key() == target.parentIdentity.map(FileKey.init) else {
+                return .otherItemInTrash(at: destination, .oldFolderChanged)
+            }
             if isSynced || mayBeSynced(wrong, at: path, oldPath: target.path, inspector: inspector)
             {
                 return .otherItemInTrash(at: destination, .mayBeSynced)
@@ -198,10 +239,13 @@ public struct SystemTrashService: TrashService {
     private func mayBeSynced(
         _ wrong: ItemStatus, at path: String, oldPath: String, inspector: ItemInspector
     ) -> Bool {
-        var state = inspector.syncState(ofItemAt: path, status: wrong)
+        var state = inspector.syncState(ofItemAt: path, isFolder: wrong.kind == .folder)
+        state.isSynced = state.isSynced || wrong.isSynced
         // Eski yolda artık öğe yok, ama üst klasörleri durur
         // The item is no longer at the old path, but the folders above it are
-        state.add(inspector.syncState(ofItemAt: oldPath, status: wrong))
+        if let (folder, _) = splitLast(oldPath) {
+            state.add(inspector.syncState(ofItemAt: folder, isFolder: true))
+        }
         var current = oldPath
         while !state.isSynced, let (folder, _) = splitLast(current), folder != current {
             guard let status = try? ItemStatus(of: folder, environment: environment) else {
@@ -217,18 +261,5 @@ public struct SystemTrashService: TrashService {
             return false
         }
         return inspector.mayHoldSyncedItems(at: path, key: wrong.key)
-    }
-
-    /// Öğenin şu anki yeri, numarasından. Birden çok bağı olan dosyada herhangi biri olabilir.
-    /// Where the item is now, by its number. For a file with several links it can be any of them.
-    private func location(of key: FileKey, on fileSystem: fsid_t) -> URL? {
-        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
-        var fileSystem = fileSystem
-        guard fsgetpath(&buffer, buffer.count, &fileSystem, key.inode) > 0 else {
-            return nil
-        }
-        return URL(
-            filePath: String(
-                decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self))
     }
 }

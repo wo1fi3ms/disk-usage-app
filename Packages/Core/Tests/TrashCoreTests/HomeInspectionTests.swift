@@ -41,14 +41,20 @@ private struct HomeFixture {
         [
             "Documents", "Library", "Library/Keychains", "Library/Caches", "Library/Caches/App",
             ".ssh", ".Trash", "Tool.app", "Tool.app/Contents", "Projects", "Projects/.git",
-            "Library/CloudStorage", "Library/CloudStorage/Provider",
+            "Library/CloudStorage", "Library/CloudStorage/Provider", "Bundle", "Bundle/part",
         ],
         files: [
             "Documents/file", "Library/Keychains/login", ".ssh/key", ".Trash/old",
             "Tool.app/Contents/tool",
         ])
     defer { home.tree.remove() }
-    let allowed = ["Documents/file", "Tool.app", "Projects", "Projects/.git"]
+    // Uzantısız paket yalnızca Finder bitinden tanınır
+    // A package without an ending is known only by the bit Finder sets
+    var finderInfo = [UInt8](repeating: 0, count: 32)
+    finderInfo[8] = 0x20
+    try #require(
+        setxattr(home.tree.path("home/Bundle"), "com.apple.FinderInfo", finderInfo, 32, 0, 0) == 0)
+    let allowed = ["Documents/file", "Tool.app", "Projects", "Projects/.git", "Bundle"]
     for path in allowed {
         #expect(try home.verdict(path) == .allowed, "\(path)")
     }
@@ -57,6 +63,7 @@ private struct HomeFixture {
         "Library/Caches": .libraryFolder, "Library/Keychains": .keychains,
         "Library/Keychains/login": .keychains, ".Trash": .alreadyInTrash,
         ".Trash/old": .alreadyInTrash, "Tool.app/Contents": .insidePackage,
+        "Bundle/part": .insidePackage,
     ]
     for (path, reason) in blocked {
         #expect(try home.verdict(path) == .blocked(reason), "\(path)")
@@ -104,6 +111,24 @@ private struct HomeFixture {
     // Ev başka yerde: geçici klasör izin listesinde değildir
     // The home folder is elsewhere: the temporary folder is not on the allow list
     #expect(try home.verdict("Projects") == .blocked(.protectedFolder))
+}
+
+@Test func withoutKnowingThisApplicationNothingIsAllowed() throws {
+    var home = try HomeFixture(["Projects"])
+    defer { home.tree.remove() }
+    home.environment.application = nil
+    #expect(throws: InspectionFailure.applicationNotFound) { try home.verdict("Projects") }
+}
+
+/// Yalnızca soran sistem işlevi; geçici klasördeki öğeler eşzamanlanmaz
+/// The function that asks the system, nothing else; items in the temporary folder are not synced
+@Test func ordinaryItemsAreNotSynced() throws {
+    let home = try HomeFixture(["Projects"], files: ["file"])
+    defer { home.tree.remove() }
+    let folder = URL(filePath: home.tree.path("home/Projects"), directoryHint: .isDirectory)
+    #expect(TrashEnvironment.askForSyncState(folder) == SyncState())
+    let file = URL(filePath: home.tree.path("home/file"), directoryHint: .notDirectory)
+    #expect(TrashEnvironment.askForSyncState(file) == SyncState())
 }
 
 @Test func nothingIsLookedAtWhileDownloadsAreOn() throws {

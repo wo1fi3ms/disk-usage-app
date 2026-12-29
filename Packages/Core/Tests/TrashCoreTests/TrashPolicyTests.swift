@@ -1,4 +1,5 @@
 import Darwin
+import Foundation
 import ScanCore
 import Testing
 
@@ -12,7 +13,8 @@ private struct World {
     static let home = users + "/sample"
     static let external = "/Volumes/Stick"
 
-    var volume = VolumeFacts(mountPoint: "/System/Volumes/Data", fileSystem: "apfs")
+    var volume = VolumeFacts(
+        mountPoint: "/System/Volumes/Data", fileSystem: "apfs", id: UUID())
     var places = PlaceFacts(
         userID: 501, homePath: World.home, homeKey: World.key(World.home))
 
@@ -29,7 +31,7 @@ private struct World {
                 path: $0.path, key: Self.key("/" + $0.path.joined(separator: "/")),
                 concern: $0.concern)
         }
-        places.applicationKey = Self.key("/Applications/This.app")
+        places.applications = [ApplicationIdentity(key: Self.key("/Applications/This.app"))]
     }
 
     static func onExternal(_ change: (inout VolumeFacts) -> Void = { _ in }) -> World {
@@ -276,6 +278,35 @@ func anotherCaseIsNotAllowed(path: String) {
     #expect(World().inHome(".Trash/file") == .blocked(.alreadyInTrash))
     #expect(World().inHome(".trash/folder/file") == .blocked(.alreadyInTrash))
     #expect(World.onExternal().onStick(".Trashes/501/file") == .blocked(.alreadyInTrash))
+    // Bulut klasörünün kendi sepeti / The Trash of a cloud folder
+    let cloud = "Library/Mobile Documents/com~apple~CloudDocs/.Trash"
+    #expect(World().inHome(cloud) == .blocked(.alreadyInTrash))
+    #expect(World().inHome(cloud + "/file") == .blocked(.alreadyInTrash))
+}
+
+@Test func thisApplicationIsKnownByItsPathToo() {
+    var world = World()
+    world.places.applicationPath = "/Applications/Folder/Other.app"
+    #expect(world.verdict("/Applications/folder/OTHER.app") == .blocked(.thisApplication))
+    #expect(world.verdict("/Applications/Folder") == .blocked(.containsThisApplication))
+    #expect(world.verdict("/Applications/Folder/Another.app") == .allowed)
+}
+
+/// macOS indirilen uygulamayı başka aygıt numaralı bir görünümden çalıştırabilir
+/// macOS may run a downloaded application from a view with another device number
+@Test func aTranslocatedApplicationIsKnownByInodeAndName() {
+    let path = World.home + "/Downloads/Thing.app"
+    var world = World()
+    let inode = World.key(path).inode
+    world.places.applications = [
+        ApplicationIdentity(key: FileKey(device: 77, inode: inode), translocatedName: "thing.app")
+    ]
+    #expect(world.verdict(path) == .blocked(.thisApplication))
+    // Aynı inode başka bir birimde başka bir öğedir
+    // The same inode on another volume is another item
+    #expect(world.verdict(World.home + "/Downloads/Else.app") { $0.key.inode = inode } == .allowed)
+    world.places.applications[0].translocatedName = nil
+    #expect(world.verdict(path) == .allowed)
 }
 
 @Test func itemFlagsBlock() {
@@ -319,6 +350,7 @@ func anotherCaseIsNotAllowed(path: String) {
     #expect(verdict { $0.isSnapshot = true } == .blocked(.systemVolume))
     #expect(verdict { $0.hasPersistentIDs = false } == .blocked(.unsupportedVolume))
     #expect(verdict { $0.fileSystem = "exfat" } == .blocked(.unsupportedVolume))
+    #expect(verdict { $0.id = nil } == .blocked(.unsupportedVolume))
     #expect(verdict { $0.hasMacOS = true } == .blocked(.macOSInstallation))
     var preboot = World()
     preboot.volume.mountPoint = "/System/Volumes/Preboot"
@@ -340,6 +372,16 @@ func systemFoldersOfAnExternalVolumeAreBlocked(path: String) {
 func backupsOnAnExternalVolumeAreBlocked(path: String) {
     #expect(World.onExternal().onStick(path) == .blocked(.backup))
     #expect(World().inHome(path).concernKinds == [.backup])
+}
+
+@Test func aTimeMachineDiskIsBlocked() {
+    let disk = World.onExternal { $0.hasTimeMachine = true }
+    #expect(disk.onStick("anything/file") == .blocked(.backup))
+    for name in ["2026-01-01.previous", "2026-01-01.inprogress", "2026-01-01.INTERRUPTED"] {
+        #expect(World.onExternal().onStick(name + "/Data/file") == .blocked(.backup), "\(name)")
+    }
+    #expect(World.onExternal().onStick("folder/notes.previous") == .allowed)
+    #expect(World().inHome("notes.previous") == .allowed)
 }
 
 @Test func aFolderHoldingABackupIsBlockedOnlyOnAnExternalVolume() {
@@ -397,9 +439,45 @@ func backupsOnAnExternalVolumeAreBlocked(path: String) {
 
 @Test func aConfirmationCoversNoMoreThanWhatWasShown() {
     let locked = Concern(kind: .locked, count: 2, examples: ["a", "b"])
-    #expect(locked.covers(Concern(kind: .locked, count: 2, examples: ["b", "c"])))
+    #expect(locked.covers(Concern(kind: .locked, count: 1, examples: ["b"])))
+    #expect(!locked.covers(Concern(kind: .locked, count: 2, examples: ["b", "c"])))
     #expect(!locked.covers(Concern(kind: .locked, count: 3, examples: ["a", "b", "c"])))
     #expect(!locked.covers(Concern(kind: .unreadable, count: 1, examples: ["a"])))
     let running = Concern(kind: .runningApplication, count: 1, examples: ["One"])
     #expect(!running.covers(Concern(kind: .runningApplication, count: 1, examples: ["Two"])))
+}
+
+private func concern(_ verdict: TrashVerdict) throws -> Concern {
+    guard case .needsConfirmation(let concerns) = verdict else {
+        throw InspectionFailure.unexpectedLocation
+    }
+    return try #require(concerns.first)
+}
+
+@Test func aConfirmationCoversMoreThanTheExamplesShown() throws {
+    func locked(_ names: [String]) throws -> Concern {
+        var contents = ContentsFacts()
+        for name in names {
+            contents.add(.locked, name)
+        }
+        return try concern(World().verdict(World.home + "/folder", contents: contents))
+    }
+    let seven = ["a", "b", "c", "d", "e", "f", "g"]
+    let shown = try locked(seven)
+    #expect(shown.count == 7)
+    #expect(shown.examples == ["a", "b", "c", "d", "e"])
+    #expect(try shown.covers(locked(seven.reversed())))
+    #expect(try shown.covers(locked(["g"])))
+    // Gösterilmeyen altıncı değişse de fark edilir / A change of the sixth, not shown, counts too
+    #expect(try !shown.covers(locked(["a", "b", "c", "d", "e", "x", "g"])))
+}
+
+@Test func confirmingWhatIsInsideDoesNotCoverTheItemItself() throws {
+    var contents = ContentsFacts()
+    contents.add(.synced, "same")
+    let inside = try concern(World().verdict(World.home + "/same", contents: contents))
+    let itself = try concern(World().verdict(World.home + "/same") { $0.sync.isSynced = true })
+    #expect(inside == itself)
+    #expect(!inside.covers(itself))
+    #expect(!itself.covers(inside))
 }

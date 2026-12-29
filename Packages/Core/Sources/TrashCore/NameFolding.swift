@@ -42,6 +42,17 @@ enum NameFolding {
         fold(name) == "backups.backupdb"
             || [".backupbundle", ".sparsebundle", ".backup"].contains { hasEnding(name, $0) }
     }
+
+    /// Time Machine'in bir APFS diskinin kökündeki adları
+    /// The names Time Machine uses at the root of an APFS disk
+    static func isTimeMachine(_ name: String) -> Bool {
+        fold(name) == "backup_manifest.plist"
+            || [".previous", ".inprogress", ".interrupted"].contains { hasEnding(name, $0) }
+    }
+
+    static func isTrash(_ name: String) -> Bool {
+        [".trash", ".trashes"].contains(fold(name))
+    }
 }
 
 /// Mutlak yolun bileşenleri / The components of an absolute path
@@ -77,7 +88,7 @@ struct PathComponents: Equatable {
             && zip(names, prefix).allSatisfy { $0.utf8.elementsEqual($1.utf8) }
     }
 
-    static func startsFolded(_ names: [String], with prefix: [String]) -> Bool {
+    static func startsFolded(_ names: [String], with prefix: some Collection<String>) -> Bool {
         names.count >= prefix.count
             && zip(names, prefix).allSatisfy { NameFolding.fold($0) == NameFolding.fold($1) }
     }

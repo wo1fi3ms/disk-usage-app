@@ -5,6 +5,13 @@ import VolumeInfo
 struct RunningApplication: Sendable {
     var name: String
     var path: String
+    var identity: ApplicationIdentity?
+
+    init(name: String, path: String) {
+        self.name = name
+        self.path = path
+        identity = ApplicationIdentity(path: path)
+    }
 }
 
 /// Servisin dış dünyası. Testler bunu uydurma bir ev ve sepeti imajın içinde kalan bir taşıma ile
@@ -16,6 +23,9 @@ struct TrashEnvironment: Sendable {
     var userID: uid_t
     var homePath: String
     var applicationPath: String
+    /// Açılışta okunur: uygulama çalışırken taşınırsa yolu artık onu göstermez
+    /// Read at launch: once the application is moved while it runs, its path no longer leads to it
+    var application: ApplicationIdentity?
     var runningApplications: @Sendable () -> [RunningApplication]
     /// Yolun kendisi için; üst klasörler ayrıca sorulur
     /// For the path itself; the folders above are asked for separately
@@ -31,6 +41,8 @@ struct TrashEnvironment: Sendable {
     /// After the inspection and before the last identity check; for race tests
     var didInspect: @Sendable () -> Void = {}
 
+    private static let applicationAtLaunch = ApplicationIdentity(path: Bundle.main.bundlePath)
+
     static var system: TrashEnvironment {
         TrashEnvironment(
             userID: getuid(),
@@ -38,6 +50,7 @@ struct TrashEnvironment: Sendable {
             // In a sandbox `NSHomeDirectory` would give the container
             homePath: getpwuid(getuid()).map { String(cString: $0.pointee.pw_dir) } ?? "",
             applicationPath: Bundle.main.bundlePath,
+            application: applicationAtLaunch,
             runningApplications: {
                 NSWorkspace.shared.runningApplications.compactMap { application in
                     guard let url = application.bundleURL ?? application.executableURL else {
@@ -48,14 +61,22 @@ struct TrashEnvironment: Sendable {
                         path: url.path(percentEncoded: false))
                 }
             },
-            syncState: { url in
-                let values = try? url.resourceValues(
-                    forKeys: [.isUbiquitousItemKey, .ubiquitousItemIsSharedKey])
-                return SyncState(
-                    isSynced: values?.isUbiquitousItem == true,
-                    isShared: values?.ubiquitousItemIsShared == true)
-            },
+            syncState: askForSyncState,
             moveToTrash: moveWithFileManager)
+    }
+
+    /// Yanıtlanamayan soru "eşzamanlanıyor" sayılır
+    /// A question that cannot be answered counts as "synced"
+    static let askForSyncState: @Sendable (URL) -> SyncState = { url in
+        guard
+            let values = try? url.resourceValues(
+                forKeys: [.isUbiquitousItemKey, .ubiquitousItemIsSharedKey])
+        else {
+            return SyncState(isSynced: true)
+        }
+        return SyncState(
+            isSynced: values.isUbiquitousItem == true,
+            isShared: values.ubiquitousItemIsShared == true)
     }
 
     /// Gerçek taşıma; paketin tamamında yalnızca burada çağrılır

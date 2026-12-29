@@ -1,4 +1,5 @@
 import Darwin
+import Foundation
 import ScanCore
 
 /// Bir dosya sisteminde tek bir öğe / One item of a file system
@@ -7,10 +8,47 @@ struct FileKey: Hashable {
     var inode: UInt64
 }
 
+/// Çalışan bir uygulama paketinin kimliği. macOS indirilen bir uygulamayı rastgele yerdeki salt
+/// okunur bir görünümden (`nullfs`) çalıştırabilir: inode ve ad aynı kalır, aygıt numarası değişir.
+///
+/// The identity of a running application bundle. macOS may run a downloaded application from a
+/// read-only view at a random place (`nullfs`): inode and name stay the same, the device number
+/// does not.
+struct ApplicationIdentity: Hashable {
+    var key: FileKey
+    /// Yalnızca böyle bir görünümde: katlanmış ad / Only in such a view: the folded name
+    var translocatedName: String?
+
+    init(key: FileKey, translocatedName: String? = nil) {
+        self.key = key
+        self.translocatedName = translocatedName
+    }
+
+    init?(path: String) {
+        var status = stat()
+        var volume = statfs()
+        guard stat(path, &status) == 0, statfs(path, &volume) == 0 else {
+            return nil
+        }
+        key = ItemStatus(status).key
+        let isView = withUnsafeBytes(of: volume.f_fstypename) { $0.starts(with: "nullfs".utf8) }
+        if isView || path.contains("/AppTranslocation/") {
+            translocatedName = PathComponents(path)?.names.last.map(NameFolding.fold)
+        }
+    }
+
+    func matches(_ key: FileKey, name: String) -> Bool {
+        self.key.inode == key.inode
+            && (self.key.device == key.device || translocatedName == NameFolding.fold(name))
+    }
+}
+
 /// Politikanın baktığı birim bilgisi / What the policy looks at in a volume
 struct VolumeFacts {
     var mountPoint: String
     var fileSystem: String
+    /// Aynı yere bağlanan başka bir diski ayırır / Tells apart another disk mounted at the same place
+    var id: UUID?
     var isLocal = true
     var isReadOnly = false
     var isSnapshot = false
@@ -19,6 +57,8 @@ struct VolumeFacts {
     var ignoresOwnership = false
     /// Yalnızca başlangıç diski dışında anlamlıdır / Meaningful only off the start-up disk
     var hasMacOS = false
+    /// Kökünde Time Machine'in APFS düzeni var / Its root has the APFS layout of Time Machine
+    var hasTimeMachine = false
 
     /// Taşıma yalnızca denenmiş dosya sistemlerinde açıktır
     /// Moving is on only for the file systems that were tried
@@ -69,13 +109,20 @@ struct ItemFacts {
 struct ContentsFacts {
     var concerns: [Concern.Kind: Tally] = [:]
     var block: BlockReason?
+    /// Klasör yerelde olmadığı için içi okunmadı
+    /// The folder is not local, so what is inside was not read
+    var isUnread = false
 
     struct Tally: Equatable {
         var count = 0
         var examples: [String] = []
+        /// Hepsi; onayın neyi kapsadığı buna göre bulunur
+        /// All of them; they decide what a confirmation covers
+        var findings: Set<String> = []
 
         mutating func add(_ example: String) {
             count += 1
+            findings.insert(example)
             if examples.count < Concern.exampleLimit {
                 examples.append(example)
             }
@@ -108,7 +155,10 @@ struct PlaceFacts {
     var keychainsKey: FileKey?
     var trashKeys: Set<FileKey> = []
     var allowedPlaces: [AllowedPlace] = []
-    var applicationKey: FileKey?
+    /// Bu uygulama: açılıştaki ve şu an aynı yolda duran paket
+    /// This application: the bundle at launch and the one at that path now
+    var applications: [ApplicationIdentity] = []
+    var applicationPath: String?
 
     static let startupPlaces: [(path: [String], concern: Concern.Kind?)] = [
         (["Applications"], nil),

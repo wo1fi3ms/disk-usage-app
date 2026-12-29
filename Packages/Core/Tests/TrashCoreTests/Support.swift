@@ -77,6 +77,7 @@ func environment(home: String) -> TrashEnvironment {
     DatalessPolicy.disableDownloads()
     return TrashEnvironment(
         userID: getuid(), homePath: home, applicationPath: "/no-such-folder/Test.app",
+        application: ApplicationIdentity(key: FileKey(device: -1, inode: 0)),
         runningApplications: { [] }, syncState: { _ in SyncState() },
         moveToTrash: { throw TrashOutsideImage(path: $0.path(percentEncoded: false)) })
 }

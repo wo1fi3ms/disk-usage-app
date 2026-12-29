@@ -64,17 +64,19 @@ struct TrashPolicy {
 
     private func verdict() -> TrashVerdict {
         if let reason = volumeBlock() ?? itemBlock() ?? homeBlock()
-            ?? (isOnStartupDisk ? nil : externalBlock()) ?? contents.block
+            ?? applicationBlock() ?? (isOnStartupDisk ? nil : externalBlock()) ?? contents.block
         {
             return .blocked(reason)
         }
         var concerns = contents.concerns
         func note(_ kind: Concern.Kind) {
             // Öğenin kendisi ilk örnektir / The item itself is the first example
-            var tally = ContentsFacts.Tally(count: 1, examples: [names.last ?? ""])
+            var tally = ContentsFacts.Tally(
+                count: 1, examples: [names.last ?? ""], findings: [""])
             if let below = concerns[kind] {
                 tally.count += below.count
                 tally.examples += below.examples
+                tally.findings.formUnion(below.findings)
             }
             concerns[kind] = tally
         }
@@ -118,7 +120,10 @@ struct TrashPolicy {
             note(.sharedWithOthers)
         }
         let found = Concern.Kind.allCases.compactMap { kind in
-            concerns[kind].map { Concern(kind: kind, count: $0.count, examples: $0.examples) }
+            concerns[kind].map {
+                Concern(
+                    kind: kind, count: $0.count, examples: $0.examples, findings: $0.findings)
+            }
         }
         return found.isEmpty ? .allowed : .needsConfirmation(found)
     }
@@ -134,7 +139,7 @@ struct TrashPolicy {
         if volume.isSnapshot || PathComponents.startsFolded(mountNames, with: ["System"]) {
             return .systemVolume
         }
-        if !volume.hasPersistentIDs
+        if !volume.hasPersistentIDs || volume.id == nil
             || !VolumeFacts.supportedFileSystems.contains(volume.fileSystem)
         {
             return .unsupportedVolume
@@ -167,7 +172,9 @@ struct TrashPolicy {
         if item.isLinkedFolder {
             return .linkedFolder
         }
-        if item.key == places.applicationKey {
+        if let name = names.last,
+            places.applications.contains(where: { $0.matches(item.key, name: name) })
+        {
             return .thisApplication
         }
         // Birimin kökü paket sayılmaz / The root of the volume does not count as a package
@@ -178,7 +185,22 @@ struct TrashPolicy {
         return isInsidePackage ? .insidePackage : nil
     }
 
+    /// Kimliği tutmasa da bu uygulamanın yolu / The path of this application, whatever its identity
+    private func applicationBlock() -> BlockReason? {
+        guard let application = places.applicationPath.flatMap(PathComponents.init),
+            PathComponents.startsFolded(application.names, with: absoluteNames)
+        else {
+            return nil
+        }
+        return application.names.count == absoluteNames.count
+            ? .thisApplication : .containsThisApplication
+    }
+
     private func homeBlock() -> BlockReason? {
+        // Bulut klasörlerinin de kendi sepeti olabilir / Cloud folders may have a Trash of their own
+        if names.contains(where: NameFolding.isTrash) {
+            return .alreadyInTrash
+        }
         if item.ancestors.contains(where: { places.trashKeys.contains($0.key) })
             || places.trashKeys.contains(item.key)
         {
@@ -203,9 +225,6 @@ struct TrashPolicy {
             let folded = below.map(NameFolding.fold)
             guard let first = folded.first else {
                 return .protectedFolder
-            }
-            if first == ".trash" {
-                return .alreadyInTrash
             }
             if folded.count == 1,
                 PlaceFacts.standardHomeFolders.contains(where: { $0.lowercased() == first })
@@ -234,15 +253,15 @@ struct TrashPolicy {
             return .volumeRoot
         }
         let folded = NameFolding.fold(first)
-        if folded == ".trashes" || folded == ".trash" {
-            return .alreadyInTrash
-        }
         // Kullanıcının kendi noktalı öğesi sistemin kinden ayrılamaz, hepsi engellenir
         // A dot item of the user cannot be told from one of the system, so all are blocked
         if ["library", "system", "users"].contains(folded) || NameFolding.isHidden(first) {
             return .externalSystemFolder
         }
         let holdsBackup = contents.concerns[.backup] != nil
+        if volume.hasTimeMachine || NameFolding.isTimeMachine(first) {
+            return .backup
+        }
         return holdsBackup || names.contains(where: NameFolding.isBackup) ? .backup : nil
     }
 

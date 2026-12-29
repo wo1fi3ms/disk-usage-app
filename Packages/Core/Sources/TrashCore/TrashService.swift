@@ -32,16 +32,19 @@ public struct TrashReview: Sendable {
     public let path: String
     public let verdict: TrashVerdict
     let target: TrashTarget
+    /// Bakılan birim; taşıma yalnızca onda yapılır / The volume looked at; the only one moved on
+    let volumeID: UUID?
 
     package init(node: NodeID, in tree: any TreeReading, verdict: TrashVerdict) {
-        self.init(target: TrashTarget(node, in: tree), verdict: verdict)
+        self.init(target: TrashTarget(node, in: tree), verdict: verdict, volumeID: nil)
     }
 
-    init(target: TrashTarget, verdict: TrashVerdict) {
+    init(target: TrashTarget, verdict: TrashVerdict, volumeID: UUID?) {
         node = target.node
         path = target.path
         self.verdict = verdict
         self.target = target
+        self.volumeID = volumeID
     }
 
     /// Kullanıcı, `verdict` içindeki nedenleri görerek onayladıysa çağrılır. Engellenen öğe
@@ -50,8 +53,9 @@ public struct TrashReview: Sendable {
     /// item cannot be confirmed.
     public func confirmed() -> ConfirmedItem? {
         switch verdict {
-        case .allowed: ConfirmedItem(target: target, concerns: [])
-        case .needsConfirmation(let concerns): ConfirmedItem(target: target, concerns: concerns)
+        case .allowed: ConfirmedItem(target: target, volumeID: volumeID, concerns: [])
+        case .needsConfirmation(let concerns):
+            ConfirmedItem(target: target, volumeID: volumeID, concerns: concerns)
         case .blocked: nil
         }
     }
@@ -61,6 +65,7 @@ public struct TrashReview: Sendable {
 /// An item the user has confirmed; it only comes from a `TrashReview`.
 public struct ConfirmedItem: Sendable {
     let target: TrashTarget
+    let volumeID: UUID?
     /// Onaylanan nedenler / The reasons that were confirmed
     public let concerns: [Concern]
 
@@ -74,7 +79,9 @@ public enum TrashOutcome: Hashable, Sendable {
     /// Taşındı ve yeni yerindeki öğenin kimliği doğrulandı
     /// Moved, and the identity of the item in its new place was verified
     case moved(to: URL)
-    /// Aynı işte onu içeren klasör taşındı / A folder holding it was moved in the same run
+    /// Aynı işte, taramada onu içeren klasör taşındı; öğeye ayrıca bakılmadı
+    /// The folder that held it in the scan was moved in the same run; the item itself was not
+    /// looked at
     case movedWithEnclosingItem
     case notMoved(NotMovedReason)
     /// Son anda araya giren başka bir öğe taşındı ve eski yerine geri kondu
@@ -142,6 +149,8 @@ public enum PutBackObstacle: Hashable, Sendable {
     /// The item is synced, or it is not certain that it is not
     case mayBeSynced
     case oldPathOccupied
+    /// Eski yolda artık başka bir klasör var / Another folder is at the old path now
+    case oldFolderChanged
     case failed(code: Int32)
 }
 

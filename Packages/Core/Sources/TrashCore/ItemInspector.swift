@@ -15,6 +15,8 @@ struct ItemInspector {
 
     struct Result {
         var verdict: TrashVerdict
+        var contents = ContentsFacts()
+        var volumeID: UUID?
         var fileSystemID: fsid_t
     }
 
@@ -24,29 +26,38 @@ struct ItemInspector {
         let status: ItemStatus
     }
 
-    func inspect(_ target: TrashTarget) throws(InspectionFailure) -> Result {
+    /// `known` az önce okunan içeriktir: verilirse alt ağaç yeniden okunmaz, geri kalan her şey
+    /// yeniden sorulur.
+    /// `known` is what was just read below the item: if given, the subtree is not read again, but
+    /// everything else is asked for once more.
+    func inspect(
+        _ target: TrashTarget, known: ContentsFacts? = nil
+    ) throws(InspectionFailure) -> Result {
         let opened = try open(target)
         let status = opened.status
         let volume = try volumeFacts(of: opened.parent)
-        let fileSystemID = try opened.parent.fileSystem().f_fsid
+        var result = Result(
+            verdict: .blocked(.unsupportedVolume), volumeID: volume.id,
+            fileSystemID: try opened.parent.fileSystem().f_fsid)
         guard volume.hasPersistentIDs else {
             // Kimliğe güvenilemez; öğeye daha fazla bakılmaz
             // The identity cannot be trusted; the item is not looked at any further
-            return Result(verdict: .blocked(.unsupportedVolume), fileSystemID: fileSystemID)
+            return result
         }
         let places = try placeFacts()
         let item = try itemFacts(of: target, status: status, parent: opened.parent, volume: volume)
         // Engellenen öğenin alt ağacı okunmaz / The subtree of a blocked item is not read
-        let itself = TrashPolicy.verdict(
+        result.verdict = TrashPolicy.verdict(
             for: item, contents: ContentsFacts(), on: volume, places: places)
-        if case .blocked = itself {
-            return Result(verdict: itself, fileSystemID: fileSystemID)
+        if case .blocked = result.verdict {
+            return result
         }
-        let contents = try contentsFacts(
-            of: target, item: item, status: status, parent: opened.parent, places: places)
-        return Result(
-            verdict: TrashPolicy.verdict(for: item, contents: contents, on: volume, places: places),
-            fileSystemID: fileSystemID)
+        result.contents = try contentsFacts(
+            of: target, item: item, status: status, parent: opened.parent, places: places,
+            known: known)
+        result.verdict = TrashPolicy.verdict(
+            for: item, contents: result.contents, on: volume, places: places)
+        return result
     }
 
     /// Üst klasörü yolundan bağ izlemeden açar; o ve öğe taramada görülenler olmalıdır.
@@ -115,21 +126,24 @@ struct ItemInspector {
         let values = try? url.resourceValues(forKeys: [.volumeSupportsPersistentIDsKey])
         var facts = VolumeFacts(
             mountPoint: mountPoint, fileSystem: Self.string(status.f_fstypename),
+            id: folder.volumeID(),
             isLocal: status.f_flags & UInt32(MNT_LOCAL) != 0,
             isReadOnly: status.f_flags & UInt32(MNT_RDONLY) != 0,
             isSnapshot: status.f_flags & UInt32(MNT_SNAPSHOT) != 0,
             hasPersistentIDs: values?.volumeSupportsPersistentIDs == true,
             ignoresOwnership: status.f_flags & UInt32(MNT_IGNORE_OWNERSHIP) != 0)
         if facts.hasPersistentIDs, PathComponents(mountPoint)?.names.isEmpty == false {
-            facts.hasMacOS = try hasMacOS(at: mountPoint)
+            // Okunamayan kök hata verir: ne olduğu bilinmeyen birimden taşınmaz
+            // A root that cannot be read is an error: nothing is moved off a volume of unknown
+            // kind
+            let root = Set(try OpenFolder(mountPoint).names().map(NameFolding.fold))
+            facts.hasMacOS = hasMacOS(at: mountPoint, names: root)
+            facts.hasTimeMachine = root.contains("backup_manifest.plist")
         }
         return facts
     }
 
-    /// Okunamayan kök hata verir: ne olduğu bilinmeyen birimden taşınmaz
-    /// A root that cannot be read is an error: nothing is moved off a volume of unknown kind
-    private func hasMacOS(at mountPoint: String) throws(InspectionFailure) -> Bool {
-        let names = Set(try OpenFolder(mountPoint).names().map(NameFolding.fold))
+    private func hasMacOS(at mountPoint: String, names: Set<String>) -> Bool {
         if names.isSuperset(of: ["users", "library"]) {
             return true
         }
@@ -180,9 +194,12 @@ struct ItemInspector {
                         path: place.path, key: ItemStatus(status).key, concern: place.concern))
             }
         }
-        var application = stat()
-        if stat(environment.applicationPath, &application) == 0 {
-            facts.applicationKey = ItemStatus(application).key
+        facts.applicationPath = environment.applicationPath
+        facts.applications = [
+            environment.application, ApplicationIdentity(path: environment.applicationPath),
+        ].compactMap { $0 }
+        guard !facts.applications.isEmpty else {
+            throw .applicationNotFound
         }
         return facts
     }
@@ -207,7 +224,8 @@ struct ItemInspector {
             path: path, key: status.key, kind: status.kind, owner: status.owner,
             flags: status.flags, ancestors: [], isMountPoint: status.isMountPoint,
             isLinkedFolder: status.isLinkedFolder, scanBlock: target.scanBlock)
-        item.sync = syncState(ofItemAt: target.path, status: status)
+        item.sync = syncState(ofItemAt: target.path, isFolder: status.kind == .folder)
+        item.sync.isSynced = item.sync.isSynced || status.isSynced
 
         var folder = volume.mountPoint
         for (index, name) in names.dropFirst(mount.count).enumerated() {
@@ -215,8 +233,9 @@ struct ItemInspector {
             guard status.kind == .folder, status.key.device == item.key.device else {
                 throw .unexpectedLocation
             }
-            item.ancestors.append(
-                AncestorFacts(key: status.key, isPackage: index > 0 && Self.isPackage(folder)))
+            // Birimin kökü paket sayılmaz / The root of the volume does not count as a package
+            let isPackage = index == 0 ? false : try Self.isPackage(folder)
+            item.ancestors.append(AncestorFacts(key: status.key, isPackage: isPackage))
             item.sync.isSynced = item.sync.isSynced || status.isSynced
             folder = join(folder, name)
         }
@@ -230,24 +249,31 @@ struct ItemInspector {
 
     /// Finder'ın tek öğe gibi gösterdiği klasör; paket biti de sayılır
     /// A folder Finder shows as one item; the package bit counts too
-    private static func isPackage(_ path: String) -> Bool {
+    private static func isPackage(_ path: String) throws(InspectionFailure) -> Bool {
         let url = URL(filePath: path, directoryHint: .isDirectory)
         let type = UTType(filenameExtension: url.pathExtension, conformingTo: .directory)
-        return type?.conforms(to: .package) == true
-            || (try? url.resourceValues(forKeys: [.isPackageKey]))?.isPackage == true
+        if type?.conforms(to: .package) == true {
+            return true
+        }
+        guard let values = try? url.resourceValues(forKeys: [.isPackageKey]),
+            let isPackage = values.isPackage
+        else {
+            throw .unexpectedLocation
+        }
+        return isPackage
     }
 
     /// Sistem iCloud öğesini görünen yolundan tanır, bu yüzden taranan yol sorulur
     /// The system knows an iCloud item by its visible path, so the scanned path is asked about
-    func syncState(ofItemAt path: String, status: ItemStatus) -> SyncState {
-        var state = SyncState(isSynced: status.isSynced)
+    func syncState(ofItemAt path: String, isFolder: Bool) -> SyncState {
+        var state = SyncState()
         var current = path
         while let (folder, _) = splitLast(current) {
             state.add(
                 environment.syncState(
                     URL(
                         filePath: current,
-                        directoryHint: current == path && status.kind != .folder
+                        directoryHint: current == path && !isFolder
                             ? .notDirectory : .isDirectory)))
             current = folder
         }
@@ -277,15 +303,21 @@ struct ItemInspector {
 
     private func contentsFacts(
         of target: TrashTarget, item: ItemFacts, status: ItemStatus, parent: borrowing OpenFolder,
-        places: PlaceFacts
+        places: PlaceFacts, known: ContentsFacts?
     ) throws(InspectionFailure) -> ContentsFacts {
+        let isUnread = status.kind == .folder && status.isDataless
+        if let known, known.isUnread != isUnread {
+            // Klasör bu arada indirildi ya da kaldırıldı / It was downloaded or evicted meanwhile
+            throw .changedSinceScan
+        }
         var walk = SubtreeWalk(
             environment: environment, lease: lease, device: item.key.device, places: places,
             path: target.path, sync: item.sync)
+        walk.facts = known ?? ContentsFacts(isUnread: isUnread)
         walk.noteRunningApplications(itemPath: item.path, itemKey: item.key)
         if let mount = try mountPoint(insideCanonical: item.path) {
             walk.facts.block = .containsMountPoint(mount)
-        } else if status.kind == .folder, !status.isDataless {
+        } else if known == nil, status.kind == .folder, !isUnread {
             try walk.run(from: parent, expecting: item.key)
         }
         return walk.facts

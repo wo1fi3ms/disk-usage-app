@@ -76,6 +76,9 @@ struct ItemStatus {
             throw InspectionFailure(code: errno)
         }
         var next = 6
+        // Söylenmeyen şey en kötü haliyle alınır / What is not told is taken at its worst
+        isLinkedFolder = true
+        isMountPoint = true
         if words[3] & attrgroup_t(ATTR_DIR_LINKCOUNT) != 0 {
             isLinkedFolder = words[next] > 1
             next += 1
@@ -166,6 +169,22 @@ struct OpenFolder: ~Copyable {
         return status
     }
 
+    /// Birimin UUID'si; yoksa `nil` / The UUID of the volume; `nil` if it has none
+    func volumeID() -> UUID? {
+        var request = attrlist()
+        request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+        request.volattr =
+            attrgroup_t(truncatingIfNeeded: ATTR_VOL_INFO) | attrgroup_t(ATTR_VOL_UUID)
+        var result: (length: UInt32, id: uuid_t) = (0, UUID_NULL)
+        let size = MemoryLayout.size(ofValue: result)
+        guard fgetattrlist(descriptor, &request, &result, size, 0) == 0,
+            result.length == UInt32(size), uuid_is_null(&result.id) == 0
+        else {
+            return nil
+        }
+        return UUID(uuid: result.id)
+    }
+
     /// Girdi adları; yarım liste hata sayılır / The entry names; a partial list is an error
     func names() throws(InspectionFailure) -> [String] {
         // Akış kendi tanıtıcısını kapatır / The stream closes its own descriptor
@@ -197,6 +216,54 @@ struct OpenFolder: ~Copyable {
                 result.append(name)
             }
         }
+    }
+}
+
+/// Taşınırken izlenen öğe. Tanıtıcı içeriği okumaz ve birimin çıkarılmasını engellemez; öğe nereye
+/// giderse gitsin yolunu söyler, yeni klasörüne bakma izni olmasa da.
+/// The item followed while it is moved. The descriptor reads no contents and does not keep the
+/// volume from being ejected; it tells the item's path wherever it goes, even without permission to
+/// look into its new folder.
+struct TrackedItem: ~Copyable {
+    let key: FileKey
+    private let fileSystemID: fsid_t
+    private let descriptor: Int32
+
+    init(_ name: String, in parent: borrowing OpenFolder, key: FileKey, fileSystemID: fsid_t) {
+        self.key = key
+        self.fileSystemID = fileSystemID
+        let opened = openat(
+            parent.descriptor, name, O_EVTONLY | O_SYMLINK | O_CLOEXEC | O_NONBLOCK)
+        var status = stat()
+        if opened >= 0, fstat(opened, &status) != 0 || ItemStatus(status).key != key {
+            close(opened)
+            descriptor = -1
+        } else {
+            descriptor = opened
+        }
+    }
+
+    deinit {
+        if descriptor >= 0 {
+            close(descriptor)
+        }
+    }
+
+    /// Şu anki yeri. Açılamayan öğeninki numarasından sorulur; birden çok bağı olan dosyada
+    /// herhangi biri olabilir.
+    /// Where it is now. For an item that could not be opened its number is used; for a file with
+    /// several links it can be any of them.
+    func path() -> String? {
+        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
+        var fileSystem = fileSystemID
+        guard
+            descriptor >= 0 && fcntl(descriptor, F_GETPATH, &buffer) == 0
+                || fsgetpath(&buffer, buffer.count, &fileSystem, key.inode) > 0
+        else {
+            return nil
+        }
+        return String(
+            decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 }
 

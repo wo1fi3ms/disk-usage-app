@@ -42,31 +42,33 @@ public struct HalfRingLayout: Sendable {
     public let centre: CGPoint
     public let innerRadius: Double
     public let ringWidth: Double
+    private let ringLimit: Int
 
     public var arcCount: Int {
         rings.reduce(0) { $0 + $1.count }
     }
 
     /// Yayları verilen alana yerleştirir. Halka genişliği her zaman `ringLimit`'e göre
-    /// hesaplanır, böylece sığ bir klasör aynı ölçekte görünür.
+    /// hesaplanır, böylece sığ bir klasör aynı ölçekte görünür. Klasörde çok küçük öğeler varsa
+    /// `.largest` yayı olmayabilir.
     ///
     /// Lays the arcs out in the given area. The ring width is always worked out for `ringLimit`
-    /// rings, so a shallow folder keeps the same scale.
-    public init(
+    /// rings, so a shallow folder keeps the same scale. A folder of very small items may have no
+    /// `.largest` arc.
+    public init(of folder: NodeID, in tree: some TreeReading, size: CGSize) {
+        self.init(of: folder, in: tree, size: size, arcLimit: Self.arcLimit)
+    }
+
+    /// Ölçüm ve testler için ayarlanabilir / Tunable for measurements and tests
+    init(
         of folder: NodeID, in tree: some TreeReading, size: CGSize,
         minimumAngle: Double = HalfRingLayout.minimumAngle,
-        ringLimit: Int = HalfRingLayout.ringLimit,
-        arcLimit: Int = HalfRingLayout.arcLimit
+        ringLimit: Int = HalfRingLayout.ringLimit, arcLimit: Int = HalfRingLayout.arcLimit
     ) {
-        let width = size.width.isFinite ? max(0, Double(size.width)) : 0
-        let height = size.height.isFinite ? max(0, Double(size.height)) : 0
-        let radius = min(width / 2, height)
         let ringLimit = max(ringLimit, 1)
-        self.folder = folder
-        centre = CGPoint(x: width / 2, y: (height + radius) / 2)
-        innerRadius = radius * Self.holeShare
-        ringWidth = (radius - innerRadius) / Double(ringLimit)
-
+        // Çıkarmayla bulunan açı, kabul edilen açıdan bir yuvarlama kadar küçük olabilir
+        // An angle got by subtraction can be one rounding step under the accepted one
+        let drawnInside = minimumAngle - 1e-9
         var rings: [[ChartArc]] = []
         var total: UInt64 = 0
         var count = 0
@@ -80,8 +82,7 @@ public struct HalfRingLayout: Sendable {
                     marksLargest: true, minimumAngle: minimumAngle)
             } else {
                 for (index, arc) in rings[depth - 1].enumerated() {
-                    guard case .item(let node) = arc.content,
-                        arc.end - arc.start >= minimumAngle
+                    guard case .item(let node) = arc.content, arc.end - arc.start >= drawnInside
                     else {
                         continue
                     }
@@ -101,8 +102,30 @@ public struct HalfRingLayout: Sendable {
             }
             rings.append(ring)
         }
-        self.rings = rings
+        self.init(
+            folder: folder, total: total, rings: rings, ringLimit: ringLimit, size: size)
+    }
+
+    private init(
+        folder: NodeID, total: UInt64, rings: [[ChartArc]], ringLimit: Int, size: CGSize
+    ) {
+        let width = size.width.isFinite ? max(0, Double(size.width)) : 0
+        let height = size.height.isFinite ? max(0, Double(size.height)) : 0
+        let radius = min(width / 2, height)
+        self.folder = folder
         self.total = total
+        self.rings = rings
+        self.ringLimit = ringLimit
+        centre = CGPoint(x: width / 2, y: (height + radius) / 2)
+        innerRadius = radius * Self.holeShare
+        ringWidth = (radius - innerRadius) / Double(ringLimit)
+    }
+
+    /// Aynı yaylar yeni boyutta; ağaç yeniden okunmaz
+    /// The same arcs at a new size, without reading the tree again
+    public func resized(to size: CGSize) -> HalfRingLayout {
+        HalfRingLayout(
+            folder: folder, total: total, rings: rings, ringLimit: ringLimit, size: size)
     }
 
     /// Bir klasörün yaylarını üst yayın açısına böler. Sınırlar birikimli toplamdan hesaplanır ve

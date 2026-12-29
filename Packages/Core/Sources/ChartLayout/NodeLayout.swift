@@ -3,26 +3,36 @@ import ScanCore
 
 /// Yerleşimin arayüz çatısı olmadan metin yazabilmesi için dışarıdan verilenler.
 /// What the layout is given so that it can place text without a UI framework.
-public struct ChartText {
+///
+/// Bütün etiketler için tek ölçü kullanılır; satır yüksekliği "Ag" metninden alınır.
+/// One measure serves every label; the line height is taken from "Ag".
+public struct ChartText: Sendable {
     /// Tek satırın kapladığı alan / The area one line of text takes
-    public var measure: (String) -> CGSize
+    public var measure: @Sendable (String) -> CGSize
     /// "N küçük öğe daha" / "N smaller items"
-    public var groupName: (Int) -> String
-    public var size: (UInt64) -> String
+    public var groupName: @Sendable (Int) -> String
+    /// Uzunu sığmazsa kullanılır, örneğin "+N" / Used when the long one does not fit, e.g. "+N"
+    public var shortGroupName: @Sendable (Int) -> String
+    /// `SizeFormat` için `Int64(clamping:)` kullanın / Use `Int64(clamping:)` for `SizeFormat`
+    public var size: @Sendable (UInt64) -> String
 
     public init(
-        measure: @escaping (String) -> CGSize,
-        groupName: @escaping (Int) -> String,
-        size: @escaping (UInt64) -> String
+        measure: @escaping @Sendable (String) -> CGSize,
+        groupName: @escaping @Sendable (Int) -> String,
+        shortGroupName: @escaping @Sendable (Int) -> String,
+        size: @escaping @Sendable (UInt64) -> String
     ) {
         self.measure = measure
         self.groupName = groupName
+        self.shortGroupName = shortGroupName
         self.size = size
     }
 }
 
-/// Yerleştirilmiş tek satır; `text` kısaltılmış olabilir.
-/// One placed line of text; `text` may be shortened.
+/// Yerleştirilmiş tek satır. Adlar kısaltılmış olabilir; sayı taşıyan bir metin asla kesilmez,
+/// sığmazsa boş kalır.
+/// One placed line of text. Names may be shortened; a text carrying a number is never cut and
+/// stays empty when it does not fit.
 public struct PlacedText: Hashable, Sendable {
     public let text: String
     public let frame: CGRect
@@ -54,6 +64,11 @@ public struct ChartNode: Hashable, Sendable {
 ///
 /// Daire alanları boyutla orantılıdır (en küçük yarıçapın altına inmez). Ortadaki dairenin
 /// yarıçapı sabittir; en büyük öğe yuvasına sığmayacaksa yalnızca öğeler küçülür.
+///
+/// Bağlantılar etiketlerin üzerinden geçebilir: görünüm önce bağlantıları, sonra etiketleri
+/// zemin halesiyle çizmelidir. Ortadaki daireye isabet `.item(folder)` verir; `role` ile ayırın.
+/// Links may pass under labels: the view draws links first, then labels with a halo of the
+/// background. A hit on the centre gives `.item(folder)`; tell it apart by its `role`.
 ///
 /// The node view: the folder in the centre, its 6 largest items and one group for the rest
 /// around it, and around each of those 6 its 2 largest items. Coordinates start at the top left
@@ -116,20 +131,44 @@ public struct NodeLayout: Sendable {
         let role: ChartRole
         let depth: Int
         let size: UInt64
+        /// Grubunki yerleşimde metinden gelir / A group's comes from the text at placement
         let name: String
-        let slot: Slot?
+        let slot: Slot
         let parent: Int
     }
 
+    /// Ağaçtan okunan, boyuta bağlı olmayan kısım
+    /// What is read from the tree and does not depend on the panel size
+    private struct Content: Sendable {
+        let folder: NodeID
+        let folderName: String
+        let folderSize: UInt64
+        let total: UInt64
+        let pending: [Pending]
+    }
+
+    private let content: Content
+
     public init(of folder: NodeID, in tree: some TreeReading, size: CGSize, text: ChartText) {
+        self.init(Self.content(of: folder, in: tree), size: size, text: text)
+    }
+
+    /// Aynı içerik yeni boyutta; ağaç yeniden okunmaz
+    /// The same content at a new size, without reading the tree again
+    public func resized(to size: CGSize, text: ChartText) -> NodeLayout {
+        NodeLayout(content, size: size, text: text)
+    }
+
+    private init(_ content: Content, size: CGSize, text: ChartText) {
+        self.content = content
+        folder = content.folder
         let width = Self.atLeast(Self.minimumSize.width, size.width)
         let height = Self.atLeast(Self.minimumSize.height, size.height)
-        let scaleX = width / Self.minimumSize.width
-        let scaleY = height / Self.minimumSize.height
-        let scale = min(scaleX, scaleY)
-        self.folder = folder
         self.size = CGSize(width: width, height: height)
+        nodes = Self.place(content, width: width, height: height, text: text)
+    }
 
+    private static func content(of folder: NodeID, in tree: some TreeReading) -> Content {
         let grouping = FolderGrouping(of: folder, in: tree)
         let childCount = grouping.items.count + (grouping.group?.count ?? 0)
         var shown = min(grouping.items.count, Self.firstLevelLimit)
@@ -172,17 +211,28 @@ public struct NodeLayout: Sendable {
                             count: childCount - shown, size: grouping.total - listed,
                             largest: head.node)),
                     role: .group, depth: 1, size: grouping.total - listed,
-                    name: text.groupName(childCount - shown),
+                    name: "",
                     slot: Self.firstSlots[Self.firstLevelLimit], parent: 0))
         }
+        return Content(
+            folder: folder, folderName: tree.name(of: folder),
+            folderSize: tree.sizes(of: folder).allocated, total: grouping.total, pending: pending)
+    }
 
+    private static func place(
+        _ content: Content, width: Double, height: Double, text: ChartText
+    ) -> [ChartNode] {
+        let scaleX = width / minimumSize.width
+        let scaleY = height / minimumSize.height
+        let scale = min(scaleX, scaleY)
+        let pending = content.pending
         // Satır yüksekliği yazı tipinden gelir; daire kalan yere sığar
         // The line height comes from the font; the circle takes what is left of the slot
         let lineHeight = Double(text.measure("Ag").height)
         let maximumRadius =
             max(
-                Self.minimumRadius,
-                min(Self.itemRadius, (Slot.height - Self.labelGap - 2 * lineHeight) / 2)) * scale
+                minimumRadius,
+                min(itemRadius, (Slot.height - labelGap - 2 * lineHeight) / 2)) * scale
         let centreRadius = Self.centreRadius * scale
         // Yarıçap = çarpan x boyutun karekökü / Radius = factor x square root of the size
         let largest = pending.map(\.size).max() ?? 0
@@ -190,56 +240,67 @@ public struct NodeLayout: Sendable {
         if largest > 0 {
             factor = min(
                 maximumRadius / Double(largest).squareRoot(),
-                centreRadius / Double(max(grouping.total, largest)).squareRoot())
+                centreRadius / Double(max(content.total, largest)).squareRoot())
         }
 
-        func line(_ string: String, midX: Double, top: Double, width: Double) -> PlacedText {
-            let fitted = LabelFitting.fit(string, width: width, measure: text.measure)
-            let lineWidth = Double(text.measure(fitted).width)
+        func placed(_ string: String, midX: Double, top: Double) -> PlacedText {
+            let lineWidth = string.isEmpty ? 0 : Double(text.measure(string).width)
             return PlacedText(
-                text: fitted,
+                text: string,
                 frame: CGRect(
                     x: midX - lineWidth / 2, y: top, width: lineWidth, height: lineHeight))
+        }
+        // Sayı taşıyan metin kesilmez: ilk sığan seçilir
+        // A text with a number is never cut: the first one that fits is taken
+        func whole(_ options: [String], width: Double) -> String {
+            options.first { Double(text.measure($0).width) <= width } ?? ""
         }
 
         let centre = CGPoint(x: width / 2, y: height / 2)
         // Merkezdeki iki satır dairenin içine sığacak genişlikte
         // Two lines at the centre, as wide as the circle allows
         let chord = 2 * max(0, centreRadius * centreRadius - lineHeight * lineHeight).squareRoot()
-        let folderSize = tree.sizes(of: folder).allocated
         var nodes = [
             ChartNode(
-                content: .item(folder), role: .centre, depth: 0, size: folderSize,
+                content: .item(content.folder), role: .centre, depth: 0, size: content.folderSize,
                 centre: centre, radius: centreRadius,
-                name: line(
-                    tree.name(of: folder), midX: centre.x, top: centre.y - lineHeight,
-                    width: chord),
-                sizeText: line(text.size(folderSize), midX: centre.x, top: centre.y, width: chord),
+                name: placed(
+                    LabelFitting.fit(content.folderName, width: chord, measure: text.measure),
+                    midX: centre.x, top: centre.y - lineHeight),
+                sizeText: placed(
+                    whole([text.size(content.folderSize)], width: chord), midX: centre.x,
+                    top: centre.y),
                 parent: nil, linkWidth: 0)
         ]
         for node in pending {
-            guard let slot = node.slot else {
-                continue
-            }
+            let slot = node.slot
             let slotWidth = slot.width * scaleX
             let midX = (slot.x + slot.width / 2) * scaleX
             let slotTop = (slot.y + Slot.height / 2) * scaleY - Slot.height / 2 * scale
             let circle = CGPoint(x: midX, y: slotTop + maximumRadius)
             let radius = min(
                 maximumRadius,
-                max(Self.minimumRadius * scale, factor * Double(node.size).squareRoot()))
-            let top = circle.y + radius + Self.labelGap
-            let share = grouping.total > 0 ? Double(node.size) / Double(grouping.total) : 0
+                max(minimumRadius * scale, factor * Double(node.size).squareRoot()))
+            let top = circle.y + radius + labelGap
+            let share = content.total > 0 ? Double(node.size) / Double(content.total) : 0
+            let name: String
+            if case .group(_, let rest) = node.content {
+                name = whole(
+                    [text.groupName(rest.count), text.shortGroupName(rest.count)], width: slotWidth)
+            } else {
+                name = LabelFitting.fit(node.name, width: slotWidth, measure: text.measure)
+            }
             nodes.append(
                 ChartNode(
                     content: node.content, role: node.role, depth: node.depth, size: node.size,
                     centre: circle, radius: radius,
-                    name: line(node.name, midX: midX, top: top, width: slotWidth),
-                    sizeText: line(
-                        text.size(node.size), midX: midX, top: top + lineHeight, width: slotWidth),
+                    name: placed(name, midX: midX, top: top),
+                    sizeText: placed(
+                        whole([text.size(node.size)], width: slotWidth), midX: midX,
+                        top: top + lineHeight),
                     parent: node.parent, linkWidth: 1.5 + 9 * min(1, share)))
         }
-        self.nodes = nodes
+        return nodes
     }
 
     private static func atLeast(_ minimum: CGFloat, _ value: CGFloat) -> Double {

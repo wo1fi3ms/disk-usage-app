@@ -98,6 +98,7 @@ var testText: ChartText {
     ChartText(
         measure: { CGSize(width: Double($0.count) * 7, height: 15) },
         groupName: { "\($0) smaller items" },
+        shortGroupName: { "+\($0)" },
         size: { "\($0 / 1_000_000) MB" })
 }
 

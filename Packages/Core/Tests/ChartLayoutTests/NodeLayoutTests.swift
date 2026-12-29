@@ -149,6 +149,33 @@ private func fullTree(size: (Int) -> UInt64, name: (Int) -> String = { "item \($
     #expect(LabelFitting.fit("abc", width: 1, measure: testText.measure) == "")
 }
 
+@Test func numbersAreNeverCut() {
+    let tree = FakeTree((0..<200).map { .file("item \($0)", 1_000_000) })
+    let group = layout(tree).nodes.last
+    #expect(group?.name.text == "+195")
+    #expect(group?.sizeText.text == "195 MB")
+    let wide = layout(tree, size: CGSize(width: 1400, height: 390)).nodes.last
+    #expect(wide?.name.text == "195 smaller items")
+}
+
+@Test func resizingEqualsANewLayout() {
+    var generator = SeededGenerator(seed: 9)
+    let tree = FakeTree(randomItems(&generator, depth: 0))
+    let size = CGSize(width: 700, height: 500)
+    #expect(layout(tree).resized(to: size, text: testText).nodes == layout(tree, size: size).nodes)
+    let ring = HalfRingLayout(of: tree.root, in: tree, size: NodeLayout.minimumSize)
+    let resized = ring.resized(to: size)
+    let fresh = HalfRingLayout(of: tree.root, in: tree, size: size)
+    #expect(resized.rings == fresh.rings)
+    #expect(resized.centre == fresh.centre)
+    #expect(resized.ringWidth == fresh.ringWidth)
+}
+
+@Test func directionControlsAreDropped() {
+    let name = "photo\u{202E}gpj.app"
+    #expect(LabelFitting.fit(name, width: 500, measure: testText.measure) == "photogpj.app")
+}
+
 @Test func nodeHitTestingMatchesBruteForce() {
     var generator = SeededGenerator(seed: 6)
     let tree = fullTree(size: { UInt64($0 + 1) * 4_000_000 })

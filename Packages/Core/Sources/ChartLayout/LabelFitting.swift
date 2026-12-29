@@ -8,7 +8,12 @@ enum LabelFitting {
     static func fit(_ text: String, width: Double, measure: (String) -> CGSize) -> String {
         // Satır sonu gibi karakterler etiketi iki satıra bölmesin
         // Line breaks and the like must not split a label in two
-        let characters: [Character] = text.map { character in
+        // Yön değiştiren karakterler uzantıyı ters gösterebilir, atılır
+        // Direction controls could show an extension reversed, so they are dropped
+        let visible = String(
+            String.UnicodeScalarView(
+                text.unicodeScalars.filter { !$0.properties.isBidiControl }))
+        let characters: [Character] = visible.map { character in
             character.unicodeScalars.contains { $0.properties.generalCategory == .control }
                 || character.isNewline ? " " : character
         }

@@ -34,8 +34,8 @@ public struct DiskUse: Equatable, Sendable {
         /// The sentence under the parts; the one for a mismatch carries numbers and is in the view
         public var explanationKey: String? {
             switch self {
-            case .notSeen:
-                "Not seen: folders the app may not read, snapshots and data of the file system."
+            case .notSeen(let bytes, let isAtLeast):
+                bytes == 0 && !isAtLeast ? nil : "Likely reasons; their shares are not known:"
             case .sharedBlocks:
                 "Some files share the same blocks, so the total found is too high."
             case .mismatch:
@@ -66,10 +66,12 @@ public struct DiskUse: Equatable, Sendable {
     /// Ölçülmeyen birimler ve diskin kendi yapıları / Volumes not measured and disk structures
     public let other: UInt64
     public let purgeable: UInt64?
+    /// Tarama sırasında kullanımın değişimi / How the use changed during the scan
+    public let usedChange: Int64
 
     public init(
         capacity: VolumeCapacity?, used: UInt64, found: UInt64, unseen: Unseen, other: UInt64,
-        purgeable: UInt64?
+        purgeable: UInt64?, usedChange: Int64 = 0
     ) {
         self.capacity = capacity
         self.used = used
@@ -77,6 +79,7 @@ public struct DiskUse: Equatable, Sendable {
         self.unseen = unseen
         self.other = other
         self.purgeable = purgeable
+        self.usedChange = usedChange
     }
 
     init(_ space: VolumeSpace) {
@@ -88,7 +91,7 @@ public struct DiskUse: Equatable, Sendable {
             }
         self.init(
             capacity: space.capacity, used: space.diskUsed, found: space.counted, unseen: unseen,
-            other: space.otherBytes, purgeable: space.purgeable)
+            other: space.otherBytes, purgeable: space.purgeable, usedChange: space.usedChange)
     }
 
     public var usedPercent: Int? {

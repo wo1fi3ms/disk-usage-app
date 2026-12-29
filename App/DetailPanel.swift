@@ -101,6 +101,7 @@ struct DetailPanel: View {
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            UnreadDetailLinks(states: diskUse == nil ? detail.states : [])
             if let note = detail.lengthNote {
                 Text(Texts.keyed(note.explanationKey))
                     .font(.callout)

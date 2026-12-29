@@ -83,6 +83,14 @@ private func isListed(_ problem: Problem) -> Bool {
         + [
             DiskUse.Unseen.notSeen(bytes: 1, isAtLeast: false), .sharedBlocks,
         ].compactMap(\.explanationKey)
+        + UnreadReason.allCases.flatMap { [$0.titleKey, $0.explanationKey, $0.helpKey] }
+        + NotSeenReason.allCases.map(\.labelKey) + [NotSeenReason.atLeastKey]
+        + [26, 28].flatMap { major in
+            let guide = PermissionGuide(
+                version: OperatingSystemVersion(
+                    majorVersion: major, minorVersion: 0, patchVersion: 0))
+            return guide.stepKeys + [guide.openButtonKey]
+        }
     for key in keys {
         #expect(catalog.text(key, "en") == key, "\(key)")
         #expect(catalog.text(key, "tr") != nil, "\(key)")

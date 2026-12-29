@@ -30,7 +30,11 @@ public final class BrowserModel {
     /// Kökün adı: diskin adı ya da klasörün adı / The name of the root: of the disk or folder
     public let rootName: String
     public let rootIsDisk: Bool
-    public let unreadableFolderCount: Int
+    public let unread: UnreadFolders
+    public var unreadableFolderCount: Int { unread.count }
+    /// Ayrıntı panelinin yerinde okunamayanlar listesi açık mı
+    /// Whether the list of unread folders is shown in place of the detail panel
+    public var isUnreadListShown = false
     /// Diskin rakamları; yalnızca bütün bir birimde ve ölçüm bitince
     /// The figures of the disk; for a whole volume only, once measured
     public internal(set) var diskUse: DiskUse?
@@ -48,13 +52,13 @@ public final class BrowserModel {
 
     public init(
         tree: any TreeReading, rootName: String, rootIsDisk: Bool = false,
-        unreadableFolderCount: Int = 0, diskUse: DiskUse? = nil
+        unread: UnreadFolders = UnreadFolders(), diskUse: DiskUse? = nil
     ) {
         self.diskUse = diskUse
         self.tree = tree
         self.rootName = rootName
         self.rootIsDisk = rootIsDisk
-        self.unreadableFolderCount = unreadableFolderCount
+        self.unread = unread
         selection = .item(tree.root)
         expanded = [tree.root]
     }
@@ -427,27 +431,5 @@ public final class BrowserModel {
             isLowerBound: flags.contains(.sizeIsLowerBound),
             isSizeUnknown: isSizeUnknown(flags: flags, size: sizes.allocated),
             path: tree.path(of: node), selectedGroup: group)
-    }
-
-    /// Okunamayan klasör sayısı. Eksik boyut yukarı doğru işaretlendiği için yalnızca işaretli
-    /// klasörlere girmek yeter.
-    /// How many folders could not be read. A missing size is marked upwards, so only the marked
-    /// folders have to be entered.
-    public nonisolated static func unreadableFolders(in tree: some TreeReading) -> Int {
-        var count = 0
-        var pending = [tree.root]
-        while let folder = pending.popLast() {
-            let flags = tree.flags(of: folder)
-            if !flags.isDisjoint(with: .unreadable) {
-                count += 1
-            }
-            for child in tree.children(of: folder) {
-                let flags = tree.flags(of: child)
-                if flags.contains(.directory), flags.contains(.sizeIsLowerBound) {
-                    pending.append(child)
-                }
-            }
-        }
-        return count
     }
 }

@@ -12,6 +12,7 @@ struct BrowseView: View {
     let rescan: (() -> Void)?
     /// Yeni bir seçime bakılırken onu geri alır / Takes a new choice back while it is looked at
     var withdrawChoice: (() -> Void)?
+    var showGuide: () -> Void = {}
 
     /// Finder'da gösterilemeyen, artık yerinde olmayan öğe
     /// The item that could not be shown in Finder because it is gone
@@ -27,13 +28,26 @@ struct BrowseView: View {
                 OutlineList(browser: browser, reveal: show)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider()
-                DetailPanel(
-                    detail: browser.detail, isMissing: missing == browser.detail.node,
-                    reveal: show,
-                    diskUse: browser.selection == .item(browser.tree.root) ? browser.diskUse : nil,
-                    rescan: rescan
-                )
+                Group {
+                    if browser.isUnreadListShown {
+                        UnreadListView(
+                            browser: browser, reveal: show, showGuide: showGuide,
+                            close: { browser.isUnreadListShown = false })
+                    } else {
+                        DetailPanel(
+                            detail: browser.detail, isMissing: missing == browser.detail.node,
+                            reveal: show,
+                            diskUse: browser.selection == .item(browser.tree.root)
+                                ? browser.diskUse : nil,
+                            rescan: rescan)
+                    }
+                }
                 .frame(width: Self.panelWidth)
+                .environment(
+                    \.unreadContext,
+                    UnreadContext(
+                        unread: browser.unread,
+                        showList: { browser.isUnreadListShown = true }, showGuide: showGuide))
             }
             if browser.unreadableFolderCount > 0 {
                 Divider()
@@ -105,7 +119,13 @@ struct BrowseView: View {
                 .accessibilityHidden(true)
             Text("\(browser.unreadableFolderCount) folders could not be read; sizes are minimums")
             Spacer()
+            Button("Show Unread Folders") { browser.isUnreadListShown = true }
+                .disabled(browser.isUnreadListShown)
+            if browser.unread.count(of: .privacy) > 0 {
+                Button("How to Allow Access…", action: showGuide)
+            }
         }
+        .controlSize(.small)
         .font(.callout)
         .foregroundStyle(.secondary)
         .padding(.horizontal, 12)

@@ -240,6 +240,9 @@ func fakeEnvironment(
     environment.mountPoints = { mounts.all }
     // Gerçek disk ölçülmez / No real disk is measured
     environment.measure = { _ in nil }
+    // Açıklama görülmüş sayılır; testin ayarlarına dokunulmaz
+    // The explanation counts as seen; no settings of the test runner are touched
+    environment.introMemory = IntroMemory(wasShown: { true }, markShown: {})
     return environment
 }
 

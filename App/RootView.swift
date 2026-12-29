@@ -8,11 +8,26 @@ import SwiftUI
 struct RootView: View {
     let session: SessionModel
     var reveal: Reveal = .finder
+    var opener: SettingsOpener = .system
+    var guide = PermissionGuide.current
 
     @State private var isDropTargeted = false
 
     var body: some View {
         screen
+            .sheet(
+                isPresented: Binding(
+                    get: { session.isGuideShown }, set: { session.isGuideShown = $0 })
+            ) {
+                PermissionGuideSheet(
+                    guide: guide, opener: opener,
+                    rescan: session.canRescan
+                        ? {
+                            session.isGuideShown = false
+                            session.rescan()
+                        } : nil,
+                    close: { session.isGuideShown = false })
+            }
             .frame(minWidth: 900, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity)
             .background(Palette.background.color)
             .overlay {
@@ -67,10 +82,17 @@ struct RootView: View {
             StartView(
                 disks: session.disks,
                 scan: { disk in Task { await session.scanDisk(disk) } },
-                chooseFolder: { Task { await session.chooseFolder() } }
+                chooseFolder: { Task { await session.chooseFolder() } },
+                showGuide: { session.isGuideShown = true }
             )
             // Başlangıca her dönüşte rakamlar yenilenir / Fresh figures on every return
             .task { await session.refreshDisks() }
+        case .explainingAccess:
+            PermissionIntroView(
+                guide: guide, opener: opener,
+                didOpen: { session.markAccessExplained() },
+                scan: { session.scanAfterExplanation() },
+                back: { session.backToStart() })
         case .scanning(let status):
             ScanningView(status: status) { session.cancel() }
         case .browsing(let browser):
@@ -78,7 +100,8 @@ struct RootView: View {
                 browser: browser, reveal: reveal,
                 backToStart: { session.backToStart() },
                 rescan: session.canRescan ? { session.rescan() } : nil,
-                withdrawChoice: session.isLookingAtChoice ? { session.cancel() } : nil
+                withdrawChoice: session.isLookingAtChoice ? { session.cancel() } : nil,
+                showGuide: { session.isGuideShown = true }
             )
             // Yeni sonuç yeni bir liste ister / A new result needs a new list
             .id(ObjectIdentifier(browser))
@@ -88,7 +111,8 @@ struct RootView: View {
                 retry: session.canRescan ? { session.rescan() } : nil,
                 backToResult: session.keptResult == nil ? nil : { session.backToResult() },
                 chooseFolder: { Task { await session.chooseFolder() } },
-                backToStart: { session.backToStart() })
+                backToStart: { session.backToStart() },
+                showGuide: { session.isGuideShown = true })
         }
     }
 

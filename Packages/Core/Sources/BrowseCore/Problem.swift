@@ -71,7 +71,7 @@ public enum Problem: Equatable, Sendable {
         case .permissionDenied:
             "Your account has no permission to read it. Choose a folder you can open."
         case .privacyDenied:
-            "macOS keeps it private. Allow access in System Settings, under Privacy & Security, then try again."
+            "macOS keeps it private from this app. Access settings may open it; some places stay closed to every app."
         case .unreadable:
             "Reading it failed. Check the disk, then try again."
         case .notDownloaded:

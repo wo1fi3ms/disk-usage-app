@@ -9,6 +9,7 @@ struct ProblemView: View {
     let backToResult: (() -> Void)?
     let chooseFolder: () -> Void
     let backToStart: () -> Void
+    var showGuide: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 10) {
@@ -24,6 +25,10 @@ struct ProblemView: View {
                 Text("Error \(Int(code))")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+            }
+            if problem == .privacyDenied, let showGuide {
+                Button("How to Allow Access…", action: showGuide)
+                    .padding(.top, 6)
             }
             HStack(spacing: 8) {
                 if let backToResult {

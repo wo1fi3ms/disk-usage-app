@@ -1,0 +1,160 @@
+import ScanCore
+
+/// Bir klasörün neden okunamadığı / Why a folder could not be read
+public enum UnreadReason: Hashable, Sendable, CaseIterable {
+    /// `EPERM`: gizlilik ya da sistem koruması / Privacy or system protection
+    case privacy
+    /// `EACCES`: dosya izni / File permission
+    case filePermission
+    case readError
+
+    public var titleKey: String {
+        switch self {
+        case .privacy: "Privacy or system protection"
+        case .filePermission: "File permission"
+        case .readError: "Read errors"
+        }
+    }
+
+    public var explanationKey: String {
+        switch self {
+        case .privacy: "macOS did not let the app read them."
+        case .filePermission:
+            "Your account has no permission to read them. They usually belong to another user or to the system."
+        case .readError: "Reading them failed, or they changed while being scanned."
+        }
+    }
+
+    /// Ne işe yarar / What helps
+    public var helpKey: String {
+        switch self {
+        case .privacy:
+            "Full Disk Access may open many of them. Some places stay closed to every app."
+        case .filePermission:
+            "Full Disk Access does not change file permissions. For a folder of your own, check Get Info in Finder."
+        case .readError: "Scan again. If it fails again, check the disk with Disk Utility."
+        }
+    }
+
+    init?(_ flags: NodeFlags) {
+        if flags.contains(.privacyDenied) {
+            self = .privacy
+        } else if flags.contains(.permissionDenied) {
+            self = .filePermission
+        } else if flags.contains(.readFailed) {
+            self = .readError
+        } else {
+            return nil
+        }
+    }
+}
+
+/// Okunamayan klasörler, nedene göre. Sayıların hepsi tutulur; yollar yol sırasında ve her
+/// neden için sınırlıdır. Boyutları bilinmez ve tahmin edilmez.
+///
+/// The folders that could not be read, by reason. All are counted; the paths are in path order
+/// and limited for each reason. Their sizes are not known and not estimated.
+public struct UnreadFolders: Equatable, Sendable {
+    public struct Entry: Equatable, Sendable, Identifiable {
+        public let id: NodeID
+        public let path: String
+    }
+
+    public static let listLimit = 1_000
+
+    public private(set) var count = 0
+    /// iCloud'da olup listelenmeyen klasörler / Folders in iCloud that were not listed
+    public private(set) var cloudFolderCount = 0
+    private var counts: [UnreadReason: Int] = [:]
+    private var listed: [UnreadReason: [Entry]] = [:]
+
+    public init() {}
+
+    /// Eksik boyut yukarı doğru işaretlendiği için yalnızca işaretli klasörlere girmek yeter.
+    /// A missing size is marked upwards, so only the marked folders have to be entered.
+    public init(in tree: some TreeReading, limit: Int = listLimit) {
+        var pending = [tree.root]
+        while let folder = pending.popLast() {
+            let flags = tree.flags(of: folder)
+            if let reason = UnreadReason(flags) {
+                count += 1
+                counts[reason, default: 0] += 1
+                if listed[reason, default: []].count < limit {
+                    listed[reason, default: []].append(
+                        Entry(id: folder, path: tree.path(of: folder)))
+                }
+            } else if flags.contains(.notLocal), tree.children(of: folder).isEmpty {
+                cloudFolderCount += 1
+            }
+            let marked = tree.children(of: folder).filter {
+                let flags = tree.flags(of: $0)
+                return flags.contains(.directory) && flags.contains(.sizeIsLowerBound)
+            }
+            // Yığın sondan alınır: ada göre tersten konur / Taken from the end: pushed reversed
+            pending += marked.map { (node: $0, name: tree.name(of: $0)) }
+                .sorted { $1.name.utf8.lexicographicallyPrecedes($0.name.utf8) }
+                .map(\.node)
+        }
+    }
+
+    /// Listede klasörü olan nedenler / The reasons that have folders
+    public var reasons: [UnreadReason] {
+        UnreadReason.allCases.filter { count(of: $0) > 0 }
+    }
+
+    public func count(of reason: UnreadReason) -> Int {
+        counts[reason] ?? 0
+    }
+
+    public func entries(of reason: UnreadReason) -> [Entry] {
+        listed[reason] ?? []
+    }
+
+    /// Sınır yüzünden listelenmeyenler / Those left out by the limit
+    public func unlisted(of reason: UnreadReason) -> Int {
+        count(of: reason) - entries(of: reason).count
+    }
+}
+
+/// "Taramada görülemeyen" alanın bu sonuçta olası nedenleri. Hiçbirinin payı bilinmez.
+/// The likely reasons for the space "not seen by the scan" in this result. No share is known.
+public enum NotSeenReason: Hashable, Sendable, CaseIterable {
+    case privacyFolders, permissionFolders, failedFolders, cloudFolders, changedDuringScan
+    case snapshots, fileSystemData
+
+    public var labelKey: String {
+        switch self {
+        case .privacyFolders: "folders macOS keeps private"
+        case .permissionFolders: "folders your account may not read"
+        case .failedFolders: "folders that could not be read"
+        case .cloudFolders: "folders in iCloud that were not listed"
+        case .changedDuringScan: "files that changed during the scan"
+        case .snapshots: "snapshots, if the disk has any"
+        case .fileSystemData: "data of the file system itself"
+        }
+    }
+
+    /// Blok paylaşımı nedeniyle "en az" yazıldığında / When "at least" is written for shared blocks
+    public static let atLeastKey =
+        "It says “at least” because files that share blocks may be counted more than once in what was found."
+
+    public static func likely(unread: UnreadFolders, usedChange: Int64) -> [NotSeenReason] {
+        var result: [NotSeenReason] = []
+        if unread.count(of: .privacy) > 0 {
+            result.append(.privacyFolders)
+        }
+        if unread.count(of: .filePermission) > 0 {
+            result.append(.permissionFolders)
+        }
+        if unread.count(of: .readError) > 0 {
+            result.append(.failedFolders)
+        }
+        if unread.cloudFolderCount > 0 {
+            result.append(.cloudFolders)
+        }
+        if usedChange != 0 {
+            result.append(.changedDuringScan)
+        }
+        return result + [.snapshots, .fileSystemData]
+    }
+}

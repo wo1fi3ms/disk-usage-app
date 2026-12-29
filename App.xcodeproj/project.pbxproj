@@ -10,6 +10,7 @@
 		A10000000000000000000015 /* BrowseCore in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000016 /* BrowseCore */; };
 		A10000000000000000000017 /* FileAccess in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000018 /* FileAccess */; };
 		A10000000000000000000019 /* VolumeInfo in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000001A /* VolumeInfo */; };
+		A1000000000000000000001B /* TrashCore in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000001C /* TrashCore */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -30,6 +31,7 @@
 				A10000000000000000000015 /* BrowseCore in Frameworks */,
 				A10000000000000000000017 /* FileAccess in Frameworks */,
 				A10000000000000000000019 /* VolumeInfo in Frameworks */,
+				A1000000000000000000001B /* TrashCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -85,6 +87,7 @@
 				A10000000000000000000016 /* BrowseCore */,
 				A10000000000000000000018 /* FileAccess */,
 				A1000000000000000000001A /* VolumeInfo */,
+				A1000000000000000000001C /* TrashCore */,
 			);
 			productName = App;
 			productReference = A10000000000000000000006 /* DiskUsage.app */;
@@ -245,6 +248,10 @@
 		A1000000000000000000001A /* VolumeInfo */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = VolumeInfo;
+		};
+		A1000000000000000000001C /* TrashCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TrashCore;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

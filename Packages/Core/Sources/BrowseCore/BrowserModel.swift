@@ -1,6 +1,7 @@
 import ChartLayout
 import Observation
 import ScanCore
+import VolumeInfo
 
 /// Bir taramanın gezilmesi: açık klasörler, gruptan açılan sayfalar ve seçim. Liste, ayrıntı
 /// paneli ve sonraki grafikler aynı nesneyi paylaşır. Ağaç yalnızca `TreeReading` ile okunur,
@@ -26,16 +27,37 @@ public final class BrowserModel {
         case revealInFinder(NodeID)
     }
 
-    public let tree: any TreeReading
+    public struct SelectionSummary: Equatable, Sendable {
+        public let count: Int
+        public let size: UInt64
+        public let isLowerBound: Bool
+    }
+
+    /// Taşımadan sonra taşınanları gizleyen ağaç olur / After a move it hides what was moved
+    public private(set) var tree: any TreeReading
     /// Kökün adı: diskin adı ya da klasörün adı / The name of the root: of the disk or folder
     public let rootName: String
     public let rootIsDisk: Bool
-    public let unreadableFolderCount: Int
+    public private(set) var unreadableFolderCount: Int
+    /// Disk yalnızca görüntülenebiliyorsa nedeni / Why the disk can only be viewed, if so
+    public let viewOnly: Disk.ViewOnlyReason?
     /// Diskin rakamları; yalnızca bütün bir birimde ve ölçüm bitince
     /// The figures of the disk; for a whole volume only, once measured
     public internal(set) var diskUse: DiskUse?
 
+    /// Panelin ve grafiklerin izlediği satır; `selectedRows` içindedir
+    /// The row the panel and charts follow; it is in `selectedRows`
     public private(set) var selection: RowID
+    /// Listede seçili bütün satırlar; hiç boş değildir
+    /// Every row selected in the list; never empty
+    public private(set) var selectedRows: Set<RowID>
+    /// Ağaç değişince artar: liste baştan kurulur / Rises when the tree changes: the list is rebuilt
+    public private(set) var treeRevision = 0
+    /// Bu taramadan sonra Çöp Sepeti'ne taşınan öğe sayısı ve toplam boyutu
+    /// How many items went to the Trash since this scan, and their total size
+    public private(set) var movedCount = 0
+    public private(set) var movedSize: UInt64 = 0
+    public private(set) var movedSizeIsLowerBound = false
     public private(set) var expanded: Set<NodeID>
     /// Açık klasörler ya da sayfalar değişince artar / Rises when open folders or pages change
     public private(set) var revision = 0
@@ -48,14 +70,17 @@ public final class BrowserModel {
 
     public init(
         tree: any TreeReading, rootName: String, rootIsDisk: Bool = false,
-        unreadableFolderCount: Int = 0, diskUse: DiskUse? = nil
+        unreadableFolderCount: Int = 0, diskUse: DiskUse? = nil,
+        viewOnly: Disk.ViewOnlyReason? = nil
     ) {
         self.diskUse = diskUse
+        self.viewOnly = viewOnly
         self.tree = tree
         self.rootName = rootName
         self.rootIsDisk = rootIsDisk
         self.unreadableFolderCount = unreadableFolderCount
         selection = .item(tree.root)
+        selectedRows = [.item(tree.root)]
         expanded = [tree.root]
     }
 
@@ -183,8 +208,18 @@ public final class BrowserModel {
     // MARK: Seçim ve açma / Selection and opening
 
     public func select(_ row: RowID) {
-        if selection != row {
-            selection = row
+        select([row], lead: row)
+    }
+
+    /// Listede birden çok satır seçmek; `lead` panelin göstereceği satırdır
+    /// Selecting several rows in the list; `lead` is the row the panel shows
+    public func select(_ rows: [RowID], lead: RowID) {
+        let rows = Set(rows).union([lead])
+        if selection != lead {
+            selection = lead
+        }
+        if selectedRows != rows {
+            selectedRows = rows
         }
     }
 
@@ -197,10 +232,7 @@ public final class BrowserModel {
             guard expanded.remove(folder) != nil else {
                 return
             }
-            // Gizlenen seçim kapatılan klasöre çıkar / A hidden selection moves to the folder
-            if isInside(selection, folder) {
-                selection = .item(folder)
-            }
+            dropHiddenSelection(under: folder)
         }
         revision += 1
     }
@@ -214,8 +246,12 @@ public final class BrowserModel {
             return
         }
         addPages(1, to: folder)
-        if selection == .group(folder: folder), grouping(of: folder).group == nil {
-            selection = .item(head)
+        if grouping(of: folder).group == nil, selectedRows.contains(.group(folder: folder)) {
+            if selection == .group(folder: folder) {
+                select(.item(head))
+            } else {
+                selectedRows.remove(.group(folder: folder))
+            }
         }
         revision += 1
     }
@@ -248,7 +284,7 @@ public final class BrowserModel {
         if !expanded.contains(node) {
             setExpanded(node, true)
         } else if let first = rows(of: node).first {
-            selection = first
+            select(first)
             requestScroll(to: first)
         }
     }
@@ -268,7 +304,7 @@ public final class BrowserModel {
             parent = folder
         }
         if let parent {
-            selection = .item(parent)
+            select(.item(parent))
             requestScroll(to: selection)
         }
     }
@@ -279,7 +315,7 @@ public final class BrowserModel {
     /// item beyond the listing limit the group row is selected.
     public func reveal(_ node: NodeID) {
         let row = open(downTo: node)
-        selection = row
+        select(row)
         requestScroll(to: row)
     }
 
@@ -290,7 +326,7 @@ public final class BrowserModel {
     public func openGroup(in folder: NodeID, largest: NodeID) {
         _ = open(downTo: folder)
         setExpanded(folder, true)
-        selection = .item(folder)
+        select(.item(folder))
         requestScroll(to: list(largest, in: folder) ? .item(largest) : .group(folder: folder))
     }
 
@@ -357,6 +393,199 @@ public final class BrowserModel {
             current = tree.parent(of: node)
         }
         return false
+    }
+
+    /// Kapanan klasörün içinde kalan seçim bırakılır: görünmeyen bir öğe taşınmak üzere seçili
+    /// kalmamalıdır. Görünür seçim kalmazsa klasörün kendisi seçilir.
+    ///
+    /// What was selected inside a closed folder is dropped: an item out of sight must not stay
+    /// selected to be moved. If nothing visible is left, the folder itself is selected.
+    private func dropHiddenSelection(under folder: NodeID) {
+        let hidden = selectedRows.filter { isInside($0, folder) }
+        guard !hidden.isEmpty else {
+            return
+        }
+        let visible = selectedRows.subtracting(hidden)
+        if visible.isEmpty {
+            select(.item(folder))
+        } else if hidden.contains(selection) {
+            let lead = visible.contains(.item(folder)) ? .item(folder) : visible.min(by: inOrder)!
+            select(Array(visible), lead: lead)
+        } else {
+            selectedRows = visible
+        }
+    }
+
+    private func inOrder(_ first: RowID, _ second: RowID) -> Bool {
+        func key(_ row: RowID) -> (UInt64, Int) {
+            switch row {
+            case .item(let node): (tree.identity(of: node).inode, 0)
+            case .group(let folder): (tree.identity(of: folder).inode, 1)
+            }
+        }
+        return key(first) < key(second)
+    }
+
+    // MARK: Taşıma / Moving
+
+    /// Seçili öğeler, grup satırları hariç / The selected items, without group rows
+    public var selectedItems: [NodeID] {
+        selectedRows.compactMap { row in
+            if case .item(let node) = row { node } else { nil }
+        }
+        // Büyükten küçüğe, onay penceresindeki sırayla
+        // Largest first, the order of the confirmation
+        .sorted { first, second in
+            let sizes = (tree.sizes(of: first).allocated, tree.sizes(of: second).allocated)
+            return sizes.0 != sizes.1
+                ? sizes.0 > sizes.1 : tree.path(of: first) < tree.path(of: second)
+        }
+    }
+
+    /// Seçim için taşıma komutunun ağaçtan bilinen kapalı olma nedeni
+    /// Why the command is off for the selection, as far as the tree tells
+    public var selectionRefusal: TrashRefusal? {
+        switch viewOnly {
+        case .format(let name): return .viewOnlyFormat(name)
+        case .readOnly: return .readOnlyDisk
+        case nil: break
+        }
+        var refusals: [TrashRefusal] = []
+        for row in selectedRows {
+            guard case .item(let node) = row else {
+                refusals.append(.groupRow)
+                continue
+            }
+            if node == tree.root {
+                refusals.append(.scannedLocation)
+            } else if isOtherSystemData(node) {
+                refusals.append(.otherSystemData)
+            } else if tree.flags(of: node).contains(.mountPoint) {
+                refusals.append(.mountPoint)
+            }
+        }
+        // Hangi satırın önce geldiğine bağlı olmasın / Not to depend on which row comes first
+        let order: [TrashRefusal] = [.scannedLocation, .groupRow, .mountPoint, .otherSystemData]
+        return order.first(where: refusals.contains)
+    }
+
+    private func isOtherSystemData(_ node: NodeID) -> Bool {
+        var current: NodeID? = node
+        while let folder = current {
+            if tree.flags(of: folder).contains(.otherSystemData) {
+                return true
+            }
+            current = tree.parent(of: folder)
+        }
+        return false
+    }
+
+    /// Birden çok satır seçiliyse sayıları ve toplam boyutları; iç içe olan bir kez sayılır
+    /// With several rows selected, how many and their total size; what is nested counts once
+    public var multipleSelection: SelectionSummary? {
+        guard selectedRows.count > 1 else {
+            return nil
+        }
+        let folders = Set(selectedItems)
+        var size: UInt64 = 0
+        var isLowerBound = false
+        for row in selectedRows {
+            let node: NodeID
+            let bytes: UInt64
+            let isPartial: Bool
+            switch row {
+            case .item(let item):
+                node = item
+                bytes = tree.sizes(of: item).allocated
+                isPartial = tree.flags(of: item).contains(.sizeIsLowerBound)
+            case .group(let folder):
+                if folders.contains(folder) {
+                    continue
+                }
+                node = folder
+                bytes = grouping(of: folder).group?.size ?? 0
+                isPartial = isGroupPartial(in: folder)
+            }
+            if tree.isEnclosed(node, in: folders) {
+                continue
+            }
+            let (sum, overflow) = size.addingReportingOverflow(bytes)
+            size = overflow ? .max : sum
+            isLowerBound = isLowerBound || isPartial
+        }
+        return SelectionSummary(count: selectedRows.count, size: size, isLowerBound: isLowerBound)
+    }
+
+    /// Onay ve sonuç pencerelerinin gösterdiği öğe / The item as the sheets show it
+    func trashItem(_ node: NodeID) -> TrashItem {
+        var location: [String] = []
+        var current = node
+        while let parent = tree.parent(of: current) {
+            location.append(name(of: parent))
+            current = parent
+        }
+        let flags = tree.flags(of: node)
+        let size = tree.sizes(of: node).allocated
+        return TrashItem(
+            node: node, name: name(of: node), location: location.reversed(),
+            path: tree.path(of: node), size: size,
+            isLowerBound: flags.contains(.sizeIsLowerBound),
+            isSizeUnknown: isSizeUnknown(flags: flags, size: size))
+    }
+
+    /// Taşınanları ağaçtan çıkarır. Toplamlar ve seçim izler; disk rakamları taramanınki kalır.
+    /// Takes what was moved out of the tree. Totals and selection follow; the disk figures stay
+    /// those of the scan.
+    func remove(_ nodes: [NodeID]) {
+        guard !nodes.isEmpty, let removable = tree as? any RemovableTree else {
+            return
+        }
+        let asked = Set(nodes)
+        let tops = asked.filter { removable.contains($0) && !tree.isEnclosed($0, in: asked) }
+        for node in tops where node != tree.root {
+            movedCount += 1
+            let (sum, overflow) = movedSize.addingReportingOverflow(tree.sizes(of: node).allocated)
+            movedSize = overflow ? .max : sum
+            movedSizeIsLowerBound =
+                movedSizeIsLowerBound || tree.flags(of: node).contains(.sizeIsLowerBound)
+        }
+        let after = removable.removing(nodes)
+        // Seçim gittiyse ilk duran üst klasöre çıkar; ağaç değişmeden bulunur
+        // A selection that went moves up to the first folder that stays
+        var lead = selection
+        if case .item(let node) = lead, !after.contains(node) {
+            var current = node
+            while !after.contains(current), let parent = tree.parent(of: current) {
+                current = parent
+            }
+            lead = .item(current)
+        }
+        tree = after
+        groupings = [:]
+        partialGroups = [:]
+        expandability = [:]
+        expanded = expanded.filter { after.contains($0) && ($0 == after.root || isExpandable($0)) }
+        pages = pages.filter { after.contains($0.key) }
+        func stays(_ row: RowID) -> Bool {
+            switch row {
+            case .item(let node): after.contains(node)
+            case .group(let folder): after.contains(folder) && grouping(of: folder).group != nil
+            }
+        }
+        if !stays(lead), case .group(let folder) = lead {
+            lead = .item(after.contains(folder) ? folder : after.root)
+        }
+        let rows = selectedRows.filter(stays)
+        // Seçili satırlardan biri gittiyse seçim tek satıra iner
+        // With a selected row gone, the selection becomes a single row
+        if rows.count == selectedRows.count, rows.contains(lead) {
+            select(Array(rows), lead: lead)
+        } else {
+            select(lead)
+        }
+        unreadableFolderCount = Self.unreadableFolders(in: after)
+        revision += 1
+        treeRevision += 1
     }
 
     // MARK: Ayrıntı ve vurgu / Detail and highlight
@@ -433,7 +662,7 @@ public final class BrowserModel {
     /// klasörlere girmek yeter.
     /// How many folders could not be read. A missing size is marked upwards, so only the marked
     /// folders have to be entered.
-    public nonisolated static func unreadableFolders(in tree: some TreeReading) -> Int {
+    public nonisolated static func unreadableFolders(in tree: any TreeReading) -> Int {
         var count = 0
         var pending = [tree.root]
         while let folder = pending.popLast() {

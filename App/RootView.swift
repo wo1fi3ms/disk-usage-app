@@ -8,6 +8,7 @@ import SwiftUI
 struct RootView: View {
     let session: SessionModel
     var reveal: Reveal = .finder
+    var openTrash: @MainActor () -> Void = TrashFolder.open
 
     @State private var isDropTargeted = false
 
@@ -48,6 +49,13 @@ struct RootView: View {
                 }
                 refresh()
             }
+            .sheet(isPresented: showsSheet) {
+                TrashSheet(phase: session.trash.phase, actions: sheetActions)
+                    .interactiveDismissDisabled(session.trash.isMoving)
+            }
+            // Taşıma sürerken pencere kapatılamaz; sonuç kaybolmasın
+            // The window cannot be closed while a move runs, so that the result is not lost
+            .windowDismissBehavior(session.trash.isMoving ? .disabled : .automatic)
             // Başka uygulamada açılan ya da silinen dosyalar rakamları değiştirir
             // Files added or removed elsewhere change the figures
             .onReceive(
@@ -58,6 +66,27 @@ struct RootView: View {
                     refresh()
                 }
             }
+    }
+
+    private var showsSheet: Binding<Bool> {
+        Binding {
+            session.trash.isActive
+        } set: { isShown in
+            if !isShown {
+                session.trash.cancel()
+                session.trash.dismiss()
+            }
+        }
+    }
+
+    private var sheetActions: TrashSheetActions {
+        TrashSheetActions(
+            confirm: { session.trash.confirm() },
+            cancel: { session.trash.cancel() },
+            done: { session.trash.dismiss() },
+            openTrash: openTrash,
+            scanAgain: { session.rescanAfterTrash() },
+            reviewAgain: { session.reviewTrashAgain() })
     }
 
     @ViewBuilder
@@ -78,7 +107,10 @@ struct RootView: View {
                 browser: browser, reveal: reveal,
                 backToStart: { session.backToStart() },
                 rescan: session.canRescan ? { session.rescan() } : nil,
-                withdrawChoice: session.isLookingAtChoice ? { session.cancel() } : nil
+                withdrawChoice: session.isLookingAtChoice ? { session.cancel() } : nil,
+                trash: TrashCommand(
+                    refusal: session.trashRefusal, ask: { session.requestTrash() }),
+                openTrash: openTrash
             )
             // Yeni sonuç yeni bir liste ister / A new result needs a new list
             .id(ObjectIdentifier(browser))

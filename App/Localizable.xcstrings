@@ -33,6 +33,38 @@
         }
       }
     },
+    "%@ in the Trash" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ in the Trash"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Çöp Sepeti'nde"
+          }
+        }
+      }
+    },
+    "%@ moved to the Trash, not emptied yet: no space has been freed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ moved to the Trash, not emptied yet: no space has been freed"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Çöp Sepeti'ne taşındı, sepet boşaltılmadı: henüz yer açılmadı"
+          }
+        }
+      }
+    },
     "%@ of %@ used (%@)" : {
       "localizations" : {
         "en" : {
@@ -225,6 +257,246 @@
         }
       }
     },
+    "%lld items cannot be moved to the Trash" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item cannot be moved to the Trash"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items cannot be moved to the Trash"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld öğe Çöp Sepeti'ne taşınamaz"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld öğe Çöp Sepeti'ne taşınamaz"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld items moved" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item moved"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items moved"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld öğe taşındı"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld öğe taşındı"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld items not moved" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item not moved"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items not moved"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld öğe taşınamadı"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld öğe taşınamadı"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld items to check" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item to check"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items to check"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld öğe denetlenmeli"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld öğe denetlenmeli"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld rows selected" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld row selected"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld rows selected"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld satır seçili"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld satır seçili"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld selected items are inside a selected folder and go with it: %@" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld selected item is inside a selected folder and goes with it: %2$@"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld selected items are inside selected folders and go with them: %2$@"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Seçili klasörlerin içindeki %1$lld seçili öğe klasörüyle birlikte gider: %2$@"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Seçili klasörlerin içindeki %1$lld seçili öğe klasörüyle birlikte gider: %2$@"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld smaller items" : {
       "localizations" : {
         "en" : {
@@ -282,6 +554,23 @@
         }
       }
     },
+    "A group of smaller items cannot be moved. Open it and select items." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A group of smaller items cannot be moved. Open it and select items."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Küçük öğeler grubu taşınamaz. Grubu açıp öğeleri seçin."
+          }
+        }
+      }
+    },
     "A hard link. Its size is counted under another name." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -295,6 +584,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sabit bağ. Boyutu başka bir ad altında sayılıyor."
+          }
+        }
+      }
+    },
+    "A hidden item of your home folder: it may hold settings, keys or passwords." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A hidden item of your home folder: it may hold settings, keys or passwords."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ev klasörünüzün gizli bir öğesi: ayar, anahtar ya da parola taşıyor olabilir."
           }
         }
       }
@@ -332,6 +638,91 @@
         }
       }
     },
+    "An application in it is running." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An application in it is running."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçindeki bir uygulama şu an çalışıyor."
+          }
+        }
+      }
+    },
+    "Another item took its place just before the move and is now in the Trash: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another item took its place just before the move and is now in the Trash: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taşımadan hemen önce yerine başka bir öğe geçti ve o öğe şimdi Çöp Sepeti'nde: %@"
+          }
+        }
+      }
+    },
+    "Another item took its place just before the move. That item was moved by mistake and has been put back." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another item took its place just before the move. That item was moved by mistake and has been put back."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taşımadan hemen önce yerine başka bir öğe geçti. O öğe yanlışlıkla taşındı ve geri kondu."
+          }
+        }
+      }
+    },
+    "Another volume is attached here, so it cannot be moved." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another volume is attached here, so it cannot be moved."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buraya başka bir birim bağlı; taşınamaz."
+          }
+        }
+      }
+    },
+    "Another volume is attached here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another volume is attached here."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buraya başka bir birim bağlı."
+          }
+        }
+      }
+    },
     "Another volume is attached here. It is not part of this scan." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -345,6 +736,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Buraya başka bir birim bağlı. Bu taramaya dahil değil."
+          }
+        }
+      }
+    },
+    "Another volume is attached inside it: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another volume is attached inside it: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçine başka bir birim bağlı: %@"
           }
         }
       }
@@ -447,6 +855,46 @@
         }
       }
     },
+    "Checking %lld items…" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Checking %lld item…"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Checking %lld items…"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld öğe denetleniyor…"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld öğe denetleniyor…"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Checking the new location…" : {
       "localizations" : {
         "en" : {
@@ -475,6 +923,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Klasör Seç…"
+          }
+        }
+      }
+    },
+    "Close" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kapat"
           }
         }
       }
@@ -580,6 +1044,23 @@
         }
       }
     },
+    "Downloads from iCloud could not be turned off, so nothing was looked at." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloads from iCloud could not be turned off, so nothing was looked at."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud'dan indirme kapatılamadığı için hiçbir şeye bakılmadı."
+          }
+        }
+      }
+    },
     "Downloads of iCloud files could not be turned off. Quit and open the app again." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -643,6 +1124,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Önceki taramalar hâlâ bekliyor"
+          }
+        }
+      }
+    },
+    "Emptying it then frees at least %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emptying it then frees at least %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sepet boşaltılınca en az %@ açılır."
           }
         }
       }
@@ -713,6 +1210,22 @@
         }
       }
     },
+    "Found %lld: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld found: %2$@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld bulundu: %2$@"
+          }
+        }
+      }
+    },
     "Found by the scan" : {
       "localizations" : {
         "en" : {
@@ -762,6 +1275,22 @@
         }
       }
     },
+    "How much that frees cannot be promised." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How much that frees cannot be promised."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ne kadar yer açılacağı için söz verilemez."
+          }
+        }
+      }
+    },
     "In iCloud and not fully on this Mac. Nothing was downloaded." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -779,6 +1308,429 @@
         }
       }
     },
+    "in place" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "in place"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yerinde"
+          }
+        }
+      }
+    },
+    "It belongs to a system folder of this disk." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It belongs to a system folder of this disk."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu diskin bir sistem klasörüne ait."
+          }
+        }
+      }
+    },
+    "It belongs to another user." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It belongs to another user."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başka bir kullanıcıya ait."
+          }
+        }
+      }
+    },
+    "It can be less than the total where hard links, copies or snapshots hold the same data." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It can be less than the total where hard links, copies or snapshots hold the same data."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sabit bağlar, kopyalar ya da anlık görüntüler aynı veriyi tutuyorsa toplamdan az yer açılabilir."
+          }
+        }
+      }
+    },
+    "It could not be checked (system error %@)." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It could not be checked (system error %@)."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denetlenemedi (sistem hatası %@)."
+          }
+        }
+      }
+    },
+    "It could not be checked: there is no permission." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It could not be checked: there is no permission."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denetlenemedi: izin yok."
+          }
+        }
+      }
+    },
+    "It could not be put back (system error %@)." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It could not be put back (system error %@)."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geri konamadı (sistem hatası %@)."
+          }
+        }
+      }
+    },
+    "It holds a folder that has more than one path: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It holds a folder that has more than one path: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Birden çok yolu olan bir klasör içeriyor: %@"
+          }
+        }
+      }
+    },
+    "It holds a protected folder of the system: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It holds a protected folder of the system: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistemin korunan bir klasörünü içeriyor: %@"
+          }
+        }
+      }
+    },
+    "It holds items that macOS protects." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It holds items that macOS protects."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS'in koruduğu öğeler içeriyor."
+          }
+        }
+      }
+    },
+    "It holds locked items." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It holds locked items."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kilitli öğeler içeriyor."
+          }
+        }
+      }
+    },
+    "It holds the top folder of a synced area: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It holds the top folder of a synced area: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşzamanlanan bir alanın en üst klasörünü içeriyor: %@"
+          }
+        }
+      }
+    },
+    "It holds this application." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It holds this application."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu uygulamayı içeriyor."
+          }
+        }
+      }
+    },
+    "It holds your passwords and keys." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It holds your passwords and keys."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parolalarınızı ve anahtarlarınızı tutar."
+          }
+        }
+      }
+    },
+    "It is a backup, holds one, or is on a backup disk." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is a backup, holds one, or is on a backup disk."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir yedek, yedek taşıyor ya da bir yedek diskinde."
+          }
+        }
+      }
+    },
+    "It is a backup, or part of one." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is a backup, or part of one."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir yedek ya da bir yedeğin parçası."
+          }
+        }
+      }
+    },
+    "It is a folder that has more than one path." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is a folder that has more than one path."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Birden çok yolu olan bir klasör."
+          }
+        }
+      }
+    },
+    "It is a link of the system to another part of the disk." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is a link of the system to another part of the disk."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistemin diskin başka bir bölümüne kurduğu bir bağ."
+          }
+        }
+      }
+    },
+    "It is a main folder of the Library, which applications rely on." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is a main folder of the Library, which applications rely on."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kitaplık'ın, uygulamaların dayandığı ana klasörlerinden biri."
+          }
+        }
+      }
+    },
+    "It is a protected folder of your home or of the system." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is a protected folder of your home or of the system."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ev klasörünüzün ya da sistemin korunan bir klasörü."
+          }
+        }
+      }
+    },
+    "It is already in the Trash." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is already in the Trash."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaten Çöp Sepeti'nde."
+          }
+        }
+      }
+    },
+    "It is data of the system." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is data of the system."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistemin verisi."
+          }
+        }
+      }
+    },
+    "It is in the Library folder and may hold the data of an application." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is in the Library folder and may hold the data of an application."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kitaplık klasöründe; bir uygulamanın verisini taşıyor olabilir."
+          }
+        }
+      }
+    },
+    "It is locked. Unlock it in Finder first." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is locked. Unlock it in Finder first."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kilitli. Önce Finder'da kilidini açın."
+          }
+        }
+      }
+    },
+    "It is no longer there. Scan again to update the list." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is no longer there. Scan again to update the list."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artık orada değil. Listeyi güncellemek için yeniden tarayın."
+          }
+        }
+      }
+    },
     "It is not on this Mac and nothing was downloaded. Download it in Finder to scan it." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -792,6 +1744,244 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu Mac'te değil ve hiçbir şey indirilmedi. Taramak için Finder'da indirin."
+          }
+        }
+      }
+    },
+    "It is not where it was expected to be." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is not where it was expected to be."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beklenen yerde değil."
+          }
+        }
+      }
+    },
+    "It is on a disk that cannot be written to." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is on a disk that cannot be written to."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yazılamayan bir diskte."
+          }
+        }
+      }
+    },
+    "It is on a network disk." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is on a network disk."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir ağ diskinde."
+          }
+        }
+      }
+    },
+    "It is on a volume of macOS or on a snapshot." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is on a volume of macOS or on a snapshot."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS'in bir biriminde ya da bir anlık görüntüde."
+          }
+        }
+      }
+    },
+    "It is outside the places the app moves items from." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is outside the places the app moves items from."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulamanın öğe taşıdığı yerlerin dışında."
+          }
+        }
+      }
+    },
+    "It is part of an application or a package. Move the whole application or package instead." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is part of an application or a package. Move the whole application or package instead."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir uygulamanın ya da paketin parçası. Bunun yerine uygulamanın ya da paketin tamamını taşıyın."
+          }
+        }
+      }
+    },
+    "It is part of installed command-line tools; programs may stop working." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is part of installed command-line tools; programs may stop working."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kurulu komut satırı araçlarının parçası; programlar çalışmayabilir."
+          }
+        }
+      }
+    },
+    "It is shared with other people." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is shared with other people."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başka kişilerle paylaşılıyor."
+          }
+        }
+      }
+    },
+    "It is synced: it is also removed from your other devices and from people you share it with." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is synced: it is also removed from your other devices and from people you share it with."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşzamanlanıyor: diğer aygıtlarınızdan ve paylaştığınız kişilerden de kaldırılır."
+          }
+        }
+      }
+    },
+    "It is the scanned location itself." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is the scanned location itself."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taranan konumun kendisi."
+          }
+        }
+      }
+    },
+    "It is the top folder of a disk." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is the top folder of a disk."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir diskin en üst klasörü."
+          }
+        }
+      }
+    },
+    "It is the top folder of a synced area, such as iCloud Drive or a cloud folder." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is the top folder of a synced area, such as iCloud Drive or a cloud folder."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud Drive ya da bulut klasörü gibi eşzamanlanan bir alanın en üst klasörü."
+          }
+        }
+      }
+    },
+    "It is this application." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is this application."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu uygulamanın kendisi."
+          }
+        }
+      }
+    },
+    "It may hold all your photos and videos." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It may hold all your photos and videos."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotoğraf ve videolarınızın tamamını taşıyor olabilir."
           }
         }
       }
@@ -830,6 +2020,57 @@
         }
       }
     },
+    "It was not put back because it may be synced." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It was not put back because it may be synced."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşzamanlanıyor olabileceği için geri konmadı."
+          }
+        }
+      }
+    },
+    "It was not put back because its old folder was replaced." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It was not put back because its old folder was replaced."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eski klasörü değiştirildiği için geri konmadı."
+          }
+        }
+      }
+    },
+    "It was not put back because something else is at its old place." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It was not put back because something else is at its old place."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eski yerinde başka bir şey olduğu için geri konmadı."
+          }
+        }
+      }
+    },
     "Its file size is larger than its space on disk because it has empty parts that take no space." : {
       "localizations" : {
         "en" : {
@@ -858,6 +2099,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sıkıştırılmış saklandığı için dosya boyutu diskte tuttuğu yerden büyük."
+          }
+        }
+      }
+    },
+    "Its path is too long to be checked." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its path is too long to be checked."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yolu denetlenemeyecek kadar uzun."
+          }
+        }
+      }
+    },
+    "Its path now runs through a symbolic link." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its path now runs through a symbolic link."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yolu artık bir sembolik bağdan geçiyor."
           }
         }
       }
@@ -912,6 +2187,74 @@
         }
       }
     },
+    "Last known place: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last known place: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilinen son yeri: %@"
+          }
+        }
+      }
+    },
+    "macOS could not move it (%@, %@)." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS could not move it (%@, %@)."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS taşıyamadı (%1$@, %2$@)."
+          }
+        }
+      }
+    },
+    "macOS did not allow it: there is no permission to move this item." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS did not allow it: there is no permission to move this item."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS izin vermedi: bu öğeyi taşıma izni yok."
+          }
+        }
+      }
+    },
+    "macOS protects it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS protects it."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS bunu koruyor."
+          }
+        }
+      }
+    },
     "May share blocks with other files, so removing it can free less." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -925,6 +2268,168 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Başka dosyalarla blok paylaşıyor olabilir; kaldırılınca daha az yer açılabilir."
+          }
+        }
+      }
+    },
+    "Move %lld items to the Trash?" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Move %lld item to the Trash?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Move %lld items to the Trash?"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld öğe Çöp Sepeti'ne taşınsın mı?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld öğe Çöp Sepeti'ne taşınsın mı?"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Move to Trash" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to Trash"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepeti'ne Taşı"
+          }
+        }
+      }
+    },
+    "Move to Trash…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to Trash…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepeti'ne Taşı…"
+          }
+        }
+      }
+    },
+    "moved" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "moved"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "taşındı"
+          }
+        }
+      }
+    },
+    "Moved with the folder that held it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moved with the folder that held it."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçinde olduğu klasörle birlikte taşındı."
+          }
+        }
+      }
+    },
+    "Moving %lld items to the Trash…" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Moving %lld item to the Trash…"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Moving %lld items to the Trash…"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld öğe Çöp Sepeti'ne taşınıyor…"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld öğe Çöp Sepeti'ne taşınıyor…"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Moving to the Trash is not supported on this kind of disk." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moving to the Trash is not supported on this kind of disk."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu tür diskte Çöp Sepeti'ne taşıma desteklenmez."
           }
         }
       }
@@ -958,6 +2463,55 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ağ diskleri taranmıyor"
+          }
+        }
+      }
+    },
+    "No space has been freed yet. To undo, use “Put Back” in Finder." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No space has been freed yet. To undo, use “Put Back” in Finder."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz yer açılmadı. Geri almak için Finder'da “Geri Koy”u kullanın."
+          }
+        }
+      }
+    },
+    "not moved" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not moved"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "taşınmadı"
+          }
+        }
+      }
+    },
+    "Not moved: the work stopped after an earlier item." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not moved: the work stopped after an earlier item."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taşınmadı: önceki bir öğeden sonra işlem durduruldu."
           }
         }
       }
@@ -1027,6 +2581,22 @@
         }
       }
     },
+    "OK" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tamam"
+          }
+        }
+      }
+    },
     "On disk" : {
       "localizations" : {
         "en" : {
@@ -1039,6 +2609,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Diskte"
+          }
+        }
+      }
+    },
+    "Open Trash" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Trash"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çöp Sepeti'ni Aç"
           }
         }
       }
@@ -1106,6 +2692,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bir bölümü okunamadı; boyut en az değerdir."
+          }
+        }
+      }
+    },
+    "Parts of it could not be read, so what is inside is not fully known." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parts of it could not be read, so what is inside is not fully known."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir bölümü okunamadı; içinde ne olduğu tam bilinmiyor."
           }
         }
       }
@@ -1207,6 +2810,22 @@
         }
       }
     },
+    "Review Again" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review Again"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden İncele"
+          }
+        }
+      }
+    },
     "Scan Again" : {
       "localizations" : {
         "en" : {
@@ -1219,6 +2838,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yeniden Tara"
+          }
+        }
+      }
+    },
+    "Scan again to see the disk as it is now." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan again to see the disk as it is now."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diskin şimdiki hâlini görmek için yeniden tarayın."
           }
         }
       }
@@ -1352,6 +2987,38 @@
         }
       }
     },
+    "Scroll to see the whole list." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scroll to see the whole list."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listenin tamamını görmek için kaydırın."
+          }
+        }
+      }
+    },
+    "Scroll to see the whole list, including what will not be moved." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scroll to see the whole list, including what will not be moved."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taşınmayacaklar da içinde, listenin tamamını görmek için kaydırın."
+          }
+        }
+      }
+    },
     "Show in Finder" : {
       "localizations" : {
         "en" : {
@@ -1396,6 +3063,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bazı dosyalar aynı blokları paylaşıyor; bulunan toplam bu yüzden yüksek."
+          }
+        }
+      }
+    },
+    "Something new was found after you confirmed, so it was not moved." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Something new was found after you confirmed, so it was not moved."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onayınızdan sonra yeni bir neden çıktı; taşınmadı."
+          }
+        }
+      }
+    },
+    "Space is freed only when the Trash is emptied." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space is freed only when the Trash is emptied."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yer yalnızca Çöp Sepeti boşaltılınca açılır."
           }
         }
       }
@@ -1447,6 +3147,90 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu bir klasör değil"
+          }
+        }
+      }
+    },
+    "The app cannot be quit until this ends." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app cannot be quit until this ends."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu bitene kadar uygulamadan çıkılamaz."
+          }
+        }
+      }
+    },
+    "The app cannot find itself, so it cannot protect itself. Quit and open it again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app cannot find itself, so it cannot protect itself. Quit and open it again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulama kendini bulamıyor, bu yüzden kendini koruyamıyor. Çıkıp yeniden açın."
+          }
+        }
+      }
+    },
+    "The app cannot tell whether it was moved. Look in the Trash." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app cannot tell whether it was moved. Look in the Trash."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taşınıp taşınmadığı anlaşılamıyor. Çöp Sepeti'ne bakın."
+          }
+        }
+      }
+    },
+    "The app no longer has access to the scanned location." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app no longer has access to the scanned location."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulamanın taranan konuma erişimi artık yok."
+          }
+        }
+      }
+    },
+    "The disk cannot be written to." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The disk cannot be written to."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diske yazılamıyor."
           }
         }
       }
@@ -1586,6 +3370,123 @@
         }
       }
     },
+    "These figures are from the scan and still include %@ moved to the Trash." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These figures are from the scan and still include %@ moved to the Trash."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu rakamlar taramanındır; Çöp Sepeti'ne taşınan %@ hâlâ içlerindedir."
+          }
+        }
+      }
+    },
+    "These will not be moved:" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These will not be moved:"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bunlar taşınmayacak:"
+          }
+        }
+      }
+    },
+    "This disk does not record who owns its files." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This disk does not record who owns its files."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu disk dosyaların sahibini kaydetmiyor."
+          }
+        }
+      }
+    },
+    "This disk has no Trash." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This disk has no Trash."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu diskte Çöp Sepeti yok."
+          }
+        }
+      }
+    },
+    "This disk holds a macOS installation, so it can only be viewed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This disk holds a macOS installation, so it can only be viewed."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu diskte bir macOS kurulumu var; yalnızca görüntülenebilir."
+          }
+        }
+      }
+    },
+    "This disk is %@, so items on it can only be viewed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This disk is %@, so items on it can only be viewed."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu disk %@ biçiminde; üzerindeki öğeler yalnızca görüntülenebilir."
+          }
+        }
+      }
+    },
+    "This disk is read-only, so items on it can only be viewed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This disk is read-only, so items on it can only be viewed."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu disk salt okunur; üzerindeki öğeler yalnızca görüntülenebilir."
+          }
+        }
+      }
+    },
     "This folder is empty" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1616,6 +3517,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu klasör iCloud'da"
+          }
+        }
+      }
+    },
+    "This is data of the system, so it cannot be moved." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is data of the system, so it cannot be moved."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sistemin verisi; taşınamaz."
+          }
+        }
+      }
+    },
+    "This is the scanned location itself, so it cannot be moved." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is the scanned location itself, so it cannot be moved."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu, taranan konumun kendisi; taşınamaz."
+          }
+        }
+      }
+    },
+    "This item changed after the scan. Scan again, then try once more." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This item changed after the scan. Scan again, then try once more."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu öğe taramadan sonra değişti. Yeniden tarayıp tekrar deneyin."
           }
         }
       }
@@ -1653,6 +3605,22 @@
         }
       }
     },
+    "to check" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "to check"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "denetlenmeli"
+          }
+        }
+      }
+    },
     "Too much to hold in memory" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1666,6 +3634,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Belleğe sığmayacak kadar çok öğe"
+          }
+        }
+      }
+    },
+    "Total %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toplam %@."
           }
         }
       }
@@ -1715,6 +3699,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dolu"
+          }
+        }
+      }
+    },
+    "Warning" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warning"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uyarı"
+          }
+        }
+      }
+    },
+    "What is inside folders may have changed since the scan." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What is inside folders may have changed since the scan."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klasörlerin içi taramadan sonra değişmiş olabilir."
           }
         }
       }

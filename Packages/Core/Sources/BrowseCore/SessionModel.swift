@@ -3,6 +3,7 @@ import FileAccess
 import Foundation
 import Observation
 import ScanCore
+import TrashCore
 import VolumeInfo
 
 /// Taranacak konum hakkında, taramadan önce bilinmesi gerekenler
@@ -84,6 +85,15 @@ public struct SessionEnvironment: Sendable {
         Set(Volumes.mounted().map(\.mountPoint))
     }
 
+    /// Uygulama açılırken bir kez kurduğunu verir. Verilmezse taşıma kapalıdır; böylece hiçbir
+    /// test gerçek servisi kendiliğinden almaz.
+    ///
+    /// The app gives the one it creates at launch. Without it moving is off, so no test gets the
+    /// real service by default.
+    public var trash: (any TrashService)?
+    /// Boşalacak alanın ölçümü / The measurement of the space to be freed
+    public var measureFreed: TrashFlow.Measure = TrashFlow.measureOnDisk
+
     public init() {}
 }
 
@@ -118,6 +128,9 @@ public final class SessionModel {
     public private(set) var disks: [Disk] = []
     /// Ret ekranından dönülebilecek sonuç / A result to go back to from a refusal
     public private(set) var keptResult: BrowserModel?
+    /// Çöp Sepeti'ne taşıma; ekranların üstündedir, böylece disk çıkarılsa da sonuç kalır
+    /// Moving to the Trash; above the screens, so that the result stays if the disk is ejected
+    public let trash: TrashFlow
 
     @ObservationIgnored private let environment: SessionEnvironment
     @ObservationIgnored private var source: Source?
@@ -126,7 +139,7 @@ public final class SessionModel {
     /// Her yeni istekte artar; eski numaralı hiçbir sonuç uygulanmaz
     /// Rises with every new request; nothing with an old number is applied
     @ObservationIgnored private var attempt = 0
-    @ObservationIgnored private var isChoosing = false
+    private var isChoosing = false
     /// Son başlatılan ve son uygulanan disk listesinin numarası
     /// The numbers of the disk listing started last and of the one applied last
     @ObservationIgnored private var listing = 0
@@ -146,16 +159,74 @@ public final class SessionModel {
 
     public init(environment: SessionEnvironment = SessionEnvironment()) {
         self.environment = environment
+        trash = TrashFlow(service: environment.trash, measure: environment.measureFreed)
     }
 
     public var canRescan: Bool {
-        switch screen {
+        guard !trash.isActive else {
+            return false
+        }
+        return switch screen {
         // Yeni bir seçime bakılırken görünen sonuç yeniden taranmaz
         // The result on screen is not rescanned while a new choice is being looked at
         case .browsing: keptResult == nil
         case .problem(let problem): problem.canRetry && source != nil
         case .start, .scanning: false
         }
+    }
+
+    /// Akış sürerken başka bir konum seçilmez ve ekrandan ayrılınmaz
+    /// While a move is being asked for or made, no other location is chosen and the screen is not
+    /// left
+    public var canChooseLocation: Bool {
+        !isScanning && !trash.isActive
+    }
+
+    // MARK: Çöp Sepeti / Trash
+
+    /// Komut açıksa `nil` / `nil` while the command is on
+    public var trashRefusal: TrashRefusal? {
+        guard case .browsing(let browser) = screen else {
+            return .busy
+        }
+        if environment.trash == nil {
+            return .notAvailable
+        }
+        if keptResult != nil || isChoosing || trash.isActive {
+            return .busy
+        }
+        return browser.selectionRefusal
+    }
+
+    /// Seçili öğeler için onay ister; hiçbir şey taşımaz
+    /// Asks for a confirmation for the selected items; moves nothing
+    public func requestTrash() {
+        guard trashRefusal == nil, case .browsing(let browser) = screen, let source else {
+            return
+        }
+        trash.review(browser.selectedItems, of: browser, lease: source.lease)
+    }
+
+    /// Sonuç ekranından, onaydan sonra yeni nedeni çıkan öğeleri yeniden inceler
+    /// From the result: reviews again the items for which new reasons came up
+    public func reviewTrashAgain() {
+        guard case .finished(let result) = trash.phase, case .browsing(let browser) = screen,
+            let source
+        else {
+            return
+        }
+        trash.dismiss()
+        let nodes = result.toReviewAgain.filter {
+            (browser.tree as? any RemovableTree)?.contains($0) ?? true
+        }
+        trash.review(nodes, of: browser, lease: source.lease)
+    }
+
+    /// Onay ya da sonuç penceresinden yeni bir tarama / A new scan asked for from a sheet
+    public func rescanAfterTrash() {
+        trash.cancel()
+        trash.dismiss()
+        rescan()
     }
 
     public var isScanning: Bool {
@@ -231,7 +302,7 @@ public final class SessionModel {
     // MARK: Konum seçme / Choosing a location
 
     public func chooseFolder() async {
-        guard !isChoosing, !isScanning else {
+        guard !isChoosing, canChooseLocation else {
             return
         }
         isChoosing = true
@@ -242,6 +313,9 @@ public final class SessionModel {
     }
 
     public func scanDisk(_ disk: Disk) async {
+        guard canChooseLocation else {
+            return
+        }
         let access = MountPointLocationAccess(mountPoint: disk.mountPoint)
         if let lease = await access.selectLocation() {
             open(lease, title: disk.name)
@@ -273,7 +347,7 @@ public final class SessionModel {
     /// given up for another choice: a drop that is then refused would have destroyed it. It has
     /// to be cancelled first.
     public func open(_ lease: AccessLease, title: String?) {
-        guard !isScanning else {
+        guard canChooseLocation else {
             lease.release()
             return
         }
@@ -305,6 +379,9 @@ public final class SessionModel {
     }
 
     public func backToStart() {
+        guard !trash.isActive else {
+            return
+        }
         choices += 1
         stopWork()
         dropKeptResult()
@@ -315,7 +392,7 @@ public final class SessionModel {
 
     /// Reddedilen bir seçimden önceki sonuca döner / Returns to the result before a refusal
     public func backToResult() {
-        guard let keptResult, let keptSource else {
+        guard !trash.isActive, let keptResult, let keptSource else {
             return
         }
         // Bakılmakta olan seçim de geri alınır / A choice still being looked at is taken back too
@@ -359,6 +436,7 @@ public final class SessionModel {
         guard let source, source.isOn(mountPoint) else {
             return
         }
+        trash.abandon()
         stopWork()
         source.lease.release()
         self.source = nil
@@ -511,7 +589,8 @@ public final class SessionModel {
             }
             let browser = BrowserModel(
                 tree: tree, rootName: title, rootIsDisk: rootIsDisk,
-                unreadableFolderCount: unreadable)
+                unreadableFolderCount: unreadable,
+                viewOnly: disks.first { $0.mountPoint == mountPoint }?.viewOnly)
             screen = .browsing(browser)
             // Liste beklemez. Rakamlar bu ağacın göstericisine yazılır, başkasına gitmez.
             // The list does not wait. The figures go to the browser of this tree and no other.
@@ -559,7 +638,7 @@ extension SessionModel.Source {
 
 /// Bekleyebilecek bir dosya sistemi sorusunu ortak havuzun dışında çalıştırır
 /// Runs a question to the file system that may wait, off the shared pool
-private func offMain<Value: Sendable>(_ work: @escaping @Sendable () -> Value) async -> Value {
+func offMain<Value: Sendable>(_ work: @escaping @Sendable () -> Value) async -> Value {
     await withCheckedContinuation { continuation in
         DispatchQueue.global(qos: .userInitiated).async {
             continuation.resume(returning: work())

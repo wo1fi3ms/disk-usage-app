@@ -11,30 +11,42 @@ struct DetailPanel: View {
     /// Kök seçiliyken diskin rakamları / The figures of the disk while the root is selected
     var diskUse: DiskUse?
     var rescan: (() -> Void)?
+    /// Birden çok satır seçiliyse / With several rows selected
+    var selection: BrowserModel.SelectionSummary?
+    /// Bu taramadan sonra Çöp Sepeti'ne taşınanların boyutu
+    /// The size of what went to the Trash since this scan
+    var moved: String?
+    var trash = TrashCommand()
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 chart
-                summary
-                Divider()
-                if let diskUse {
-                    DiskUseSection(use: diskUse, rescan: rescan)
+                if let selection {
+                    several(selection)
                     Divider()
+                } else {
+                    summary
+                    Divider()
+                    if let diskUse {
+                        DiskUseSection(use: diskUse, rescan: rescan, moved: moved)
+                        Divider()
+                    }
+                    facts
+                    Button {
+                        reveal(detail.node)
+                    } label: {
+                        Label("Show in Finder", systemImage: "folder")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .padding(.top, 4)
+                    if isMissing {
+                        Text("This item is no longer there. Scan again to update the list.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                facts
-                Button {
-                    reveal(detail.node)
-                } label: {
-                    Label("Show in Finder", systemImage: "folder")
-                        .frame(maxWidth: .infinity)
-                }
-                .padding(.top, 4)
-                if isMissing {
-                    Text("This item is no longer there. Scan again to update the list.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
+                trashButton
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -73,6 +85,35 @@ struct DetailPanel: View {
                 Text("Selected: \(Texts.smallerItems(group.count)), \(size)")
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    private func several(_ selection: BrowserModel.SelectionSummary) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("\(selection.count) rows selected")
+                .font(.headline)
+            Text(
+                verbatim: Texts.size(
+                    selection.size, isLowerBound: selection.isLowerBound, isUnknown: false)
+            )
+            .font(.title.weight(.medium))
+            .monospacedDigit()
+        }
+    }
+
+    /// Üç nokta: önce onay penceresi açılır / The ellipsis: a confirmation opens first
+    @ViewBuilder
+    private var trashButton: some View {
+        Button(action: trash.ask) {
+            Label("Move to Trash…", systemImage: "trash")
+                .frame(maxWidth: .infinity)
+        }
+        .disabled(trash.refusal != nil)
+        if let phrase = trash.refusal?.phrase {
+            Text(verbatim: Texts.phrase(phrase))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

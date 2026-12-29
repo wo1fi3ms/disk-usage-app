@@ -31,6 +31,8 @@ struct SampleTree: TreeReading {
     private var indices: [NodeID: Int] = [:]
     private var ids: [NodeID] = []
 
+    private var removed: Set<NodeID> = []
+
     let rootPath: String
     var root: NodeID { ids[0] }
 
@@ -81,7 +83,9 @@ struct SampleTree: TreeReading {
         index(node) == 0 ? nil : ids[parents[index(node)]]
     }
 
-    func children(of node: NodeID) -> [NodeID] { Array(ids[ranges[index(node)]]) }
+    func children(of node: NodeID) -> [NodeID] {
+        ids[ranges[index(node)]].filter { !removed.contains($0) }
+    }
 
     func name(of node: NodeID) -> String { names[index(node)] }
 
@@ -187,4 +191,37 @@ enum Sample {
             mountPoint: "/Volumes/Installer", name: "Sketchpad installer", total: 2 * gigabyte,
             free: 0, purgeable: nil, viewOnly: .readOnly, isStartupDisk: false),
     ]
+}
+
+/// Taşımadan sonraki liste için: düğümler çıkar, üst klasörler küçülür
+/// For the list after a move: the nodes leave and the folders above shrink
+extension SampleTree: RemovableTree {
+    func contains(_ node: NodeID) -> Bool {
+        var current = node
+        while !removed.contains(current) {
+            guard let parent = parent(of: current) else {
+                return true
+            }
+            current = parent
+        }
+        return false
+    }
+
+    func removing(_ nodes: [NodeID]) -> any RemovableTree {
+        var tree = self
+        for node in nodes where tree.contains(node) {
+            tree.shrink(node)
+        }
+        return tree
+    }
+
+    private mutating func shrink(_ node: NodeID) {
+        removed.insert(node)
+        let size = bytes[index(node)]
+        var current = node
+        while let parent = parent(of: current) {
+            bytes[index(parent)] -= size
+            current = parent
+        }
+    }
 }

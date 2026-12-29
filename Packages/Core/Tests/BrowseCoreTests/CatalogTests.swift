@@ -5,7 +5,7 @@ import Testing
 
 /// Uygulamanın metin kataloğu, depodaki dosyadan
 /// The app's string catalog, from the file in the repository
-private struct Catalog: Decodable {
+struct Catalog: Decodable {
     struct Unit: Decodable {
         let state: String
         let value: String

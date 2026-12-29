@@ -8,17 +8,20 @@ let package = Package(
         .library(name: "ChartLayout", targets: ["ChartLayout"]),
         .library(name: "FileAccess", targets: ["FileAccess"]),
         .library(name: "ScanCore", targets: ["ScanCore"]),
+        .library(name: "VolumeInfo", targets: ["VolumeInfo"]),
     ],
     targets: [
         .target(name: "FileAccess"),
-        .target(name: "ScanCore", dependencies: ["FileAccess"]),
+        .target(name: "VolumeInfo"),
+        .target(name: "ScanCore", dependencies: ["FileAccess", "VolumeInfo"]),
         .target(name: "ChartLayout", dependencies: ["ScanCore"]),
         // Yalnızca testlerin kullandığı fixture üreteci / The fixture generator, used by tests only
         .target(name: "TestSupport", path: "Tests/TestSupport"),
         .testTarget(name: "ChartLayoutTests", dependencies: ["ChartLayout", "ScanCore"]),
         .testTarget(name: "FileAccessTests", dependencies: ["FileAccess"]),
         .testTarget(
-            name: "ScanCoreTests", dependencies: ["FileAccess", "ScanCore", "TestSupport"]),
+            name: "ScanCoreTests",
+            dependencies: ["FileAccess", "ScanCore", "TestSupport", "VolumeInfo"]),
     ],
     swiftLanguageModes: [.v6]
 )

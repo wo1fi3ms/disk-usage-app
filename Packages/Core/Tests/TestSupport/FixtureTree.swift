@@ -89,6 +89,15 @@ public final class FixtureTree {
         try check(clonefile(path(existing), path(relative), 0), "clonefile \(relative)")
     }
 
+    /// Var olan dosyanın başına rastgele bayt yazar; klonda yalnızca o bloklar ayrılır
+    /// Writes random bytes at the start of a file; in a clone only those blocks are unshared
+    public func overwrite(_ relative: String, count: Int) throws {
+        let descriptor = open(path(relative), O_WRONLY)
+        try check(descriptor, "open \(relative)")
+        defer { close(descriptor) }
+        try write(randomBytes(count), to: descriptor, operation: relative)
+    }
+
     public func symbolicLink(_ relative: String, to target: String) throws {
         try check(symlink(target, path(relative)), "symlink \(relative)")
     }

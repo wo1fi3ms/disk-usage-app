@@ -14,21 +14,32 @@ public final class MountedImage {
     ) throws {
         self.tree = tree
         self.mountPoint = tree.path(mountPoint)
-        try Self.diskutil(
-            "image", "create", "blank", "--size", "40m", "--fs", fileSystem, "--volumeName",
-            "Fixture", tree.path(image))
-        try Self.diskutil(
-            "image", "attach", "--nobrowse", "--mountPoint", self.mountPoint, tree.path(image))
+        // `diskutil image` HFS+ oluşturamaz / `diskutil image` cannot make HFS+
+        if fileSystem == "HFS+" {
+            try Self.run(
+                "/usr/bin/hdiutil", "create", "-size", "40m", "-fs", fileSystem, "-volname",
+                "Fixture", tree.path(image))
+            try Self.run(
+                "/usr/bin/hdiutil", "attach", "-nobrowse", "-mountpoint", self.mountPoint,
+                tree.path(image))
+        } else {
+            try Self.run(
+                "/usr/sbin/diskutil", "image", "create", "blank", "--size", "40m", "--fs",
+                fileSystem, "--volumeName", "Fixture", tree.path(image))
+            try Self.run(
+                "/usr/sbin/diskutil", "image", "attach", "--nobrowse", "--mountPoint",
+                self.mountPoint, tree.path(image))
+        }
     }
 
     /// Ağaç silinmeden önce çağrılmalıdır / Must be called before the tree is removed
     public func eject() throws {
-        try Self.diskutil("eject", mountPoint)
+        try Self.run("/usr/sbin/diskutil", "eject", mountPoint)
     }
 
-    private static func diskutil(_ arguments: String...) throws {
+    private static func run(_ tool: String, _ arguments: String...) throws {
         let process = Process()
-        process.executableURL = URL(filePath: "/usr/sbin/diskutil")
+        process.executableURL = URL(filePath: tool)
         process.arguments = arguments
         // `fts` sürecin çalışma klasörünü değiştirir; verilmezse `Process` onu okur ve o arada
         // silinen bir klasör yüzünden başlatma başarısız olabilir
@@ -41,7 +52,7 @@ public final class MountedImage {
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
             throw FixtureError(
-                operation: "diskutil \(arguments.prefix(3).joined(separator: " "))", code: EIO)
+                operation: "\(tool) \(arguments.prefix(3).joined(separator: " "))", code: EIO)
         }
     }
 }

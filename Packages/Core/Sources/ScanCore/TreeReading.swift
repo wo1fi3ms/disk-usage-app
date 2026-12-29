@@ -35,7 +35,8 @@ public struct NodeFlags: OptionSet, Hashable, Sendable {
 
     public static let directory = NodeFlags(rawValue: 1 << 0)
     public static let symbolicLink = NodeFlags(rawValue: 1 << 1)
-    /// İçine girilmeyen bağlama noktası / A mount point, not entered
+    /// Bağlama noktası; `otherSystemData` dışında içine girilmez
+    /// A mount point; not entered, except for `otherSystemData`
     public static let mountPoint = NodeFlags(rawValue: 1 << 2)
     public static let firmlink = NodeFlags(rawValue: 1 << 3)
     /// `EACCES`: dosya izni / `EACCES`: file permission
@@ -56,6 +57,24 @@ public struct NodeFlags: OptionSet, Hashable, Sendable {
     /// The size of the item or of something below it is missing: the total is a lower bound.
     /// Mount points do not count. A wrapper that removes nodes has to work it out again.
     public static let sizeIsLowerBound = NodeFlags(rawValue: 1 << 10)
+
+    /// Birden çok sabit bağı olan dosya ya da (yalnızca HFS+) klasör
+    /// A file, or (HFS+ only) a folder, with more than one hard link
+    public static let hardLink = NodeFlags(rawValue: 1 << 11)
+    /// Boyutu başka yerde sayılan öğe; burada 0 görünür. `hardLink` ile: ilk sırada olmayan
+    /// sabit bağ. `hardLink` olmayan klasör: başlangıç diskinde firmlink üzerinden sayılmıştır ve
+    /// taşınmaya hiç sunulmamalıdır. İşaretli klasöre girilmez.
+    /// Counted somewhere else and shown as 0 here. With `hardLink`: a link that does not sort
+    /// first. A folder without `hardLink`: counted through its firmlink on the start-up disk; it
+    /// must never be offered for removal. A folder so flagged is not entered.
+    public static let countedElsewhere = NodeFlags(rawValue: 1 << 12)
+    /// Finder'ın tek öğe gibi gösterdiği klasör / A folder that Finder shows as one item
+    public static let package = NodeFlags(rawValue: 1 << 13)
+    /// Başlangıç diskinin Data birimi: altında yalnızca firmlink'lerle ulaşılmayanlar sayılır.
+    /// `mountPoint` bayrağı da taşır ama içine girilmiştir.
+    /// The Data volume of the start-up disk: below it only what no firmlink leads to is counted.
+    /// It also carries `mountPoint` but has been entered.
+    public static let otherSystemData = NodeFlags(rawValue: 1 << 14)
 
     /// Klasörün içeriği eksik olabilir / The contents of a folder may be incomplete
     public static let unreadable: NodeFlags = [.permissionDenied, .privacyDenied, .readFailed]
@@ -92,13 +111,16 @@ public enum NodeKind: Hashable, Sendable {
 ///
 /// `lstat`'tan farklı olabileceği iki yer: bağlama noktası, örttüğü klasörün kimliğini taşır;
 /// exFAT ve FAT'te kalıcı kimlik yoktur, boş dosyanın inode'u ve klasörün zamanı değişebilir.
+/// Başlangıç diskinin Data düğümü ve `readdir` yedeğinin gördüğü bağlama noktaları ise bağlı
+/// birimin kökünün kimliğini taşır.
 ///
 /// What is needed to later check that an item is still the same one. A wrapper passes it on
 /// unchanged, even where it changes sizes.
 ///
 /// It can differ from `lstat` in two places: a mount point carries the identity of the folder it
 /// covers; exFAT and FAT have no persistent ids, so an empty file's inode and a folder's time
-/// may differ.
+/// may differ. The Data node of the start-up disk, and mount points seen by the `readdir`
+/// fallback, carry the identity of the mounted root instead.
 public struct NodeIdentity: Hashable, Sendable {
     /// `st_dev`
     public let device: Int32

@@ -9,8 +9,9 @@ public enum ScanError: Error, Equatable, Sendable {
     /// Konum yok, klasör değil ya da açılamıyor (`errno`)
     /// The location is missing, not a folder or cannot be opened (`errno`)
     case locationUnavailable(code: Int32)
-    /// Dosya sistemi `getattrlistbulk` desteklemiyor / The file system does not support it
-    case unsupportedFileSystem
+    /// Öğe artık taramanın gördüğü öğe değil ya da kiralanan konumda değil
+    /// The item is no longer the one the scan saw, or is not in the leased location
+    case itemChanged
     /// Ad belleği 4 GB'ı ya da öğe sayısı `UInt32`'yi aştı
     /// The name store passed 4 GB or the item count passed `UInt32`
     case treeTooLarge

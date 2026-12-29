@@ -118,7 +118,10 @@ public final class SessionModel {
     /// Rises with every new request; nothing with an old number is applied
     @ObservationIgnored private var attempt = 0
     @ObservationIgnored private var isChoosing = false
-    @ObservationIgnored private var refresh = 0
+    @ObservationIgnored private var isRefreshing = false
+    @ObservationIgnored private var wantsRefresh = false
+    /// Tarama biterken yerinde bulunamayan birim / The volume found missing as a scan ended
+    @ObservationIgnored private var goneMountPoint: String?
     /// Testlerin beklediği süren iş / The work under way, which tests wait for
     @ObservationIgnored private(set) var work: Task<Void, Never>?
 
@@ -143,16 +146,24 @@ public final class SessionModel {
         return false
     }
 
-    /// Yanıt beklemeyen bir birim yüzünden eski liste geç gelebilir; yalnızca en yenisi uygulanır
-    /// A volume that is slow to answer can make an old list arrive late; only the newest counts
+    /// Aynı anda tek bir liste istenir: yanıt vermeyen bir birim her istekte bir iş parçacığı
+    /// daha tutmaz ve eski liste yenisinin yerine geçmez. Bu sırada gelen istek sonda yinelenir.
+    ///
+    /// One list is asked for at a time: a volume that does not answer does not hold another
+    /// thread with every request, and an old list cannot replace a new one. A request made
+    /// meanwhile is run again at the end.
     public func refreshDisks() async {
-        refresh += 1
-        let number = refresh
-        let list = environment.listDisks
-        let found = await offMain { list() }
-        if number == refresh {
-            disks = found
+        guard !isRefreshing else {
+            wantsRefresh = true
+            return
         }
+        isRefreshing = true
+        defer { isRefreshing = false }
+        let list = environment.listDisks
+        repeat {
+            wantsRefresh = false
+            disks = await offMain { list() }
+        } while wantsRefresh
     }
 
     /// Yeni bir seçime bakılıyor ve eski sonuç hâlâ ekranda
@@ -167,7 +178,7 @@ public final class SessionModel {
     // MARK: Konum seçme / Choosing a location
 
     public func chooseFolder() async {
-        guard !isChoosing, scan == nil else {
+        guard !isChoosing, !isScanning else {
             return
         }
         isChoosing = true
@@ -198,7 +209,7 @@ public final class SessionModel {
     /// given up for another choice: a drop that is then refused would have destroyed it. It has
     /// to be cancelled first.
     public func open(_ lease: AccessLease, title: String?) {
-        guard scan == nil else {
+        guard !isScanning else {
             lease.release()
             return
         }
@@ -241,6 +252,9 @@ public final class SessionModel {
         guard let keptResult, let keptSource else {
             return
         }
+        // Bakılmakta olan seçim de geri alınır / A choice still being looked at is taken back too
+        stopWork()
+        source?.lease.release()
         source = keptSource
         screen = .browsing(keptResult)
         self.keptResult = nil
@@ -256,6 +270,13 @@ public final class SessionModel {
     /// Adı değişen birimin bağlama noktası da değişir: ağaçtaki yollar artık yoktur
     /// A renamed volume gets a new mount point: the paths of the tree are gone
     public func volumeDidRename(from oldMountPoint: String) {
+        // Tarama bildirimden önce bitip diski çıkarılmış sanmış olabilir
+        // The scan may have ended before this notice and taken the disk for ejected
+        if case .problem(.diskEjected) = screen, let goneMountPoint,
+            URL(filePath: goneMountPoint).path == URL(filePath: oldMountPoint).path
+        {
+            screen = .problem(.diskRenamed)
+        }
         volumeWentAway(oldMountPoint, saying: .diskRenamed)
     }
 
@@ -291,6 +312,7 @@ public final class SessionModel {
 
     private func stopWork() {
         attempt += 1
+        goneMountPoint = nil
         scan?.cancel()
         scan = nil
         work?.cancel()
@@ -323,7 +345,13 @@ public final class SessionModel {
             }
         }
         source = new
-        if keptResult == nil {
+        // Saklanan sonuç, bir ret ekranından seçilse de ekrana döner: bakıldığı orada söylenir ve
+        // vazgeçilebilir
+        // A kept result comes back on screen, also for a choice made on a refusal: that is where
+        // the look-up is told and can be taken back
+        if let keptResult {
+            screen = .browsing(keptResult)
+        } else {
             screen = .scanning(ScanStatus(title: new.title ?? ""))
         }
         let number = attempt
@@ -377,6 +405,7 @@ public final class SessionModel {
         scan = nil
 
         let isEjected = mountPoint.map { !environment.mountPoints().contains($0) } ?? false
+        goneMountPoint = isEjected ? mountPoint : nil
         switch result {
         case .failure(let error):
             guard let problem = Problem(error) else {

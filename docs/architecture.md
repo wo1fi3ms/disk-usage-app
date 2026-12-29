@@ -180,7 +180,7 @@ The app turns downloading of dataless (iCloud) files off at launch, before anyth
 
 - The start screen lists the local disks that are browsable, with used, free and purgeable space, and says when a disk is view only (not APFS or HFS+, or read only and not the start-up disk). A folder can be chosen or dropped on the window.
 - A chosen location is looked at off the main thread. A file, a folder that is gone and a folder on a network volume are refused with an explanation, and a result already on screen is kept. While a location is being looked at, the choice can be taken back.
-- A running scan is not given up for another choice or drop; it has to be cancelled first.
+- A running scan is not given up for another choice or drop; it has to be cancelled first. A choice made on a refusal brings the kept result back while the new location is looked at.
 - Progress and results are applied only if their scan is still the current one, so a cancelled scan cannot write into the window. Cancelling returns to the start screen at once. The percentage is shown for a whole volume only and stops at 99.
 - A result or scan is dropped when its volume is ejected or renamed: the paths of the tree are gone.
 - The figures of the disks are read again on every return to the start screen and when the app becomes active.

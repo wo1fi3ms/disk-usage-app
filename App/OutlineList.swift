@@ -49,6 +49,21 @@ final class ListOutlineView: NSOutlineView {
     var onReturn: () -> Void = {}
     /// Tıklamayı kendisi karşıladıysa `true` / `true` if it took the click itself
     var onClick: (_ row: Int, _ clickCount: Int) -> Bool = { _, _ in false }
+    var isAfterGroupClick: () -> Bool = { false }
+
+    /// Grup satırındaki tıklamadan hemen sonraki tıklama, altına kayan açma okuna ya da düğmeye
+    /// gitmez
+    /// The click right after one on a group row does not reach an arrow or a button that moved
+    /// under it
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        if hit != nil, let event = NSApp.currentEvent, event.type == .leftMouseDown,
+            event.clickCount > 1, isAfterGroupClick()
+        {
+            return self
+        }
+        return hit
+    }
 
     override func keyDown(with event: NSEvent) {
         guard !event.modifierFlags.contains(.command) else {
@@ -86,7 +101,10 @@ final class ListOutlineView: NSOutlineView {
     /// Boş alana tıklamak seçimi kaldırmaz / A click on empty space keeps the selection
     override func mouseDown(with event: NSEvent) {
         let clicked = row(at: convert(event.locationInWindow, from: nil))
-        if clicked < 0 || onClick(clicked, event.clickCount) {
+        // Denetim, komut ve üst karakterli tıklamalar tabloya kalır
+        // Clicks with Control, Command or Shift are left to the table
+        let isPlain = event.modifierFlags.intersection([.control, .command, .shift]).isEmpty
+        if clicked < 0 || (isPlain && onClick(clicked, event.clickCount)) {
             window?.makeFirstResponder(self)
             return
         }
@@ -148,6 +166,7 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
         outline.onClick = { [weak self] row, clickCount in
             self?.click(row: row, clickCount: clickCount) ?? false
         }
+        outline.isAfterGroupClick = { [weak self] in self?.clickedGroup ?? false }
         outline.doubleAction = #selector(doubleClicked)
         outline.onLeft = { [weak self] in self?.browser.moveLeft() }
         outline.onRight = { [weak self] in self?.browser.moveRight() }
@@ -167,6 +186,9 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
         // The table loads its rows lazily; the root cannot be opened or selected before that
         _ = outline.item(atRow: 0)
         isApplying = false
+        // Eski bir kaydırma isteği yeni kurulan listede yinelenmez
+        // An old scroll request is not replayed in a list that is set up anew
+        scrolled = browser.scrollRequest?.number ?? 0
         sync(revision: browser.revision, selection: browser.selection, scroll: nil)
         DispatchQueue.main.async { [outline] in
             outline.window?.makeFirstResponder(outline)
@@ -317,6 +339,9 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
             return isSecondHalf
         }
         clickedGroup = true
+        // Satır yerindeyken seçilir; yoksa liste onu izleyip yeni gelenleri geçer
+        // Selected where it is; otherwise the list follows it past what was just listed
+        outline.selectRowIndexes([row], byExtendingSelection: false)
         browser.select(item.id)
         browser.showMore(in: folder)
         return true

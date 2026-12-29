@@ -53,7 +53,11 @@ struct RootView: View {
             .onReceive(
                 NotificationCenter.default.publisher(
                     for: NSApplication.didBecomeActiveNotification)
-            ) { _ in refresh() }
+            ) { _ in
+                if case .start = session.screen {
+                    refresh()
+                }
+            }
     }
 
     @ViewBuilder

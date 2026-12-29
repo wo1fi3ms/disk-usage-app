@@ -325,7 +325,7 @@ private func slowEnvironment(
     #expect(!session.canRescan)
 }
 
-@MainActor @Test func aSlowDiskListDoesNotReplaceANewerOne() async {
+@MainActor @Test func oneDiskListIsAskedForAtATime() async {
     let gate = DispatchSemaphore(value: 0)
     let calls = Mutex(0)
     var environment = fakeEnvironment(FakeStarter())
@@ -346,10 +346,78 @@ private func slowEnvironment(
     let first = Task { await session.refreshDisks() }
     #expect(await eventually { calls.withLock { $0 } == 1 })
     await session.refreshDisks()
+    await session.refreshDisks()
+    #expect(calls.withLock { $0 } == 1)
     gate.signal()
     await first.value
 
+    #expect(calls.withLock { $0 } == 2)
     #expect(session.disks.count == 1)
+}
+
+@MainActor @Test func goingBackToTheResultTakesTheSlowChoiceBack() async {
+    let starter = FakeStarter()
+    let gate = DispatchSemaphore(value: 0)
+    let session = SessionModel(environment: slowEnvironment(starter, gate: gate))
+    let shown = await browsing(session, starter)
+    let browser = session.browser
+    session.open(lease("/made-up/notes.txt"), title: nil)
+    await session.work?.value
+    #expect(session.problem == .notAFolder)
+
+    // Ret ekranından yapılan yavaş bir seçim sonucu geri getirir
+    // A slow choice made on the refusal brings the result back
+    let slow = lease("/slow/folder")
+    session.open(slow, title: nil)
+    let slowWork = session.work
+    #expect(session.isLookingAtChoice)
+    #expect(session.browser === browser)
+
+    session.backToResult()
+    #expect(!session.isLookingAtChoice)
+    gate.signal()
+    await slowWork?.value
+
+    #expect(session.browser === browser)
+    #expect(slow.isReleased)
+    #expect(!shown.isReleased)
+    session.rescan()
+    #expect(await eventually { starter.scans.count == 2 })
+    #expect(starter.leases[1] === shown)
+    session.cancel()
+}
+
+@MainActor @Test func aChoiceWhileAScanIsStillPreparingIsNotTaken() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    let first = lease("/made-up/first")
+    session.open(first, title: nil)
+
+    let second = lease("/made-up/second")
+    session.open(second, title: nil)
+
+    #expect(second.isReleased)
+    #expect(await eventually { starter.scans.count == 1 })
+    #expect(starter.leases[0] === first)
+    session.cancel()
+}
+
+@MainActor @Test func aRenameHeardAfterTheScanEndedIsStillSaid() async {
+    let starter = FakeStarter()
+    let mounts = MountTable()
+    let session = SessionModel(environment: fakeEnvironment(starter, mounts: mounts))
+    session.open(lease("/Volumes/Made Up"), title: nil)
+    #expect(await eventually { starter.scans.count == 1 })
+    mounts.remove("/Volumes/Made Up")
+    starter.scans[0].finish(.success(tree))
+    await session.work?.value
+    #expect(session.problem == .diskEjected)
+
+    session.volumeDidRename(from: "/Volumes/Another")
+    #expect(session.problem == .diskEjected)
+    session.volumeDidRename(from: "/Volumes/Made Up/")
+
+    #expect(session.problem == .diskRenamed)
 }
 
 @MainActor @Test func rescanScansTheSameLocationWithTheSameLease() async {

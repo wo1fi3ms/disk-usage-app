@@ -43,6 +43,7 @@ private struct SessionCommands: View {
             Task { await session.chooseFolder() }
         }
         .keyboardShortcut("o")
+        .disabled(session.isScanning)
         Button("Scan Again") {
             session.rescan()
         }

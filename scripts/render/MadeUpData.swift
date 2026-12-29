@@ -121,8 +121,11 @@ enum Sample {
             "Workshop", [.sizeIsLowerBound],
             [
                 .folder(
-                    "Build caches", [],
-                    [.file("index.db", 11 * gigabyte)] + clips(148_320, 74_000)),
+                    "Build caches", [.sizeIsLowerBound],
+                    [
+                        .file("index.db", 11 * gigabyte),
+                        .folder("private cache", [.privacyDenied, .sizeIsLowerBound]),
+                    ] + clips(148_320, 74_000)),
                 .folder("Locked notes", [.privacyDenied, .sizeIsLowerBound]),
                 .folder(
                     "Mail export", [.sizeIsLowerBound],

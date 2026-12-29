@@ -8,7 +8,10 @@ struct BrowseView: View {
     let browser: BrowserModel
     let reveal: Reveal
     let backToStart: () -> Void
-    let rescan: () -> Void
+    /// Şu an yeniden taranamıyorsa `nil` / `nil` while it cannot be rescanned
+    let rescan: (() -> Void)?
+    /// Yeni bir seçime bakılırken onu geri alır / Takes a new choice back while it is looked at
+    var withdrawChoice: (() -> Void)?
 
     /// Finder'da gösterilemeyen, artık yerinde olmayan öğe
     /// The item that could not be shown in Finder because it is gone
@@ -47,9 +50,21 @@ struct BrowseView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer()
-            Button(action: rescan) {
+            if let withdrawChoice {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityHidden(true)
+                Text("Checking the new location…")
+                    .foregroundStyle(.secondary)
+                Button("Cancel", action: withdrawChoice)
+                    .keyboardShortcut(.cancelAction)
+            }
+            Button {
+                rescan?()
+            } label: {
                 Label("Scan Again", systemImage: "arrow.clockwise")
             }
+            .disabled(rescan == nil)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

@@ -49,6 +49,8 @@ public struct ItemDetail: Equatable, Sendable {
     public struct SelectedGroup: Equatable, Sendable {
         public let count: Int
         public let size: UInt64
+        /// Gruptaki bir öğenin boyutu eksik / An item of the group has a missing size
+        public let isLowerBound: Bool
     }
 }
 

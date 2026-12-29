@@ -15,13 +15,18 @@ private struct Picture {
 }
 
 @MainActor
-private func browse(_ select: @escaping @MainActor (BrowserModel) -> Void) -> AnyView {
+private func browse(
+    isLooking: Bool = false, _ select: @escaping @MainActor (BrowserModel) -> Void
+) -> AnyView {
     let tree = Sample.tree
     let browser = BrowserModel(
         tree: tree, rootName: "Made-up HD", rootIsDisk: true,
         unreadableFolderCount: BrowserModel.unreadableFolders(in: tree))
     select(browser)
-    return AnyView(BrowseView(browser: browser, reveal: noFinder, backToStart: {}, rescan: {}))
+    return AnyView(
+        BrowseView(
+            browser: browser, reveal: noFinder, backToStart: {}, rescan: isLooking ? nil : {},
+            withdrawChoice: isLooking ? {} : nil))
 }
 
 @MainActor
@@ -71,6 +76,9 @@ private func pictures() -> [Picture] {
                 title: "Made-up HD", items: 2_000_000, bytes: 700_000_000_000, folder: [],
                 fraction: 0.99, isFinishing: true)),
         Picture(name: "result-root") { browse { openBoth($0) } },
+        Picture(name: "result-checking-choice", size: CGSize(width: 900, height: 520)) {
+            browse(isLooking: true) { openBoth($0) }
+        },
         Picture(name: "result-folder-selected") {
             browse {
                 openBoth($0)
@@ -116,7 +124,7 @@ private func pictures() -> [Picture] {
                         min(outline.selectedRow + 6, outline.numberOfRows - 1))
                 }
             }),
-        Picture(name: "result-other-system-data", size: CGSize(width: 820, height: 520)) {
+        Picture(name: "result-other-system-data", size: CGSize(width: 900, height: 520)) {
             browse {
                 $0.reveal(tree.node("Data", "swap"))
                 $0.select(.item(tree.node("Data")))
@@ -129,6 +137,7 @@ private func pictures() -> [Picture] {
         problem(.notDownloaded),
         problem(.folderGone),
         problem(.diskEjected),
+        problem(.diskRenamed),
         problem(.networkVolume, kept: true),
         problem(.notAFolder),
         problem(.memoryLimit),

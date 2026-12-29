@@ -60,7 +60,10 @@ struct DetailPanel: View {
             .font(.title.weight(.medium))
             .monospacedDigit()
             if let group = detail.selectedGroup {
-                Text("Selected: \(Texts.smallerItems(group.count)), \(Texts.size(group.size))")
+                let size = Texts.size(
+                    group.size, isLowerBound: group.isLowerBound,
+                    isUnknown: group.isLowerBound && group.size == 0)
+                Text("Selected: \(Texts.smallerItems(group.count)), \(size)")
                     .foregroundStyle(.secondary)
             }
         }

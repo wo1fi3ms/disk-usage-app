@@ -22,7 +22,7 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 
 ## Access boundary
 
-Everything that reads files (scan, freed space, volume measurement) takes an `AccessLease`, never a path or URL. `VolumeInfo` is below that line: it takes mount point paths and reads figures of mounted volumes, and lists no files. Outside the package a lease can only come from a `LocationAccess`: the system open panel, or an item dropped on the window. A third one, for the scan button of a listed disk, can only be made inside the package. A released lease is refused, also by a scan that is already running. Every scan worker holds the lease: after a release the access itself ends only when the last holder has left, so it is not withdrawn under a worker that is inside a system call (in the direct build there is nothing to withdraw). The package has a `package`-level factory, used by the tests and by `scan-bench`.
+Everything that reads files (scan, freed space, volume measurement) takes an `AccessLease`, never a path or URL. `VolumeInfo` is below that line: it takes mount point paths and reads figures of mounted volumes, and lists no files. Outside the package a lease can only come from a `LocationAccess`: the system open panel, or an item dropped on the window. A third one, for the scan button of a listed disk, can only be made inside the package. The boundary stops accidental use, not a determined caller: the way that takes a dropped item also gives a lease to code that puts a URL into an item provider. A released lease is refused, also by a scan that is already running. Every scan worker holds the lease: after a release the access itself ends only when the last holder has left, so it is not withdrawn under a worker that is inside a system call (in the direct build there is nothing to withdraw). The package has a `package`-level factory, used by the tests and by `scan-bench`.
 
 ## Scan tree
 
@@ -179,12 +179,14 @@ The app turns downloading of dataless (iCloud) files off at launch, before anyth
 **Session** (`SessionModel`): one window that shows the start screen, a running scan, the result or an error.
 
 - The start screen lists the local disks that are browsable, with used, free and purgeable space, and says when a disk is view only (not APFS or HFS+, or read only and not the start-up disk). A folder can be chosen or dropped on the window.
-- A chosen location is looked at off the main thread. A file, a folder that is gone and a folder on a network volume are refused with an explanation, and a result already on screen is kept.
+- A chosen location is looked at off the main thread. A file, a folder that is gone and a folder on a network volume are refused with an explanation, and a result already on screen is kept. While a location is being looked at, the choice can be taken back.
+- A running scan is not given up for another choice or drop; it has to be cancelled first.
 - Progress and results are applied only if their scan is still the current one, so a cancelled scan cannot write into the window. Cancelling returns to the start screen at once. The percentage is shown for a whole volume only and stops at 99.
-- A result is dropped when its volume is ejected.
+- A result or scan is dropped when its volume is ejected or renamed: the paths of the tree are gone.
+- The figures of the disks are read again on every return to the start screen and when the app becomes active.
 - Every `ScanError`, and a scan that found nothing, has a message that says what to do (`Problem`).
 
-**Browsing** (`BrowserModel`): the single owner of the selection and the open folders, shared by the list and the detail panel, and meant for the charts. It reads the tree through `TreeReading` only. The root is the first row, open and selected. Rows are the items of `FolderGrouping`, largest first, with the group row where its total falls. It can also select an item and open the folders above it, and open a group of a folder and scroll to its largest item; the charts will use these.
+**Browsing** (`BrowserModel`): the single owner of the selection and the open folders, shared by the list and the detail panel, and meant for the charts. It reads the tree through `TreeReading` only. The root is the first row, open and selected. Rows are the items of `FolderGrouping`, largest first, with the group row where its total falls. A group that holds an item with a missing size is marked "at least" and "partly read". It can also select an item and open the folders above it, and open a group of a folder and scroll to its largest item; the charts will use these.
 
 **List** (`OutlineList`): an `NSOutlineView`, not a SwiftUI table, because selection is a grey row with an edge and no colour. Cells place their own views instead of using Auto Layout. The number of rows is bounded by the grouping rule, not by the size of a folder. The largest item of the shown folder, and the largest item in that one, have a blue bar. Special states are written in words; unreadable items are also hatched and items that may share blocks dotted. VoiceOver reads name, size, share of the parent and state; the level and whether a row is open come from the outline view.
 

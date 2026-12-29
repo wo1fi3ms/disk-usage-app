@@ -41,6 +41,7 @@ public final class BrowserModel {
     @ObservationIgnored private var pages: [NodeID: Int] = [:]
     @ObservationIgnored private var groupings: [NodeID: FolderGrouping] = [:]
     @ObservationIgnored private var expandability: [NodeID: Bool] = [:]
+    @ObservationIgnored private var partialGroups: [NodeID: Bool] = [:]
 
     public init(
         tree: any TreeReading, rootName: String, rootIsDisk: Bool = false,
@@ -59,6 +60,9 @@ public final class BrowserModel {
     /// Klasörün ortak kurala göre ayrılmış çocukları; hesap saklanır
     /// The children of a folder split by the shared rule; the result is kept
     public func grouping(of folder: NodeID) -> FolderGrouping {
+        // Sayfalar gözlenmez; bunu okuyan görünüm değişikliği `revision` ile duyar
+        // The pages are not observed; a view that reads this hears of a change through `revision`
+        _ = revision
         if let grouping = groupings[folder] {
             return grouping
         }
@@ -110,12 +114,35 @@ public final class BrowserModel {
             let grouping = grouping(of: folder)
             let group = grouping.group
             let size = group?.size ?? 0
+            let isPartial = isGroupPartial(in: folder)
             return ListRow(
                 id: id, name: "", size: size,
-                share: fraction(size, of: tree.sizes(of: folder).allocated), states: [],
-                kind: nil, isExpandable: false, groupCount: group?.count ?? 0,
-                canShowMore: grouping.canShowMore, isLowerBound: false, isSizeUnknown: false)
+                share: fraction(size, of: tree.sizes(of: folder).allocated),
+                states: isPartial ? [.partlyRead] : [], kind: nil, isExpandable: false,
+                groupCount: group?.count ?? 0, canShowMore: grouping.canShowMore,
+                isLowerBound: isPartial, isSizeUnknown: isPartial && size == 0)
         }
+    }
+
+    /// Grupta boyutu eksik bir öğe var mı. Eksiklik yukarı doğru işaretlendiği için yalnızca
+    /// işaretli klasörün çocuklarına bakılır.
+    ///
+    /// Whether the group holds an item with a missing size. A missing size is marked upwards, so
+    /// only the children of a marked folder are looked at.
+    private func isGroupPartial(in folder: NodeID) -> Bool {
+        let grouping = grouping(of: folder)
+        if let known = partialGroups[folder] {
+            return known
+        }
+        var result = false
+        if grouping.group != nil, tree.flags(of: folder).contains(.sizeIsLowerBound) {
+            let listed = Set(grouping.items.map(\.node))
+            result = tree.children(of: folder).contains {
+                tree.flags(of: $0).contains(.sizeIsLowerBound) && !listed.contains($0)
+            }
+        }
+        partialGroups[folder] = result
+        return result
     }
 
     /// Ekranda görünen ad; kök için verilen ad
@@ -182,12 +209,17 @@ public final class BrowserModel {
         guard before.canShowMore, let head = before.group?.largest else {
             return
         }
-        pages[folder, default: 0] += 1
-        groupings[folder] = nil
+        addPages(1, to: folder)
         if selection == .group(folder: folder), grouping(of: folder).group == nil {
             selection = .item(head)
         }
         revision += 1
+    }
+
+    private func addPages(_ count: Int, to folder: NodeID) {
+        pages[folder, default: 0] += count
+        groupings[folder] = nil
+        partialGroups[folder] = nil
     }
 
     /// Return tuşu ve grup satırına tıklama / The Return key, and a click on a group row
@@ -280,19 +312,28 @@ public final class BrowserModel {
         return row
     }
 
-    /// Öğeyi klasörünün listesine getirir; sınırın ötesindeyse `false`
-    /// Brings an item into the listing of its folder; `false` if it is beyond the limit
+    /// Öğeyi klasörünün listesine getirir; sınırın ötesindeyse `false`. Sırası bir kez bulunur:
+    /// büyük bir klasörü her sayfa için yeniden sıralamak ana iş parçacığını tutar.
+    ///
+    /// Brings an item into the listing of its folder; `false` if it is beyond the limit. Its rank
+    /// is found once: ranking a large folder again for every page holds up the main thread.
     private func list(_ node: NodeID, in folder: NodeID) -> Bool {
-        while true {
-            let grouping = grouping(of: folder)
-            if grouping.items.contains(where: { $0.node == node }) {
-                return true
-            }
-            guard grouping.canShowMore else {
-                return false
-            }
-            showMore(in: folder)
+        let current = grouping(of: folder)
+        if current.items.contains(where: { $0.node == node }) {
+            return true
         }
+        guard current.canShowMore else {
+            return false
+        }
+        let everything = FolderGrouping(of: folder, in: tree, pages: .max)
+        guard let index = everything.items.firstIndex(where: { $0.node == node }) else {
+            return false
+        }
+        let missing = index + 1 - current.items.count
+        addPages(
+            (missing + FolderGrouping.pageSize - 1) / FolderGrouping.pageSize, to: folder)
+        revision += 1
+        return true
     }
 
     private func requestScroll(to row: RowID) {
@@ -355,7 +396,8 @@ public final class BrowserModel {
         case .group(let folder):
             node = folder
             group = grouping(of: folder).group.map {
-                ItemDetail.SelectedGroup(count: $0.count, size: $0.size)
+                ItemDetail.SelectedGroup(
+                    count: $0.count, size: $0.size, isLowerBound: isGroupPartial(in: folder))
             }
         }
         let flags = tree.flags(of: node)

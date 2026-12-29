@@ -367,6 +367,22 @@
         }
       }
     },
+    "Checking the new location…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking the new location…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni konum denetleniyor…"
+          }
+        }
+      }
+    },
     "Choose Folder…" : {
       "localizations" : {
         "en" : {
@@ -698,6 +714,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sonuçları bırakıldı. Diski yeniden bağlayıp tarayın."
+          }
+        }
+      }
+    },
+    "Its results were discarded. Scan it again under its new name." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its results were discarded. Scan it again under its new name."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonuçlar bırakıldı. Diski yeni adıyla yeniden tarayın."
           }
         }
       }
@@ -1190,6 +1223,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Disk çıkarıldı"
+          }
+        }
+      }
+    },
+    "The disk was renamed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The disk was renamed"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diskin adı değişti"
           }
         }
       }

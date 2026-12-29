@@ -118,6 +118,7 @@ public final class SessionModel {
     /// Rises with every new request; nothing with an old number is applied
     @ObservationIgnored private var attempt = 0
     @ObservationIgnored private var isChoosing = false
+    @ObservationIgnored private var refresh = 0
     /// Testlerin beklediği süren iş / The work under way, which tests wait for
     @ObservationIgnored private(set) var work: Task<Void, Never>?
 
@@ -142,15 +143,31 @@ public final class SessionModel {
         return false
     }
 
+    /// Yanıt beklemeyen bir birim yüzünden eski liste geç gelebilir; yalnızca en yenisi uygulanır
+    /// A volume that is slow to answer can make an old list arrive late; only the newest counts
     public func refreshDisks() async {
+        refresh += 1
+        let number = refresh
         let list = environment.listDisks
-        disks = await offMain { list() }
+        let found = await offMain { list() }
+        if number == refresh {
+            disks = found
+        }
+    }
+
+    /// Yeni bir seçime bakılıyor ve eski sonuç hâlâ ekranda
+    /// A new choice is being looked at and the result before it is still on screen
+    public var isLookingAtChoice: Bool {
+        if case .browsing = screen {
+            return keptResult != nil
+        }
+        return false
     }
 
     // MARK: Konum seçme / Choosing a location
 
     public func chooseFolder() async {
-        guard !isChoosing else {
+        guard !isChoosing, scan == nil else {
             return
         }
         isChoosing = true
@@ -174,9 +191,17 @@ public final class SessionModel {
         }
     }
 
-    /// Yeni bir konumu tarar. Konum reddedilirse eldeki sonuç korunur.
-    /// Scans a new location. If it is refused, the result at hand is kept.
+    /// Yeni bir konumu tarar. Konum reddedilirse eldeki sonuç korunur. Süren bir tarama başka bir
+    /// seçim için bırakılmaz: reddedilen bir bırakma onu yok ederdi. Önce iptal edilir.
+    ///
+    /// Scans a new location. If it is refused, the result at hand is kept. A running scan is not
+    /// given up for another choice: a drop that is then refused would have destroyed it. It has
+    /// to be cancelled first.
     public func open(_ lease: AccessLease, title: String?) {
+        guard scan == nil else {
+            lease.release()
+            return
+        }
         start(Source(lease: lease, title: title), keepingResult: true)
     }
 
@@ -192,6 +217,14 @@ public final class SessionModel {
     public func cancel() {
         if isScanning {
             backToStart()
+        } else if isLookingAtChoice {
+            // Yalnızca yeni seçim geri alınır; ekrandaki sonuç kalır
+            // Only the new choice is taken back; the result on screen stays
+            stopWork()
+            source?.lease.release()
+            source = keptSource
+            keptSource = nil
+            keptResult = nil
         }
     }
 
@@ -217,6 +250,16 @@ public final class SessionModel {
     /// Bir birim ayrıldı: taranan ya da taranmakta olan onun üzerindeyse ağaç bırakılır
     /// A volume went away: a tree or scan of something on it is dropped
     public func volumeDidUnmount(_ mountPoint: String) {
+        volumeWentAway(mountPoint, saying: .diskEjected)
+    }
+
+    /// Adı değişen birimin bağlama noktası da değişir: ağaçtaki yollar artık yoktur
+    /// A renamed volume gets a new mount point: the paths of the tree are gone
+    public func volumeDidRename(from oldMountPoint: String) {
+        volumeWentAway(oldMountPoint, saying: .diskRenamed)
+    }
+
+    private func volumeWentAway(_ mountPoint: String, saying problem: Problem) {
         if let keptSource, keptSource.isOn(mountPoint) {
             // Yeni seçime bakılırken hâlâ ekranda olabilir
             // It can still be on screen while a new choice is being looked at
@@ -231,7 +274,17 @@ public final class SessionModel {
         stopWork()
         source.lease.release()
         self.source = nil
-        screen = .problem(.diskEjected)
+        screen = .problem(problem)
+    }
+
+    /// Yeniden denemenin işe yaramayacağı durumda kira hemen bırakılır
+    /// Where trying again cannot help, the lease is let go of at once
+    private func end(with problem: Problem) {
+        if !problem.canRetry {
+            source?.lease.release()
+            source = nil
+        }
+        screen = .problem(problem)
     }
 
     // MARK: Tarama / Scanning
@@ -329,10 +382,10 @@ public final class SessionModel {
             guard let problem = Problem(error) else {
                 return
             }
-            screen = .problem(isEjected ? .diskEjected : problem)
+            end(with: isEjected ? .diskEjected : problem)
         case .success(let tree):
             if isEjected {
-                screen = .problem(.diskEjected)
+                end(with: .diskEjected)
                 return
             }
             if case .scanning(var status) = screen {
@@ -340,7 +393,7 @@ public final class SessionModel {
                 screen = .scanning(status)
             }
             if let problem = Problem(emptyRootOf: tree) {
-                screen = .problem(problem)
+                end(with: problem)
                 return
             }
             let unreadable = await offMain { BrowserModel.unreadableFolders(in: tree) }

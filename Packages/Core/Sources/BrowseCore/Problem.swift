@@ -10,6 +10,7 @@ public enum Problem: Equatable, Sendable {
     case notAFolder
     case folderGone
     case diskEjected
+    case diskRenamed
     case networkVolume
     case memoryLimit
     case stuckWorkers
@@ -30,6 +31,7 @@ public enum Problem: Equatable, Sendable {
         case .notAFolder: "That is not a folder"
         case .folderGone: "The folder is no longer there"
         case .diskEjected: "The disk was ejected"
+        case .diskRenamed: "The disk was renamed"
         case .networkVolume: "Network disks are not scanned"
         case .memoryLimit: "Too much to hold in memory"
         case .stuckWorkers: "Earlier scans are still waiting"
@@ -50,6 +52,8 @@ public enum Problem: Equatable, Sendable {
             "It was moved, renamed or deleted. Choose it again where it is now."
         case .diskEjected:
             "Its results were discarded. Connect the disk again and scan it."
+        case .diskRenamed:
+            "Its results were discarded. Scan it again under its new name."
         case .networkVolume:
             "This version scans disks of this Mac only. Choose a folder on a local disk."
         case .memoryLimit:
@@ -81,7 +85,7 @@ public enum Problem: Equatable, Sendable {
         case .stuckWorkers, .cannotOpen, .scanFailed, .emptyFolder, .permissionDenied,
             .privacyDenied, .unreadable, .notDownloaded:
             true
-        case .notAFolder, .folderGone, .diskEjected, .networkVolume, .memoryLimit,
+        case .notAFolder, .folderGone, .diskEjected, .diskRenamed, .networkVolume, .memoryLimit,
             .downloadsNotOff:
             false
         }

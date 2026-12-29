@@ -52,6 +52,7 @@ struct ProblemView: View {
         case .permissionDenied, .privacyDenied, .unreadable: "lock"
         case .notDownloaded: "icloud"
         case .diskEjected: "eject"
+        case .diskRenamed: "externaldrive.badge.questionmark"
         case .networkVolume: "network"
         case .stuckWorkers: "hourglass"
         case .notAFolder, .folderGone, .cannotOpen: "questionmark.folder"

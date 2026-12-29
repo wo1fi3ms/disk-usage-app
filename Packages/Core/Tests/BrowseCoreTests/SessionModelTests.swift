@@ -1,6 +1,7 @@
 import FileAccess
 import Foundation
 import ScanCore
+import Synchronization
 import Testing
 import VolumeInfo
 
@@ -142,25 +143,26 @@ private func browsing(
     #expect(starter.scans.isEmpty)
 }
 
-@MainActor @Test func aNewChoiceDuringAScanReplacesIt() async {
+@MainActor @Test func aChoiceDuringARunningScanIsNotTaken() async {
     let starter = FakeStarter()
-    let session = SessionModel(environment: fakeEnvironment(starter))
+    let session = SessionModel(environment: fakeEnvironment(starter, picker: "/made-up/third"))
     let first = lease("/made-up/first")
     session.open(first, title: nil)
     #expect(await eventually { starter.scans.count == 1 })
-    let firstWork = session.work
 
-    session.open(lease("/made-up/second"), title: nil)
-    #expect(await eventually { starter.scans.count == 2 })
-    #expect(starter.scans[0].cancelCount == 1)
-    #expect(first.isReleased)
+    // Reddedilecek bir bırakma süren taramayı yok etmez
+    // A drop that would be refused does not destroy the running scan
+    let second = lease("/made-up/notes.txt")
+    session.open(second, title: nil)
+    await session.chooseFolder()
+
+    #expect(second.isReleased)
+    #expect(!first.isReleased)
+    #expect(starter.scans[0].cancelCount == 0)
+    #expect(starter.scans.count == 1)
     starter.scans[0].finish(.success(tree))
-    await firstWork?.value
-    #expect(session.status?.title == "second")
-
-    starter.scans[1].finish(.success(tree))
     await session.work?.value
-    #expect(session.browser?.rootName == "second")
+    #expect(session.browser?.rootName == "first")
 }
 
 @MainActor @Test func aNetworkVolumeIsRefusedBeforeAnyScan() async {
@@ -284,6 +286,70 @@ private func slowEnvironment(
     #expect(session.isScanning)
     session.cancel()
     gate.signal()
+}
+
+@MainActor @Test func aChoiceStillBeingLookedAtCanBeTakenBack() async {
+    let starter = FakeStarter()
+    let gate = DispatchSemaphore(value: 0)
+    let session = SessionModel(environment: slowEnvironment(starter, gate: gate))
+    let shown = await browsing(session, starter)
+    let browser = session.browser
+    let slow = lease("/slow/folder")
+
+    session.open(slow, title: nil)
+    let slowWork = session.work
+    #expect(session.isLookingAtChoice)
+    session.cancel()
+    gate.signal()
+    await slowWork?.value
+
+    #expect(!session.isLookingAtChoice)
+    #expect(session.browser === browser)
+    #expect(slow.isReleased)
+    #expect(!shown.isReleased)
+    #expect(session.canRescan)
+    #expect(starter.scans.count == 1)
+}
+
+@MainActor @Test func renamingTheDiskDropsItsResult() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    let chosen = await browsing(session, starter, "/Volumes/Made Up/photos")
+
+    session.volumeDidRename(from: "/Volumes/Another")
+    #expect(session.browser != nil)
+    session.volumeDidRename(from: "/Volumes/Made Up/")
+
+    #expect(session.problem == .diskRenamed)
+    #expect(chosen.isReleased)
+    #expect(!session.canRescan)
+}
+
+@MainActor @Test func aSlowDiskListDoesNotReplaceANewerOne() async {
+    let gate = DispatchSemaphore(value: 0)
+    let calls = Mutex(0)
+    var environment = fakeEnvironment(FakeStarter())
+    let newest = environment.listDisks
+    environment.listDisks = {
+        let number = calls.withLock {
+            $0 += 1
+            return $0
+        }
+        if number == 1 {
+            gate.wait()
+            return []
+        }
+        return newest()
+    }
+    let session = SessionModel(environment: environment)
+
+    let first = Task { await session.refreshDisks() }
+    #expect(await eventually { calls.withLock { $0 } == 1 })
+    await session.refreshDisks()
+    gate.signal()
+    await first.value
+
+    #expect(session.disks.count == 1)
 }
 
 @MainActor @Test func rescanScansTheSameLocationWithTheSameLease() async {
@@ -410,7 +476,8 @@ func aDiskThatLeftDuringTheScanGivesNoResult(scanSucceeded: Bool) async {
     let starter = FakeStarter()
     let mounts = MountTable()
     let session = SessionModel(environment: fakeEnvironment(starter, mounts: mounts))
-    session.open(lease("/Volumes/Made Up"), title: nil)
+    let chosen = lease("/Volumes/Made Up")
+    session.open(chosen, title: nil)
     #expect(await eventually { starter.scans.count == 1 })
 
     // Bildirimden önce tarama bitebilir / The scan can end before the notification
@@ -420,6 +487,7 @@ func aDiskThatLeftDuringTheScanGivesNoResult(scanSucceeded: Bool) async {
     await session.work?.value
 
     #expect(session.problem == .diskEjected)
+    #expect(chosen.isReleased)
 }
 
 @MainActor @Test func choosingAFolderStartsItAndCancellingThePanelDoesNothing() async {

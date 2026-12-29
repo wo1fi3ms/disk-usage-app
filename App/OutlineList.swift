@@ -47,6 +47,8 @@ final class ListOutlineView: NSOutlineView {
     var onLeft: () -> Void = {}
     var onRight: () -> Void = {}
     var onReturn: () -> Void = {}
+    /// Tıklamayı kendisi karşıladıysa `true` / `true` if it took the click itself
+    var onClick: (_ row: Int, _ clickCount: Int) -> Bool = { _, _ in false }
 
     override func keyDown(with event: NSEvent) {
         guard !event.modifierFlags.contains(.command) else {
@@ -83,7 +85,8 @@ final class ListOutlineView: NSOutlineView {
 
     /// Boş alana tıklamak seçimi kaldırmaz / A click on empty space keeps the selection
     override func mouseDown(with event: NSEvent) {
-        if row(at: convert(event.locationInWindow, from: nil)) < 0 {
+        let clicked = row(at: convert(event.locationInWindow, from: nil))
+        if clicked < 0 || onClick(clicked, event.clickCount) {
             window?.makeFirstResponder(self)
             return
         }
@@ -109,6 +112,8 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
     private var expanded: Set<NodeID> = []
     private var highlighted: Set<NodeID> = []
     private var scrolled = 0
+    /// Son tıklama bir grup satırındaydı / The last click was on a group row
+    private var clickedGroup = false
     /// Modelden tabloya aktarırken tablonun bildirimleri geri gönderilmez
     /// While the model is applied to the table, its notifications are not sent back
     private var isApplying = false
@@ -140,7 +145,9 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
         outline.dataSource = self
         outline.delegate = self
         outline.target = self
-        outline.action = #selector(clicked)
+        outline.onClick = { [weak self] row, clickCount in
+            self?.click(row: row, clickCount: clickCount) ?? false
+        }
         outline.doubleAction = #selector(doubleClicked)
         outline.onLeft = { [weak self] in self?.browser.moveLeft() }
         outline.onRight = { [weak self] in self?.browser.moveRight() }
@@ -154,10 +161,12 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
         scroll.drawsBackground = true
         scroll.backgroundColor = Palette.background.nsColor
 
+        isApplying = true
         outline.reloadData()
         // Tablo satırları tembel okur; kök yüklenmeden açılamaz ve seçilemez
         // The table loads its rows lazily; the root cannot be opened or selected before that
         _ = outline.item(atRow: 0)
+        isApplying = false
         sync(revision: browser.revision, selection: browser.selection, scroll: nil)
         DispatchQueue.main.async { [outline] in
             outline.window?.makeFirstResponder(outline)
@@ -239,12 +248,15 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
         }
         highlighted = next
         outline.enumerateAvailableRowViews { view, row in
-            guard let item = outline.item(atRow: row) as? OutlineItem,
-                let cell = view.view(atColumn: 1) as? BarCellView
-            else {
+            guard let item = outline.item(atRow: row) as? OutlineItem else {
                 return
             }
-            configure(cell, browser.row(item.id))
+            let listRow = browser.row(item.id)
+            if let cell = view.view(atColumn: 1) as? BarCellView {
+                configure(cell, listRow)
+            }
+            // "En büyük" sözü de taşınır / The word "largest" moves along
+            (view.view(atColumn: 0) as? NameCellView)?.speak(spoken(listRow))
         }
     }
 
@@ -284,23 +296,30 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
     }
 
     private func returnPressed() {
-        guard let id = selectedID else {
-            return
-        }
-        if case .revealInFinder(let folder) = browser.activate(id) {
+        if case .revealInFinder(let folder) = browser.activate(browser.selection) {
             reveal(folder)
         }
     }
 
-    @objc private func clicked() {
-        // Çift tıklamanın ikinci tıklaması yeni bir sayfa açmaz
-        // The second click of a double click does not open another page
-        guard let item = outline.item(atRow: outline.clickedRow) as? OutlineItem,
-            case .group(let folder) = item.id, (NSApp.currentEvent?.clickCount ?? 1) == 1
+    /// Grup satırının her tıklaması 100 öğe daha getirir, hızlı art arda olanlar da. İlk
+    /// tıklama satırı kaydırır; aynı yere gelen ikincisi altına giren klasörü açmaz.
+    ///
+    /// Every click on a group row lists 100 more, also in quick succession. The first click moves
+    /// the row; a second one in the same place does not open the folder that moved under it.
+    private func click(row: Int, clickCount: Int) -> Bool {
+        guard let item = outline.item(atRow: row) as? OutlineItem,
+            case .group(let folder) = item.id
         else {
-            return
+            let isSecondHalf = clickedGroup && clickCount > 1
+            if !isSecondHalf {
+                clickedGroup = false
+            }
+            return isSecondHalf
         }
+        clickedGroup = true
+        browser.select(item.id)
         browser.showMore(in: folder)
+        return true
     }
 
     @objc private func doubleClicked() {
@@ -310,6 +329,16 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
             return
         }
         browser.setExpanded(node, !browser.expanded.contains(node))
+    }
+
+    /// Komut tuşuyla tıklamak seçimi kaldırmaz: panel ve tuşlar hep bir satıra bağlıdır
+    /// A Command-click does not deselect: the panel and the keys always belong to a row
+    func outlineView(
+        _ outlineView: NSOutlineView,
+        selectionIndexesForProposedSelection proposedSelectionIndexes: IndexSet
+    ) -> IndexSet {
+        proposedSelectionIndexes.isEmpty
+            ? outlineView.selectedRowIndexes : proposedSelectionIndexes
     }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {

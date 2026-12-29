@@ -46,15 +46,16 @@ private struct Catalog: Decodable {
 /// Her durum bir kez; yeni bir durum eklenince `switch` derlenmez
 /// Every case once; adding a case stops the `switch` from compiling
 private let problems: [Problem] = [
-    .notAFolder, .folderGone, .diskEjected, .networkVolume, .memoryLimit, .stuckWorkers,
-    .downloadsNotOff, .cannotOpen(code: 1), .scanFailed(code: 1), .emptyFolder,
+    .notAFolder, .folderGone, .diskEjected, .diskRenamed, .networkVolume,
+    .memoryLimit, .stuckWorkers, .downloadsNotOff, .cannotOpen(code: 1), .scanFailed(code: 1),
+    .emptyFolder,
     .permissionDenied, .privacyDenied, .unreadable, .notDownloaded,
 ]
 
 private func isListed(_ problem: Problem) -> Bool {
     switch problem {
-    case .notAFolder, .folderGone, .diskEjected, .networkVolume, .memoryLimit, .stuckWorkers,
-        .downloadsNotOff, .cannotOpen, .scanFailed, .emptyFolder, .permissionDenied,
+    case .notAFolder, .folderGone, .diskEjected, .diskRenamed, .networkVolume, .memoryLimit,
+        .stuckWorkers, .downloadsNotOff, .cannotOpen, .scanFailed, .emptyFolder, .permissionDenied,
         .privacyDenied, .unreadable, .notDownloaded:
         problems.contains(problem)
     }

@@ -91,9 +91,14 @@ final class NameCellView: NSTableCellView {
         state.stringValue = states.joined(separator: " · ")
         state.isHidden = states.isEmpty
         showButton(isGroup && !row.canShowMore)
-        name.setAccessibilityLabel(spoken)
+        speak(spoken)
         state.setAccessibilityElement(false)
         needsLayout = true
+    }
+
+    /// VoiceOver'ın satır için okuduğu / What VoiceOver reads for the row
+    func speak(_ text: String) {
+        name.setAccessibilityLabel(text)
     }
 
     private func showButton(_ isShown: Bool) {
@@ -114,8 +119,9 @@ final class NameCellView: NSTableCellView {
         finder = button
     }
 
-    /// Dar yerde ad ortadan kısalır; durum yazısı satırın yarısına dek tam kalır
-    /// In a narrow row the name shortens in the middle; the state stays whole up to half of it
+    /// Dar yerde önce durum yazısı sondan kısalır, satırın üçte birine dek; sonra ad ortadan
+    /// In a narrow row the state gives way first, from its end, down to a third of the row; then
+    /// the name, in the middle
     override func layout() {
         super.layout()
         let buttonSize = finder?.fittingSize ?? .zero
@@ -128,15 +134,22 @@ final class NameCellView: NSTableCellView {
         func fullWidth(_ field: NSTextField) -> CGFloat {
             (field.cell?.cellSize.width ?? 0).rounded(.up)
         }
-        let stateWidth = state.isHidden ? 0 : min(fullWidth(state), available / 2)
-        let stateSpace = state.isHidden ? 0 : stateWidth + Self.spacing
+        let leftByName = available - fullWidth(name) - Self.spacing
+        // Düğmeli grup satırında sayı yazıdan önce gelir; durumu desen ve "en az" da söyler
+        // On a group row with the button the count comes before the words; the pattern and
+        // "at least" tell the state too
+        let isDropped = finder != nil && leftByName < fullWidth(state)
+        let stateWidth =
+            state.isHidden || isDropped ? 0 : min(fullWidth(state), max(leftByName, available / 3))
+        let stateSpace = stateWidth == 0 ? 0 : stateWidth + Self.spacing
         let nameSize = name.intrinsicContentSize
         let nameWidth = min(fullWidth(name), max(available - stateSpace, 0))
         let y = ((bounds.height - nameSize.height) / 2).rounded()
         name.frame = NSRect(x: 2, y: y, width: nameWidth, height: nameSize.height)
 
         var x = name.frame.maxX + Self.spacing
-        if !state.isHidden {
+        state.frame = .zero
+        if stateWidth > 0 {
             let baseline = y + name.lastBaselineOffsetFromBottom
             state.frame = NSRect(
                 x: x, y: baseline - state.lastBaselineOffsetFromBottom, width: stateWidth,

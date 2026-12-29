@@ -1,3 +1,4 @@
+import Observation
 import ScanCore
 import Testing
 
@@ -175,7 +176,62 @@ private func names(_ browser: BrowserModel, _ folder: NodeID) -> [String] {
     browser.reveal(tree.node("z"))
 
     #expect(browser.selection == .group(folder: tree.root))
-    #expect(browser.grouping(of: tree.root).items.count == 2_000)
+    // Satır gösterilemiyorsa gruptan boşuna listelenmez
+    // Nothing is listed from the group when the row cannot be shown anyway
+    #expect(browser.pageCount(of: tree.root) == 0)
+}
+
+@MainActor @Test func revealingAFarItemListsThePagesUpToIt() {
+    // Eşit boyutlar ada göre: 1.000. ad onuncu sayfadadır
+    // Equal sizes go by name: the 1,000th name is on the tenth page
+    let tree = MadeUpTree(smallFiles(1_500))
+    let browser = model(tree)
+    let target = tree.node("small 00999")
+
+    browser.reveal(target)
+
+    #expect(browser.selection == .item(target))
+    #expect(browser.pageCount(of: tree.root) == 10)
+    #expect(browser.grouping(of: tree.root).items.count == 1_005)
+}
+
+@MainActor @Test func aGroupWithAnUnreadItemSaysThatItsSizeIsALowerBound() {
+    let locked = MadeUpTree.Item.folder("locked", [.privacyDenied, .sizeIsLowerBound])
+    let tree = MadeUpTree([
+        .folder("partial", [.sizeIsLowerBound], smallFiles(40) + [locked]),
+        .folder(
+            "shown", [.sizeIsLowerBound],
+            smallFiles(40) + [.folder("big", [.sizeIsLowerBound], [.file("x", 5_000_000)])]),
+    ])
+    let browser = model(tree)
+
+    let partial = browser.row(.group(folder: tree.node("partial")))
+    #expect(partial.isLowerBound)
+    #expect(partial.states == [.partlyRead])
+    browser.select(.group(folder: tree.node("partial")))
+    #expect(browser.detail.selectedGroup?.isLowerBound == true)
+
+    // Eksik öğe ayrı satırdaysa grup tamdır / With the unread item on its own row, the group
+    // is complete
+    let shown = browser.row(.group(folder: tree.node("shown")))
+    #expect(!shown.isLowerBound)
+    #expect(shown.states.isEmpty)
+}
+
+@MainActor @Test func thePanelHearsOfMoreItemsListedFromTheSelectedGroup() async {
+    let tree = MadeUpTree(smallFiles(500))
+    let browser = model(tree)
+    browser.select(.group(folder: tree.root))
+
+    await confirmation { changed in
+        withObservationTracking {
+            _ = browser.detail
+        } onChange: {
+            changed()
+        }
+        browser.showMore(in: tree.root)
+    }
+    #expect(browser.detail.selectedGroup?.count == 395)
 }
 
 @MainActor @Test func openingAChartGroupKeepsTheFolderSelectedAndScrolls() {

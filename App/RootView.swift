@@ -13,7 +13,7 @@ struct RootView: View {
 
     var body: some View {
         screen
-            .frame(minWidth: 820, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity)
+            .frame(minWidth: 900, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity)
             .background(Palette.background.color)
             .overlay {
                 if isDropTargeted {
@@ -24,12 +24,15 @@ struct RootView: View {
                 }
             }
             .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+                // Tarama sürerken bırakılan alınmaz / Nothing is taken while a scan runs
+                guard !session.isScanning else {
+                    return false
+                }
                 // Okuma bırakma sürerken başlar / Loading starts while the drop is still there
                 let access = DroppedLocationAccess(providers: providers)
                 Task { await session.drop(access) }
                 return true
             }
-            .task { await session.refreshDisks() }
             .onReceive(mounts(NSWorkspace.didUnmountNotification)) { notification in
                 if let url = notification.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL {
                     session.volumeDidUnmount(url.path(percentEncoded: false))
@@ -37,7 +40,20 @@ struct RootView: View {
                 refresh()
             }
             .onReceive(mounts(NSWorkspace.didMountNotification)) { _ in refresh() }
-            .onReceive(mounts(NSWorkspace.didRenameVolumeNotification)) { _ in refresh() }
+            .onReceive(mounts(NSWorkspace.didRenameVolumeNotification)) { notification in
+                let info = notification.userInfo
+                let old = info?[NSWorkspace.oldVolumeURLUserInfoKey] as? URL
+                if let old, old != info?[NSWorkspace.volumeURLUserInfoKey] as? URL {
+                    session.volumeDidRename(from: old.path(percentEncoded: false))
+                }
+                refresh()
+            }
+            // Başka uygulamada açılan ya da silinen dosyalar rakamları değiştirir
+            // Files added or removed elsewhere change the figures
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: NSApplication.didBecomeActiveNotification)
+            ) { _ in refresh() }
     }
 
     @ViewBuilder
@@ -47,13 +63,18 @@ struct RootView: View {
             StartView(
                 disks: session.disks,
                 scan: { disk in Task { await session.scanDisk(disk) } },
-                chooseFolder: { Task { await session.chooseFolder() } })
+                chooseFolder: { Task { await session.chooseFolder() } }
+            )
+            // Başlangıca her dönüşte rakamlar yenilenir / Fresh figures on every return
+            .task { await session.refreshDisks() }
         case .scanning(let status):
             ScanningView(status: status) { session.cancel() }
         case .browsing(let browser):
             BrowseView(
                 browser: browser, reveal: reveal,
-                backToStart: { session.backToStart() }, rescan: { session.rescan() }
+                backToStart: { session.backToStart() },
+                rescan: session.canRescan ? { session.rescan() } : nil,
+                withdrawChoice: session.isLookingAtChoice ? { session.cancel() } : nil
             )
             // Yeni sonuç yeni bir liste ister / A new result needs a new list
             .id(ObjectIdentifier(browser))

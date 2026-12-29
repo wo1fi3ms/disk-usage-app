@@ -15,6 +15,8 @@ let package = Package(
         .target(name: "VolumeInfo"),
         .target(name: "ScanCore", dependencies: ["FileAccess", "VolumeInfo"]),
         .target(name: "ChartLayout", dependencies: ["ScanCore"]),
+        // Yerel ölçüm aracı; ürün değildir / A local measurement tool; not a product
+        .executableTarget(name: "scan-bench", dependencies: ["FileAccess", "ScanCore"]),
         // Yalnızca testlerin kullandığı fixture üreteci / The fixture generator, used by tests only
         .target(name: "TestSupport", path: "Tests/TestSupport"),
         .testTarget(name: "ChartLayoutTests", dependencies: ["ChartLayout", "ScanCore"]),

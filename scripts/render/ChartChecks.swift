@@ -34,6 +34,9 @@ enum ChartChecks {
             [
                 .folder("Trips", [], [.file("coast.mov", 30_000_000_000)]),
                 .file("concert.mp4", 20_000_000_000),
+                // Açılınca "Caches"ı listenin görünen yerinin altına iter
+                // Opened, it pushes "Caches" below the visible part of the list
+                .folder("Stills", [], (0..<20).map { .file("still \($0)", 1_000_000) }),
             ]),
         .folder("Music", [], [.file("songs", 25_000_000_000)]),
         .folder(
@@ -197,7 +200,10 @@ enum ChartChecks {
 
         // Grup: listede klasörü açar ve en büyük öğesine kaydırır
         // A group: opens its folder in the list and scrolls to its largest item
+        browser.setExpanded(tree.node("Films", "Stills"), true)
         browser.select(.item(caches))
+        update()
+        outline.scrollRowToVisible(0)
         update()
         let group = chart.scene!.elements.firstIndex { $0.role == .group }
         if let group, case .group(_, let rest) = chart.scene!.elements[group].content {
@@ -208,6 +214,9 @@ enum ChartChecks {
                 expect(
                     outline.rows(in: outline.visibleRect).contains(row),
                     "the list did not scroll to the group's largest item")
+                // Baştan görünseydi bu denetim bir şey söylemezdi
+                // Had it been visible from the top, the check above would say nothing
+                expect(outline.visibleRect.minY > 0, "the group's largest item needed no scroll")
             } else {
                 expect(false, "the group's largest item is not listed")
             }
@@ -266,6 +275,17 @@ enum ChartChecks {
             click(index(trips), "the arc of Trips")
             expect(browser.selection == .item(trips), "a click did not select the arc")
             expect(chart.scene?.kind == .ring, "the view changed with the folder")
+            // Yeni açılan bir ekran saklanan görünümle gelir
+            // A screen opened afresh comes up in the stored view
+            let again = BrowseView(
+                browser: BrowserModel(tree: tree, rootName: "Again"), reveal: Reveal { _ in false },
+                backToStart: {}, rescan: {})
+            let (second, secondRoot) = host(
+                AnyView(again), size: CGSize(width: 1100, height: 720), appearance: .aqua)
+            expect(
+                find(ChartView.self, in: secondRoot)?.scene?.kind == .ring,
+                "a new screen did not open in the remembered view")
+            second.contentView = nil
         } else {
             expect(false, "there is no view switch")
         }

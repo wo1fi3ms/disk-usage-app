@@ -264,26 +264,58 @@ private let states = MadeUpTree(
         .folder("Other", [.mountPoint, .otherSystemData], [.file("swap", 12_000_000)]),
     ], flags: [.sizeIsLowerBound])
 
-/// Grafikteki her boyut, listenin satırındaki boyutla aynıdır
-/// Every size in a chart is the size of the list's row
+private func folders(of tree: MadeUpTree) -> [NodeID] {
+    var found = [tree.root]
+    var next = 0
+    while next < found.count {
+        found += tree.children(of: found[next]).filter { tree.flags(of: $0).contains(.directory) }
+        next += 1
+    }
+    return found
+}
+
+/// Grafikteki her boyut ve pay listeninkidir; grup, klasörde tek tek çizilenlerden kalandır
+/// Every size and share in a chart is the list's; a group is what is left of the folder after
+/// the items drawn one by one
 @MainActor @Test(arguments: ChartKind.allCases)
 func aChartNeverDisagreesWithTheList(kind: ChartKind) {
     for tree in [states, disk, crowded] {
         let browser = model(tree)
-        let chart = scene(kind, browser)
-        for element in chart.elements {
-            guard case .item(let node) = element.content else {
-                continue
+        for folder in folders(of: tree) {
+            browser.select(.item(folder))
+            let chart = scene(kind, browser)
+            #expect(chart.folder == folder)
+            for element in chart.elements {
+                switch element.content {
+                case .item(let node):
+                    let row = browser.row(.item(node))
+                    #expect(element.size == row.size)
+                    #expect((element.mark == .unknown) == row.isSizeUnknown)
+                    #expect((element.mark != .exact) == (row.isLowerBound || row.isSizeUnknown))
+                    #expect(element.states == row.states)
+                    #expect(element.share == (element.role == .centre ? nil : row.share))
+                case .group(let owner, let rest):
+                    let drawn = Set(
+                        chart.elements.compactMap { other -> NodeID? in
+                            guard case .item(let node) = other.content,
+                                tree.parent(of: node) == owner
+                            else {
+                                return nil
+                            }
+                            return node
+                        })
+                    let others = tree.children(of: owner).filter { !drawn.contains($0) }
+                    let left = others.reduce(0) { $0 + tree.sizes(of: $1).allocated }
+                    let whole = browser.row(.item(owner)).size
+                    #expect(rest.count == others.count)
+                    #expect(element.size == left)
+                    #expect(element.share == (whole == 0 ? 0 : Double(left) / Double(whole)))
+                }
             }
-            let row = browser.row(.item(node))
-            #expect(element.size == row.size)
-            #expect((element.mark == .unknown) == row.isSizeUnknown)
-            #expect((element.mark != .exact) == row.isLowerBound || row.isSizeUnknown)
-            #expect(element.states == row.states)
+            let row = browser.row(.item(folder))
+            #expect(chart.folderSize == row.size)
+            #expect((chart.folderMark != .exact) == (row.isLowerBound || row.isSizeUnknown))
         }
-        let row = browser.row(.item(chart.folder))
-        #expect(chart.folderSize == row.size)
-        #expect((chart.folderMark == .atLeast) == row.isLowerBound)
     }
 }
 
@@ -457,16 +489,46 @@ func aChangedTreeLeavesNothingThatIsGone(kind: ChartKind) {
     #expect(!after.isSamePicture(as: before))
 }
 
+/// Yazı ölçme sayısı; yerleşim yapıldıysa artar
+/// How often text was measured; it rises when a layout is made
+private final class Measures: Sendable {
+    let count = Mutex(0)
+}
+
 @MainActor @Test func aSceneIsMadeAgainOnlyWhenSomethingChanged() {
     let browser = model(disk)
-    let first = scene(.nodes, browser)
-    browser.setExpanded(disk.node("Films"), true)
-    let second = scene(.nodes, browser)
+    let cache = ChartSceneCache()
+    let measures = Measures()
+    var counted = text
+    counted.measure = { string in
+        measures.count.withLock { $0 += 1 }
+        return CGSize(width: Double(string.count) * 7, height: 15)
+    }
+    /// Sahne ve yeniden kurulup kurulmadığı / The scene, and whether it was made anew
+    func chart(_ size: CGSize = panel) -> (scene: ChartScene, isNew: Bool) {
+        let before = measures.count.withLock { $0 }
+        let scene = cache.scene(
+            .nodes, of: browser, size: size, text: counted, otherDataName: "Other data")
+        return (scene, measures.count.withLock { $0 } != before)
+    }
 
-    // Listede bir klasör açmak resmi değiştirmez / Opening a folder in the list changes nothing
-    #expect(second.isSamePicture(as: first))
+    let first = chart()
+    #expect(first.isNew)
+    #expect(!chart().isNew)
+    // Aynı klasörde seçim değişince kurulmaz / Not for a selection within the same folder
+    browser.select(.item(disk.node("notes.txt")))
+    #expect(!chart().isNew)
+    // Listede bir klasör açmak `revision`'ı artırır ama resmi değiştirmez
+    // Opening a folder in the list raises `revision` but changes nothing in the picture
+    browser.setExpanded(disk.node("Films"), true)
+    let second = chart()
+    #expect(second.isNew)
+    #expect(second.scene.isSamePicture(as: first.scene))
+    #expect(chart(CGSize(width: 500, height: 450)).isNew)
     browser.select(.item(disk.node("Films")))
-    #expect(!scene(.nodes, browser).isSamePicture(as: first))
+    let other = chart(CGSize(width: 500, height: 450))
+    #expect(other.isNew)
+    #expect(!other.scene.isSamePicture(as: first.scene))
 }
 
 // MARK: Görünüm seçimi, panel ve renkler / The view choice, the panel and the colours

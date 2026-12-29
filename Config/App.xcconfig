@@ -1,0 +1,14 @@
+// Ürün adı ve kimliği yalnızca burada durur / The product name and identity live only here
+PRODUCT_NAME = DiskUsage
+PRODUCT_BUNDLE_IDENTIFIER = io.github.wo1fi3ms.disk-usage-app
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+
+MACOSX_DEPLOYMENT_TARGET = 15.0
+SWIFT_VERSION = 6.0
+
+// İmza kimliği ve ekip yok; yalnızca yerel (ad hoc) imza
+// No signing identity or team; local (ad hoc) signing only
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+ENABLE_HARDENED_RUNTIME = YES

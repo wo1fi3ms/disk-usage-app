@@ -2,7 +2,7 @@
 
 A native macOS app that shows what is using your disk space: an expandable list sorted by size, with a half ring chart of the selected folder.
 
-**Status:** early development, nothing to install yet. `disk-usage-app` is a working title.
+**Status:** early development, nothing to install yet. The app opens an empty window. `disk-usage-app` is a working title.
 
 Planned for the first release:
 
@@ -11,6 +11,24 @@ Planned for the first release:
 - Moves items to the Trash only, after confirmation; system locations are blocked
 - No network access and no usage data collection
 - English and Turkish
+
+## Building from source
+
+You need Xcode 27 or later, including its command line tools. No signing identity or developer account is needed.
+
+```sh
+make build   # universal app in build/DerivedData/Build/Products/Release/
+make test    # package tests and tests of the check scripts
+make check   # formatting, translations and personal data
+```
+
+`make format` rewrites Swift files in the project style.
+
+To have `make check` also search for words that must not appear in this repository, such as your own name, put one regular expression per line in `.personal-data-patterns`. The file is ignored by git.
+
+## Layout
+
+See [docs/architecture.md](docs/architecture.md).
 
 ## License
 

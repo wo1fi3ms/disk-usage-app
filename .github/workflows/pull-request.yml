@@ -1,0 +1,109 @@
+name: Pull request
+
+on:
+  pull_request:
+    # converted_to_draft süren koşuyu iptal eder / converted_to_draft cancels a run in progress
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+
+# Varsayılan yetki yok; her iş gerekeni kendisi ister
+# No permissions by default; each job asks for what it needs
+permissions: {}
+
+concurrency:
+  group: pull-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # Her PR'da çalışır, belge değişikliğinde de: belge de veri sızdırabilir
+  # Runs on every PR, docs included: documents can leak data too
+  inspect:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      code: ${{ steps.changes.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Personal data check
+        run: python3 scripts/check_personal_data.py
+
+      - name: Tests of the check scripts
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_*.py'
+
+      # Yalnızca belge değiştiyse derleme atlanır / The build is skipped when only docs changed
+      - name: Detect code changes
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          files="$(git diff --name-only --no-renames "$BASE_SHA...HEAD")"
+          if printf '%s\n' "$files" | grep -qvE '^(docs/.*|[^/]*\.md|LICENSE)$'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: inspect
+    if: ${{ needs.inspect.outputs.code == 'true' }}
+    runs-on: xcode-27
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      # İmajın varsayılanı 27.1 / The image default is 27.1
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Toolchain
+        run: xcodebuild -version
+
+      - name: Format check
+        run: make format-check
+
+      - name: Build and translation check
+        run: make strings-check
+
+      - name: Universal binary and minimum system version
+        run: |
+          app=build/DerivedData/Build/Products/Release/DiskUsage.app
+          lipo "$app/Contents/MacOS/DiskUsage" -verify_arch arm64
+          lipo "$app/Contents/MacOS/DiskUsage" -verify_arch x86_64
+          test "$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")" = "15.0"
+
+      - name: Tests
+        run: make test
+
+  # Zorunlu tek denetim. Atlanan iş GitHub'da geçmiş sayılır, o yüzden sonuçlar burada okunur.
+  # Taslakta ad farklıdır: atlanan "ci-ok", aynı commit'teki kırmızı sonucu yeşile çevirmesin.
+  # The only required check. GitHub counts a skipped job as passed, so results are read here.
+  # A draft gets another name, so a skipped "ci-ok" never turns a red commit green.
+  ci-ok:
+    name: ${{ github.event.pull_request.draft && 'ci-ok (draft)' || 'ci-ok' }}
+    needs: [inspect, build]
+    if: ${{ always() && !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require successful jobs
+        env:
+          INSPECT: ${{ needs.inspect.result }}
+          BUILD: ${{ needs.build.result }}
+          CODE: ${{ needs.inspect.outputs.code }}
+        run: |
+          echo "inspect=$INSPECT build=$BUILD code=$CODE"
+          test "$INSPECT" = success
+          if [ "$CODE" = false ]; then
+            test "$BUILD" = skipped
+          else
+            test "$BUILD" = success
+          fi

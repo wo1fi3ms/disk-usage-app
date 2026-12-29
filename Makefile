@@ -1,0 +1,33 @@
+DERIVED_DATA := build/DerivedData
+APP := $(DERIVED_DATA)/Build/Products/Release/DiskUsage.app
+SWIFT_SOURCES := App Packages/Core/Package.swift Packages/Core/Sources Packages/Core/Tests
+CATALOGS := $(wildcard App/*.xcstrings)
+export PYTHONDONTWRITEBYTECODE := 1
+
+.PHONY: build test check format format-check strings-check personal-data-check
+
+# Evrensel uygulamayı imza kimliği olmadan derler / Builds the universal app without a signing identity
+build:
+	xcodebuild -project App.xcodeproj -scheme App -configuration Release \
+		-derivedDataPath $(DERIVED_DATA) -destination 'generic/platform=macOS' -quiet build
+	@echo "Built $(APP)"
+
+test:
+	swift test --package-path Packages/Core
+	python3 -m unittest discover -s scripts -p 'test_*.py'
+
+check: format-check strings-check personal-data-check
+
+format:
+	xcrun swift-format format --in-place --recursive $(SWIFT_SOURCES)
+
+format-check:
+	xcrun swift-format lint --strict --recursive $(SWIFT_SOURCES)
+
+# Koddaki metinleri derleyiciden alır, bu yüzden önce derler / Takes the strings from the compiler, so it builds first
+strings-check: build
+	python3 scripts/check_translations.py $(CATALOGS) \
+		--stringsdata $(DERIVED_DATA)/Build/Intermediates.noindex/App.build
+
+personal-data-check:
+	python3 scripts/check_personal_data.py

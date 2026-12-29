@@ -229,7 +229,7 @@ func chartPictures() -> [Picture] {
     let ordinary = ordinaryDisk()
     let states = statesDisk()
     let edge = edgeDisk()
-    let product = CGSize(width: 1100, height: 720)
+    let product = CGSize(width: 1280, height: 800)
     let smallest = CGSize(width: 900, height: 520)
     let wide = CGSize(width: 2000, height: 1100)
     var pictures: [Picture] = []

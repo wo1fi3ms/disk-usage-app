@@ -143,7 +143,10 @@ public struct TreeScanner: Sendable {
             node.flags.insert(.special)
         }
         if entry.errorCode != 0 {
+            // Boyut okunamadı; `.notLocal` da olsa toplam eksiktir
+            // The size was not read; the total is incomplete even when it is `.notLocal`
             node.flags.formUnion(flags(forError: entry.errorCode))
+            node.flags.insert(.sizeIsLowerBound)
             return node
         }
         if entry.inode == nil || entry.objectType == nil {

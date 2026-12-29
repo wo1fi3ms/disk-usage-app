@@ -240,10 +240,19 @@ private let fileName = Array("a.txt".utf8) + [0]
         entry.objectType = 2
         let node = TreeScanner.node(for: entry, parentDevice: 3)
 
-        #expect(node.flags == [.directory, flag])
+        #expect(node.flags == [.directory, flag, .sizeIsLowerBound])
         #expect(node.device == 3)
         #expect(node.sizes == NodeSizes(allocated: 0, logical: 0))
     }
+}
+
+/// Türü bilinmeyen öğe bir klasörün tamamı olabilir / An untyped item may be a whole folder
+@Test func anErroredEntryWithoutATypeLeavesItsSizeOpen() {
+    var entry = BulkEntry()
+    entry.errorCode = EDEADLK
+    let node = TreeScanner.node(for: entry, parentDevice: 1)
+
+    #expect(node.flags == [.special, .notLocal, .sizeIsLowerBound])
 }
 
 @Test func mapsFlagsAndSizesOfAnEntry() {

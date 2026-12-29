@@ -1,0 +1,274 @@
+#!/bin/bash -p
+# CI'ın derlediği imzasız uygulamayı imzalar, Apple'a onaylatır ve taslak release'e ekler.
+# Sahip bunu etiketin yeni bir kopyasından, kendi terminalinde çalıştırır. Release'i yayınlamaz.
+# Parola istemez, almaz ve görmez: anahtar zincirini `security` kendi sorusuyla açar.
+#
+# Signs the unsigned app built by CI, has Apple notarize it and adds it to the draft release.
+# The owner runs it in their own terminal, from a fresh clone of the tag. It never publishes.
+# It never asks for, takes or sees a password: `security` unlocks the keychain with its own prompt.
+#
+#   scripts/sign-release.sh <tag>
+#
+# Yerel ayar, depo dışında: ~/.config/release-signing/config (docs/releasing.md)
+# Local settings, outside the repository: ~/.config/release-signing/config (docs/releasing.md)
+set -euo pipefail
+
+# Araçlar önce sistemden bulunur; kabuktan gelen değişkenler araçlara geçmez
+# Tools are found in the system folders first; variables of the calling shell do not reach them
+TOOL_PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
+while IFS= read -r variable; do
+    case "$variable" in
+        HOME | USER | LOGNAME | TERM | TMPDIR | LANG) ;;
+        *) unset "$variable" ;;
+    esac
+done < <(compgen -e)
+export PATH="$TOOL_PATH"
+
+OWNER="wo1fi3ms"
+settings="$HOME/.config/release-signing/config"
+signed_record="$HOME/.config/release-signing/signed-commits"
+
+fail() { echo "Stopped: $1" >&2; exit 1; }
+step() { printf '\n== %s\n' "$1"; }
+confirm() {
+    local answer
+    printf '%s\n> ' "$1"
+    IFS= read -r answer || fail "not confirmed"
+    [ "$answer" = "$2" ] || fail "not confirmed"
+}
+
+keychain=""
+opened=no
+child=""
+work=""
+
+# Her çıkışta önce zincir kilitlenir; ikinci bir Ctrl+C bunu kesemez
+# On every way out the keychain is locked first; a second Ctrl+C cannot interrupt that
+lock_keychain() {
+    [ "$opened" = yes ] || return 0
+    trap '' INT TERM HUP
+    if security lock-keychain "$keychain"; then
+        opened=no
+        echo "The signing keychain is locked."
+    else
+        echo "WARNING: the signing keychain could NOT be locked. Lock it now in Keychain Access." >&2
+        return 1
+    fi
+}
+stop_on_signals() {
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
+}
+finish() {
+    local status=$?
+    trap '' INT TERM HUP
+    lock_keychain || status=1
+    [ -z "$child" ] || kill "$child" 2> /dev/null || true
+    [ -z "$work" ] || rm -rf "$work"
+    exit "$status"
+}
+trap finish EXIT
+stop_on_signals
+
+# Arka planda bekler ki TERM ve HUP da hemen işlensin / Waits in the background so that TERM and HUP act at once
+run_waiting() {
+    local status=0
+    "$@" &
+    child=$!
+    wait "$child" || status=$?
+    child=""
+    return "$status"
+}
+
+json_value() {
+    python3 -I -c 'import json, sys
+value = json.load(open(sys.argv[1])).get(sys.argv[2])
+print("" if value is None else value)' "$1" "$2"
+}
+
+[ $# -eq 1 ] || { echo "usage: $0 <tag>" >&2; exit 2; }
+[ -t 0 ] || fail "run this in a terminal"
+tag=$1
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+
+step "Local settings"
+[ -f "$settings" ] || fail "$settings is missing; see docs/releasing.md"
+[ "$(stat -f %u "$settings")" = "$(id -u)" ] || fail "the settings file belongs to someone else"
+[ $((8#$(stat -f %Lp "$settings") & 8#22)) -eq 0 ] || fail "others can write to the settings file"
+identity="" team="" notary_profile=""
+# Dosya çalıştırılmaz, satır satır okunur / The file is read line by line, never executed
+while IFS='=' read -r key value || [ -n "$key" ]; do
+    case "$key" in
+        "" | \#*) ;;
+        IDENTITY_SHA1) identity=$value ;;
+        TEAM) team=$value ;;
+        KEYCHAIN) keychain=$value ;;
+        NOTARY_PROFILE) notary_profile=$value ;;
+        *) fail "unknown line in the settings file; it must hold no password" ;;
+    esac
+done < "$settings"
+[[ "$identity" =~ ^[A-F0-9]{40}$ ]] || fail "IDENTITY_SHA1 must be the 40 characters of the certificate's SHA-1"
+[[ "$team" =~ ^[A-Z0-9]{10}$ ]] || fail "TEAM must be the 10 characters of the team id"
+[[ "$notary_profile" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || fail "NOTARY_PROFILE is missing or not valid"
+[[ "$keychain" = /*.keychain-db ]] && [ -f "$keychain" ] || fail "KEYCHAIN must be the full path of a .keychain-db file"
+[ "$(basename "$keychain")" != login.keychain-db ] || fail "use a separate keychain, not the login keychain"
+echo "ok"
+
+step "Tag and commit"
+[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || fail "the tag must look like v1.2.3 or v1.2.3-rc.1"
+[ -z "$(git status --porcelain --untracked-files=all --ignored)" ] ||
+    fail "this copy has changed or extra files; use a fresh clone of the tag"
+repository="$OWNER/$(python3 -I scripts/release_info.py | sed -n 's/^slug=//p')"
+url="https://github.com/$repository"
+# Yerel etiket değil, GitHub'daki etiket ve `main` esastır / The tag and `main` on GitHub count, not local ones
+remote_tag=$(git -c credential.helper= ls-remote "$url" "refs/tags/$tag" "refs/tags/$tag^{}" | tail -1 | cut -f1)
+[ -n "$remote_tag" ] || fail "tag $tag is not on GitHub"
+[ "$remote_tag" = "$(git rev-parse HEAD)" ] || fail "this copy is not at the commit of tag $tag on GitHub"
+git -c credential.helper= fetch --quiet --no-tags "$url" refs/heads/main
+main=$(git rev-parse FETCH_HEAD)
+facts=$(python3 -I scripts/release_info.py --tag "$tag" --repository "$repository" --main "$main")
+fact() { printf '%s\n' "$facts" | sed -n "s/^$1=//p"; }
+commit=$(git rev-parse HEAD)
+name=$(fact name)
+unsigned=$(fact unsigned_archive)
+signed=$(fact signed_archive)
+echo "$tag is commit $commit, on main"
+
+# Tam bir release, taslak ve henüz imzalı dosyasız olmalı
+# There must be exactly one release: a draft, without the signed file so far
+check_draft() {
+    local releases assets
+    releases=$(gh api --paginate "repos/$repository/releases?per_page=100" \
+        --jq ".[] | select(.tag_name == \"$tag\") | \"\(.draft) \(.id)\"")
+    [[ "$releases" =~ ^true\ [0-9]+$ ]] || fail "there must be exactly one release for $tag, and it must be a draft"
+    assets=$(gh api "repos/$repository/releases/${releases#true }" --jq '.assets[].name')
+    if printf '%s\n' "$assets" | grep -Fxq "$signed"; then
+        fail "the draft already has $signed; delete it there first if you want to sign again"
+    fi
+}
+
+step "Unsigned build"
+work=$(mktemp -d)
+check_draft
+gh release download "$tag" --repo "$repository" --pattern "$unsigned" --dir "$work"
+archive="$work/$unsigned"
+[ -f "$archive" ] || fail "the draft has no $unsigned"
+# Kanıt: bu dosyayı bu deponun release.yml'i, bu etiketten ve bu commit'ten GitHub'ın makinesinde derledi
+# Proof: release.yml of this repository built this file from this tag and commit on a machine of GitHub
+gh attestation verify "$archive" --repo "$repository" \
+    --cert-identity "$url/.github/workflows/release.yml@refs/tags/$tag" \
+    --source-ref "refs/tags/$tag" --source-digest "$commit" --deny-self-hosted-runners > /dev/null ||
+    fail "the attestation does not match"
+echo "attestation ok: $repository, release.yml, $tag"
+
+ditto -x -k "$archive" "$work/app"
+app="$work/app/$name.app"
+[ "$(ls -A "$work/app")" = "$name.app" ] || fail "the archive must hold $name.app and nothing else"
+[ "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = "$(fact bundle_id)" ] ||
+    fail "the app has another identifier"
+[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$(fact app_version)" ] ||
+    fail "the app has another version"
+python3 -I scripts/code_order.py "$app" > "$work/order"
+while IFS= read -r -d '' item; do
+    # Yetkiler imzada sessizce kaybolmasın: bugün hiç yok / Entitlements must not get lost in silence: there are none today
+    codesign --display --entitlements - --xml "$item" > "$work/entitlements" 2> /dev/null ||
+        fail "code without a signature from the build: ${item#"$work/app/"}"
+    [ ! -s "$work/entitlements" ] || fail "entitlements this script does not know: ${item#"$work/app/"}"
+done < "$work/order"
+
+step "Review"
+# Başlangıç, bu Mac'te en son imzalanan commit'tir; GitHub'daki etiketler sahipten habersiz atılmış olabilir
+# The start is the last commit signed on this Mac; tags on GitHub may exist without the owner's knowledge
+base=""
+distance=""
+if [ -f "$signed_record" ]; then
+    while read -r recorded_tag recorded_commit; do
+        [[ "$recorded_commit" =~ ^[0-9a-f]{40}$ ]] || continue
+        [ "$recorded_commit" != "$commit" ] || continue
+        git merge-base --is-ancestor "$recorded_commit" HEAD 2> /dev/null || continue
+        ahead=$(git rev-list --count "$recorded_commit..HEAD")
+        if [ -z "$distance" ] || [ "$ahead" -lt "$distance" ]; then
+            base=$recorded_commit distance=$ahead base_tag=$recorded_tag
+        fi
+    done < "$signed_record"
+fi
+if [ -n "$base" ]; then
+    echo "Last release signed on this Mac: $base_tag, commit $base"
+    echo "Commits since then: $distance"
+else
+    echo "No earlier release was signed on this Mac, so the whole source is new."
+    base=$(git hash-object -t tree /dev/null)
+fi
+git diff --no-ext-diff --shortstat "$base" HEAD
+hidden=$(git diff --no-ext-diff --numstat "$base" HEAD | sed -n $'s/^-\t-\t//p')
+[ -z "$hidden" ] || printf 'Files a diff does not show; open them one by one:\n%s\n' "$hidden"
+echo "Read it in another window, from this folder:"
+echo "    git diff --no-ext-diff --no-textconv $base HEAD"
+echo "Close every coding agent and every program you do not need before you go on."
+confirm "If you have read ALL of it, type the tag ($tag):" "$tag"
+
+step "Signing"
+echo "macOS asks for the keychain password. When it asks about codesign, choose Allow, never Always Allow."
+# Önce kilitlenir ki parola her seferinde sorulsun / Locked first, so that the password is asked every time
+security lock-keychain "$keychain"
+# Ctrl+Z zinciri açık bırakırdı / Ctrl+Z would leave the keychain open
+trap '' TSTP
+opened=yes
+security unlock-keychain "$keychain"
+while IFS= read -r -d '' item; do
+    echo "signing ${item#"$work/app/"}"
+    codesign --force --sign "$identity" --keychain "$keychain" --options runtime --timestamp \
+        --preserve-metadata=identifier "$item"
+done < "$work/order"
+codesign --verify --deep --strict "$app"
+
+step "Notarization"
+pack() { ditto -c -k --norsrc --noextattr --keepParent "$app" "$1"; }
+pack "$work/submission.zip"
+submitted=0
+run_waiting xcrun notarytool submit "$work/submission.zip" --wait --output-format json \
+    --keychain-profile "$notary_profile" --keychain "$keychain" > "$work/submission.json" || submitted=$?
+submission=$(json_value "$work/submission.json" id 2> /dev/null || true)
+[[ "$submission" =~ ^[0-9a-fA-F-]{36}$ ]] || fail "Apple did not take the submission (exit $submitted)"
+run_waiting xcrun notarytool log "$submission" "$work/log.json" \
+    --keychain-profile "$notary_profile" --keychain "$keychain" > /dev/null ||
+    fail "the log of submission $submission could not be read"
+# Bundan sonrası anahtar istemez / Nothing after this needs the key
+lock_keychain
+stop_on_signals
+
+verdict=$(json_value "$work/log.json" status)
+issues=$(json_value "$work/log.json" issues)
+echo "Apple's answer: $verdict"
+if [ "$verdict" != Accepted ] || { [ -n "$issues" ] && [ "$issues" != "[]" ]; }; then
+    cat "$work/log.json"
+fi
+[ "$verdict" = Accepted ] && [ "$submitted" -eq 0 ] || fail "the app was not notarized"
+if [ -n "$issues" ] && [ "$issues" != "[]" ]; then
+    confirm "Apple accepted the app with the remarks above. To go on, type: continue" continue
+fi
+
+step "Final archive"
+xcrun stapler staple "$app"
+pack "$work/$signed"
+# Denetim, kullanıcıya gidecek ZIP'ten yapılır / The checks run on the ZIP that users will get
+scripts/check-signed-zip.sh "$work/$signed" "$team"
+ditto -x -k "$work/$signed" "$work/final"
+assessment=$(spctl --assess --type execute --verbose=2 "$work/final/$name.app" 2>&1) ||
+    fail "Gatekeeper refuses the app: $assessment"
+printf '%s\n' "$assessment" | grep -Fxq "source=Notarized Developer ID" ||
+    fail "Gatekeeper does not see a notarized app"
+echo "Gatekeeper accepts the app."
+
+step "Upload"
+check_draft
+digest=$(shasum -a 256 "$work/$signed" | cut -d ' ' -f 1)
+gh release upload "$tag" "$work/$signed" --repo "$repository"
+printf '%s %s\n' "$tag" "$commit" >> "$signed_record"
+echo
+echo "$signed is in the draft. Nothing was published."
+echo "SHA-256: $digest"
+echo "Compare this with the value on the release page, then publish the release there yourself:"
+echo "    $url/releases"

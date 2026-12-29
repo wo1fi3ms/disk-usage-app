@@ -263,6 +263,9 @@ private func leaseOfFolder(_ fixture: FixtureTree, _ relative: String) -> Access
     let local = try sizes("cloud-file", in: tree)
     #expect(local.logical == 20_000)
     #expect(tree.sizes(of: tree.root) == local)
+    // Boşalacak alan sorulunca da açılmaz / Not opened when asked for freed space either
+    let folder = try #require(node("cloud-folder", in: tree))
+    #expect(try scanner.freedSpaceLowerBound(of: folder, in: tree, lease: lease(fixture)) == 0)
 }
 
 @Test func packagesAreMarkedAndStillListed() throws {

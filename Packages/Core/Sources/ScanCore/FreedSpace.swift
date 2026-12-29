@@ -65,13 +65,14 @@ extension TreeScanner {
     /// Seçilen öğe (klasörse altıyla birlikte) kaldırılınca gerçekten en az ne kadar yer
     /// boşalacağını diskten okur. Klonların ve anlık görüntülerin tuttuğu bloklar, başka yerde
     /// bağı kalan dosyalar ve okunamayan klasörler sayılmaz. Özel boyut yalnızca veri çatalını
-    /// kapsadığı için sıkıştırılmış ve kaynak çatallı dosyalar eksik sayılır. Bağlama noktası 0
-    /// verir. `lease` ağacın taradığı konum olmalıdır.
+    /// kapsadığı için sıkıştırılmış ve kaynak çatallı dosyalar eksik sayılır. Bağlama noktası ve
+    /// yerelde olmayan klasör 0 verir. `lease` ağacın taradığı konum olmalıdır.
     ///
     /// Reads from disk the least space really freed when the chosen item (with what is below it)
     /// is removed. Blocks held by clones or snapshots, files with a link left elsewhere and
     /// unreadable folders do not count. The private size covers the data fork only, so
-    /// compressed files and resource forks are under-counted. A mount point gives 0. `lease`
+    /// compressed files and resource forks are under-counted. A mount point and a folder that is
+    /// not local give 0. `lease`
     /// must be the location the tree was scanned from.
     public func freedSpaceLowerBound(
         of node: NodeID, in tree: ScanTree, lease: AccessLease
@@ -88,7 +89,9 @@ extension TreeScanner {
         }
         chain.reverse()
         let flags = tree.flags(of: node)
-        if flags.contains(.mountPoint) {
+        // Bağlama noktası geçilmez, yerelde olmayan klasör açılmaz
+        // A mount point is not crossed, a folder that is not local is not opened
+        if flags.contains(.mountPoint) || flags.isSuperset(of: [.directory, .notLocal]) {
             return 0
         }
 

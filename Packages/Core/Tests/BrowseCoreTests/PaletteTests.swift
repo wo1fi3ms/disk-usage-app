@@ -54,3 +54,16 @@ private func ratio(_ tone: Tone, _ appearance: Appearance) -> Double {
         #expect(Palette.contrast(button, 0xFFFFFF) >= 4.5, "\(appearance.name)")
     }
 }
+
+/// Seçili satırın dolgusu çubukları soldurmaz / The fill of a selected row does not fade the bars
+@Test func theBarsStandOutOnASelectedRowToo() {
+    for appearance in appearances {
+        let row = Palette.composite(
+            appearance.value(Palette.selection),
+            over: appearance.value(Palette.background).rgb)
+        for tone in [Palette.item, Palette.largest] {
+            #expect(
+                Palette.contrast(appearance.value(tone).rgb, row) >= 3, "\(appearance.name)")
+        }
+    }
+}

@@ -6,22 +6,23 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 
 | Part | Contents |
 |---|---|
-| `App/` | Thin SwiftUI app target: one window and the string catalog (English and Turkish). It does not scan yet |
-| `Packages/Core`, `FileAccess` | Location selection with the system open panel, and the access lease |
+| `App/` | The app: start, scanning, result and error screens, the outline list, the detail panel and the string catalog (English and Turkish) |
+| `Packages/Core`, `BrowseCore` | What the screens show and do, without views: session and scan state, the list's rows and selection, error and item states, colour tones |
+| `Packages/Core`, `FileAccess` | Location selection (system open panel, a dropped folder, a listed disk) and the access lease |
 | `Packages/Core`, `ScanCore` | Scan tree, read-only tree interface, directory reader and worker pool, progress and cancellation, size rules, the two passes over the start-up disk, volume figures, size formatting |
-| `Packages/Core`, `VolumeInfo` | Mount table, used space and purgeable estimate of a volume |
-| `Packages/Core`, `ChartLayout` | Grouping rule, node and half ring layouts, hit testing. No drawing; the app does not use it yet |
+| `Packages/Core`, `VolumeInfo` | Mount table, the local disks of the start screen, used space and purgeable estimate of a volume |
+| `Packages/Core`, `ChartLayout` | Grouping rule, node and half ring layouts, hit testing. No drawing; the app uses the grouping rule only |
 | `Packages/Core`, `TrashCore` | Trash policy, checks before and after a move, Trash service, overlay for moved items. The app does not use it yet |
 | `Packages/Core`, `scan-bench` | Local command-line tool that times a scan. Not part of the app, not shipped |
 | `Packages/Core/Tests` | Tests and the fixture generator (`TestSupport`, not part of any product) |
 | `Config/App.xcconfig` | Product name, bundle identifier, version and deployment target |
-| `scripts/` | Translation check and personal data check |
+| `scripts/` | Translation check, personal data check and the screen rendering tool |
 
 `App.xcodeproj` uses a file-system-synchronized folder for `App/`, so adding a file there does not change the project file.
 
 ## Access boundary
 
-Everything that reads files (scan, freed space, volume measurement) takes an `AccessLease`, never a path or URL. `VolumeInfo` is below that line: it takes mount point paths and reads figures of mounted volumes, and lists no files. Outside the package a lease can only come from a `LocationAccess`, whose implementation today is the system open panel. A released lease is refused, also by a scan that is already running. Every scan worker holds the lease: after a release the access itself ends only when the last holder has left, so it is not withdrawn under a worker that is inside a system call (in the direct build there is nothing to withdraw). The package has a `package`-level factory, used by the tests and by `scan-bench`.
+Everything that reads files (scan, freed space, volume measurement) takes an `AccessLease`, never a path or URL. `VolumeInfo` is below that line: it takes mount point paths and reads figures of mounted volumes, and lists no files. Outside the package a lease can only come from a `LocationAccess`: the system open panel, or an item dropped on the window. A third one, for the scan button of a listed disk, can only be made inside the package. A released lease is refused, also by a scan that is already running. Every scan worker holds the lease: after a release the access itself ends only when the last holder has left, so it is not withdrawn under a worker that is inside a system call (in the direct build there is nothing to withdraw). The package has a `package`-level factory, used by the tests and by `scan-bench`.
 
 ## Scan tree
 
@@ -82,7 +83,7 @@ A scan uses at most 8 workers on threads of its own, not on Swift's shared pool.
 
 `TreeScanner.start` returns a `Scan` at once: a number, a stream of `ScanProgress` values, `tree()` to await the result and `cancel()`. `TreeScanner.scan` is the same scan for a caller that wants to block.
 
-- Progress carries the scan number, the items and allocated bytes found, one of the folders being read and, for a whole volume, the used space before the scan. An approximate percentage is the found bytes over that space; a folder scan has none. At most 10 values a second are published and only the newest is kept.
+- Progress carries the scan number, the items and allocated bytes found, one of the folders being read, whether the results are being merged and, for a whole volume, the used space before the scan. An approximate percentage is the found bytes over that space; a folder scan has none. At most 10 values a second are published and only the newest is kept.
 - `cancel()` waits for nothing: unless the scan had already finished, the result is `.cancelled` when it returns. Workers look at the flag at every folder and every batch. A worker inside a system call frees its memory and leaves when the call returns; whatever it brings is discarded.
 - Workers of cancelled or failed scans that have not left count as stuck. With more than 16 of them a new scan is refused (`.tooManyStuckWorkers`).
 
@@ -122,7 +123,7 @@ The recorded identity can differ from what `lstat` reports in two places:
 
 `ChartLayout` is pure code over `TreeReading`: the same content gives the same result. It uses allocated sizes, returns roles (never colours) and uses coordinates with the origin at the top left.
 
-**Grouping** (`FolderGrouping`), shared by both charts and the list to come:
+**Grouping** (`FolderGrouping`), shared by the list and both charts:
 
 - With 20 items or fewer, all are separate.
 - With more, an item is separate if it is at least 1 % of the folder and at least 1,000,000 bytes; at most 20. If fewer than 5 pass, the 5 largest are separate anyway.
@@ -171,16 +172,39 @@ The path is read back from the open descriptor of the parent folder. To be block
 
 Tests make real moves only inside disk images they mount themselves, after checking that the Trash of the image is inside the image. Everything else uses a stand-in.
 
+## Screens
+
+The app turns downloading of dataless (iCloud) files off at launch, before anything is read. It does not link `TrashCore`: nothing in it can move or delete a file.
+
+**Session** (`SessionModel`): one window that shows the start screen, a running scan, the result or an error.
+
+- The start screen lists the local disks that are browsable, with used, free and purgeable space, and says when a disk is view only (not APFS or HFS+, or read only and not the start-up disk). A folder can be chosen or dropped on the window.
+- A chosen location is looked at off the main thread. A file, a folder that is gone and a folder on a network volume are refused with an explanation, and a result already on screen is kept.
+- Progress and results are applied only if their scan is still the current one, so a cancelled scan cannot write into the window. Cancelling returns to the start screen at once. The percentage is shown for a whole volume only and stops at 99.
+- A result is dropped when its volume is ejected.
+- Every `ScanError`, and a scan that found nothing, has a message that says what to do (`Problem`).
+
+**Browsing** (`BrowserModel`): the single owner of the selection and the open folders, shared by the list and the detail panel, and meant for the charts. It reads the tree through `TreeReading` only. The root is the first row, open and selected. Rows are the items of `FolderGrouping`, largest first, with the group row where its total falls. It can also select an item and open the folders above it, and open a group of a folder and scroll to its largest item; the charts will use these.
+
+**List** (`OutlineList`): an `NSOutlineView`, not a SwiftUI table, because selection is a grey row with an edge and no colour. Cells place their own views instead of using Auto Layout. The number of rows is bounded by the grouping rule, not by the size of a folder. The largest item of the shown folder, and the largest item in that one, have a blue bar. Special states are written in words; unreadable items are also hatched and items that may share blocks dotted. VoiceOver reads name, size, share of the parent and state; the level and whether a row is open come from the outline view.
+
+**Colours** (`Palette`): fixed tones for light, dark and Increase Contrast, with tests of their contrast. The largest and item bars have at least 3:1 against the background and against a selected row. The group bar is fainter (2.1:1 on the light background, less on a selected row); its row and size say the same in text.
+
+**Text.** `BrowseCore` returns keys of the app's string catalog (the English sentence); a test checks that each has both languages.
+
+### Rendering the screens
+
+`make build`, then `scripts/render_screens.sh <folder>` draws every screen from made-up data into PNG files, in both languages and four appearances. `scripts/render_screens.sh <folder> timing` measures the list on a made-up tree with 100,000 items in one folder. The tool compiles the app's sources without its entry point, shows no window, reads no files of the user and needs no permission.
+
 ## Planned modules
 
 Each is added to `Packages/Core` when it has real content.
 
 | Module | Planned responsibility |
 |---|---|
-| `VolumeInfo` | Also: volume names and capacity for the start screen |
 | `FileAccess` | Also: permission guidance |
 
-The screens and the two chart views will live in the app target.
+The two chart views will live in the app target.
 
 ## Rules
 
@@ -190,4 +214,4 @@ These hold for all code, existing and planned.
 - **Trash only.** The app only ever moves items to the Trash, after confirmation. It does not delete permanently, and protected locations are blocked.
 - **No network.** No connections, no telemetry, no built-in updater.
 - **No signing secrets in the repository or on GitHub.** Builds here are signed ad hoc; release signing happens on the owner's machine.
-- **Two languages.** User-facing text exists in English and Turkish. The build checks enforce this for localizable strings in the app target only.
+- **Two languages.** User-facing text exists in English and Turkish. The build checks enforce this for localizable strings in the app target; a test covers the keys that `BrowseCore` returns.

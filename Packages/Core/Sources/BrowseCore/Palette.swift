@@ -51,12 +51,15 @@ public enum Palette {
         light: .init(0x000000, opacity: 0.07), dark: .init(0xFFFFFF, opacity: 0.12),
         lightContrast: .init(0x000000, opacity: 0.07),
         darkContrast: .init(0xFFFFFF, opacity: 0.12))
-    /// Seçili satırın zemini; seçim renkle değil bu gri ve kenarla gösterilir
-    /// The background of the selected row; selection is this grey and the edge, not a colour
+    /// Seçili satırın zemini; seçim renkle değil bu gri ve kenarla gösterilir. Dolgu, üstündeki
+    /// çubuklar 3:1'i koruyacak kadar açıktır; seçimi asıl kenar taşır.
+    ///
+    /// The background of the selected row; selection is this grey and the edge, not a colour.
+    /// The fill is light enough for the bars on it to keep 3:1; the edge carries the selection.
     public static let selection = Tone(
-        light: .init(0x000000, opacity: 0.11), dark: .init(0xFFFFFF, opacity: 0.17),
-        lightContrast: .init(0x000000, opacity: 0.14),
-        darkContrast: .init(0xFFFFFF, opacity: 0.22))
+        light: .init(0x000000, opacity: 0.07), dark: .init(0xFFFFFF, opacity: 0.13),
+        lightContrast: .init(0x000000, opacity: 0.07),
+        darkContrast: .init(0xFFFFFF, opacity: 0.13))
     /// Ana düğme; üstündeki yazı beyazdır / The primary button; its text is white
     public static let primaryButton = Tone(
         light: .init(0x185FA5), dark: .init(0x185FA5), lightContrast: .init(0x12497F),

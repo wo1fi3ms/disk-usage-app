@@ -76,7 +76,10 @@ func expectSameAsFts(
         sourceLocation: sourceLocation)
 }
 
-/// Her dosyanın sayılması beklenen bağının yolu / The path of the link of each file to count
+/// Her dosyanın sayılması beklenen bağının yolu. `fts` kopyaları tanımaz: ortak ağaçtaki tek
+/// kopya `nested/clone`'dur ve `big`'den sonra gelir.
+/// The path of the link of each file to count. `fts` knows no copies: the only one of the shared
+/// tree is `nested/clone`, which comes after `big`.
 private func countedLinks(_ entries: [FtsEntry]) -> Set<[UInt8]> {
     struct File: Hashable {
         let device: Int32
@@ -95,7 +98,7 @@ private func countedLinks(_ entries: [FtsEntry]) -> Set<[UInt8]> {
         }
         first[file] = entry.relativePath
     }
-    return Set(first.values)
+    return Set(first.values).subtracting([Array("nested/clone".utf8)])
 }
 
 @Test func matchesFtsByteForByte() throws {

@@ -89,10 +89,8 @@ public struct VolumeMeasurement: Sendable {
         usedBefore = used
     }
 
-    /// `tree` aynı konumun taraması olmalıdır. Geliştirme derlemesinde, sayılan kullanımı
-    /// aşıyorsa klon denetimi konumu yeniden okur.
-    /// `tree` must be a scan of the same location. In a development build the clone check reads
-    /// the location again when the count exceeds what is used.
+    /// `tree` aynı konumun taraması olmalıdır.
+    /// `tree` must be a scan of the same location.
     public func finish(_ tree: ScanTree) throws(ScanError) -> VolumeSpace {
         guard !lease.isReleased else {
             throw .accessReleased
@@ -104,17 +102,8 @@ public struct VolumeMeasurement: Sendable {
             throw .locationUnavailable(code: 0)
         }
         let counted = tree.sizes(of: tree.root).allocated
-        var unseen = UnseenSpace(
+        let unseen = UnseenSpace(
             used: used, counted: counted, mayShareBlocks: tree.mayShareBlocksSize)
-        #if DEBUG
-            // Kaba sınır zaten tutmasa da çift sayım aranır ve yazılır
-            // A double count is looked for and logged even where the loose bound already fails
-            if try CloneAudit(scanner: scanner).unexplainedExcess(
-                used: used, counted: counted, lease: lease) > 0
-            {
-                unseen = .mismatch(used: used, counted: counted)
-            }
-        #endif
         let change = Int64(clamping: used) - Int64(clamping: usedBefore)
         let container = measured[0].apfsContainer
         let others = Self.volumes(

@@ -97,7 +97,10 @@ struct SampleTree: TreeReading {
         NodeIdentity(
             device: 1, inode: UInt64(index(node)),
             modificationTime: FileTime(seconds: 0, nanoseconds: 0),
-            kind: bits[index(node)].contains(.directory) ? .folder : .file, dataLength: 0)
+            kind: bits[index(node)].contains(.directory) ? .folder : .file,
+            // Yalnızca kopyanın uzunluğu panelde kimlikten gelir
+            // Only the length of a copy comes from the identity in the panel
+            dataLength: bits[index(node)].contains(.countedAsCopy) ? 23 * gigabyte : 0)
     }
 }
 
@@ -117,6 +120,9 @@ enum Sample {
                         "Projects", [],
                         [.file("Harbour.mov", 38 * gigabyte), .file("Orchard.mov", 23 * gigabyte)]),
                     .file("Screen recordings.zip", 35 * gigabyte, .mayShareBlocks),
+                    .file(
+                        "Orchard copy.mov", 0,
+                        [.mayShareBlocks, .countedElsewhere, .countedAsCopy]),
                 ]),
             .folder(
                 "Workshop", [.sizeIsLowerBound],

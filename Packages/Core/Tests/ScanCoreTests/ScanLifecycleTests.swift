@@ -287,6 +287,27 @@ private func leasedEnd(_ fixture: FixtureTree) -> (AccessLease, @Sendable () -> 
     #expect(asked.load(ordering: .relaxed) == 1)
 }
 
+/// Süren sayı da kopyaları bir kez sayar / The running count counts copies once too
+@Test func theProgressCountsCopiesOnce() async throws {
+    let fixture = try FixtureTree()
+    defer { fixture.remove() }
+    try fixture.directory("copies")
+    try fixture.file("original", size: 2_000_000)
+    for number in 0..<20 {
+        try fixture.clone("copies/\(number)", of: "original")
+    }
+    sync()
+
+    let scan = try scanner().start(lease(fixture))
+    let tree = try await scan.tree()
+
+    var last: ScanProgress?
+    for await value in scan.progress {
+        last = value
+    }
+    #expect(try #require(last).allocatedBytes == tree.sizes(of: tree.root).allocated)
+}
+
 @Test func theScannerPublishesAtMostTenTimesASecond() {
     #expect(TreeScanner().progressInterval >= .milliseconds(100))
 }

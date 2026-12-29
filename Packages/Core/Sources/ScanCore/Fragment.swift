@@ -68,7 +68,8 @@ struct Fragment: Sendable {
         var tree = try ScanTreeBuilder(
             rootPath: forest.rootPath, rootName: forest.name(of: NodeRef(fragment: 0, index: 0)),
             root: root.node, nameStoreLimit: nameStoreLimit)
-        tree.reserve(nodes: forest.nodeCount, names: forest.nameCount)
+        tree.reserve(
+            nodes: forest.nodeCount, names: forest.nameCount, clones: forest.cloneCount)
         // Çıktıdaki sıra kuyruktur / The output order is the queue
         var folders: [(UInt32, NodeRef)] = []
         var next = 0
@@ -147,6 +148,7 @@ struct Forest {
     var rootPath: String { fragments[0]!.builder.rootPath }
     var nodeCount: Int { fragments.reduce(0) { $0 + ($1?.builder.count ?? 0) } }
     var nameCount: Int { fragments.reduce(0) { $0 + ($1?.builder.nameStoreCount ?? 0) } }
+    var cloneCount: Int { fragments.reduce(0) { $0 + ($1?.builder.cloneCount ?? 0) } }
 
     func name(of ref: NodeRef) -> ArraySlice<UInt8> {
         fragments[ref.fragment]!.builder.nameBytes(of: ref.index)

@@ -9,10 +9,11 @@ enum BulkAttributes {
     static let directory = group(ATTR_DIR_LINKCOUNT) | group(ATTR_DIR_MOUNTSTATUS)
     static let file =
         group(ATTR_FILE_LINKCOUNT) | group(ATTR_FILE_ALLOCSIZE) | group(ATTR_FILE_DATALENGTH)
-    static let extended = group(ATTR_CMNEXT_EXT_FLAGS)
-    /// Yalnızca seçilen öğeler ve geliştirme denetimi için; taramayı yavaşlatır
-    /// Only for chosen items and the development check; they slow a scan down
-    static let detail = group(ATTR_CMNEXT_PRIVATESIZE) | group(ATTR_CMNEXT_CLONEID)
+    /// Klon kimliği kopyaların bir kez sayılması için / The clone id, to count copies once
+    static let extended = group(ATTR_CMNEXT_CLONEID) | group(ATTR_CMNEXT_EXT_FLAGS)
+    /// Yalnızca seçilen öğeler için; taramayı yavaşlatır
+    /// Only for chosen items; it slows a scan down
+    static let detail = group(ATTR_CMNEXT_PRIVATESIZE)
     /// Genişletilmiş ortak öznitelikleri açar / Enables the extended common attributes
     static let options = UInt64(FSOPT_ATTR_CMN_EXTENDED)
 

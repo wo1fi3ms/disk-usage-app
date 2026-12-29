@@ -684,6 +684,23 @@
         }
       }
     },
+    "It shares its blocks with another copy, where the size is counted. Removing it frees little or nothing." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It shares its blocks with another copy, where the size is counted. Removing it frees little or nothing."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bloklarını, boyutu sayılan başka bir kopyayla paylaşıyor. Kaldırmak çok az yer açar ya da hiç açmaz."
+          }
+        }
+      }
+    },
     "It was moved, renamed or deleted. Choose it again where it is now." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1475,6 +1492,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "en az %@"
+          }
+        }
+      }
+    },
+    "copy, counted elsewhere" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copy, counted elsewhere"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "kopya, başka yerde sayıldı"
           }
         }
       }

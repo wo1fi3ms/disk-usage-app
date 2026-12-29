@@ -392,27 +392,40 @@ private func measure(
     #expect(space.used >= space.counted + 3_000_000)
 }
 
-@Test func anExcessFromClonesIsSharedBlocks() throws {
-    let (space, _) = try measure { fixture in
+@Test func copiesAreNotCountedBeyondWhatTheVolumeUses() throws {
+    let (space, tree) = try measure { fixture in
         try fixture.file("volume/file", size: 4_000_000)
         for copy in ["a", "b", "c"] {
             try fixture.clone("volume/" + copy, of: "volume/file")
         }
     }
 
+    #expect(space.counted <= space.used)
+    #expect(space.counted == tree.sizes(of: tree.root).allocated)
+    #expect(space.counted < 8_000_000)
+    #expect(space.unseen == .unseen(bytes: space.used - space.counted, isAtLeast: true))
+}
+
+/// Kısmen değiştirilmiş kopyanın kimliği kendinindir ve tam sayılır
+/// A partly changed copy has an id of its own and counts in full
+@Test func anExcessFromPartlyChangedCopiesIsSharedBlocks() throws {
+    let (space, _) = try measure { fixture in
+        try fixture.file("volume/file", size: 4_000_000)
+        for copy in ["a", "b", "c"] {
+            try fixture.clone("volume/" + copy, of: "volume/file")
+            try fixture.overwrite("volume/" + copy, count: 10_000)
+        }
+    }
+
     #expect(space.unseen == .sharedBlocks(excess: space.counted - space.used))
 }
 
-/// `Applications` 16 MB sayılır ve 4 MB tutar. Firmlink işareti olmadan ikinci geçiş onu bir
-/// daha sayar; fazlalık yine klon etiketli toplamı aşmaz, yalnızca klon kimlikleri ayırır.
-/// `Applications` counts 16 MB and takes 4 MB. Without the firmlink mark the second pass counts
-/// it again; the excess still stays within what is flagged as clones, only the clone ids tell.
-private func measureAsStartupDisk(
-    marksFirmlink: Bool, hasClones: Bool = true,
-    record: @escaping @Sendable (UInt64) -> Void = { _ in }
-) throws -> VolumeSpace {
+/// Başlangıç diski gibi ölçülür. Firmlink işareti olmadan ikinci geçiş `Applications`'ı bir daha
+/// sayar.
+/// Measured as a start-up disk. Without the firmlink mark the second pass counts `Applications`
+/// again.
+private func measureAsStartupDisk(marksFirmlink: Bool) throws -> VolumeSpace {
     var scanner = scanner()
-    scanner.didFindDoubleCount = record
     scanner.startupDisk = StartupDiskLayout(root: "set by measure", data: dataPath)
     scanner.adjustEntry = { name, entry in
         if name == "Applications", marksFirmlink {
@@ -426,40 +439,17 @@ private func measureAsStartupDisk(
         for folder in ["Applications", "System", "System/Volumes", "System/Volumes/Data"] {
             try fixture.directory("volume/" + folder)
         }
-        if hasClones {
-            try fixture.file("volume/Applications/file", size: 4_000_000)
-            for copy in ["a", "b", "c"] {
-                try fixture.clone("volume/Applications/" + copy, of: "volume/Applications/file")
-            }
-        }
-        try fixture.file("volume/Applications/plain", size: hasClones ? 2_000_000 : 10_000_000)
+        try fixture.file("volume/Applications/plain", size: 10_000_000)
     }.space
 }
 
-@Test func theStrictBoundDoesNotExplainADoubleCountAsClones() throws {
+@Test func aDoubleCountDoesNotAgree() throws {
     let correct = try measureAsStartupDisk(marksFirmlink: true)
-    #expect(correct.unseen == .sharedBlocks(excess: correct.counted - correct.used))
+    #expect(correct.counted <= correct.used)
 
     let doubled = try measureAsStartupDisk(marksFirmlink: false)
     #expect(doubled.counted > 2 * correct.counted - 1_000_000)
-    // Kaba sınır bunu klon sayardı / The loose bound would have taken it for clones
-    #expect(
-        UnseenSpace(used: doubled.used, counted: doubled.counted, mayShareBlocks: 32_000_000)
-            == .sharedBlocks(excess: doubled.counted - doubled.used))
     #expect(doubled.unseen == .mismatch(used: doubled.used, counted: doubled.counted))
-}
-
-/// Paylaşan dosya yokken kaba sınır zaten tutmaz; çift sayım yine de aranır ve yazılır
-/// With no sharing file the loose bound fails anyway; the double count is still looked for
-@Test func aDoubleCountIsLoggedWhereTheLooseBoundAlreadyFails() throws {
-    let found = Mutex<[UInt64]>([])
-
-    let doubled = try measureAsStartupDisk(marksFirmlink: false, hasClones: false) { excess in
-        found.withLock { $0.append(excess) }
-    }
-
-    #expect(doubled.unseen == .mismatch(used: doubled.used, counted: doubled.counted))
-    #expect(found.withLock { $0 } == [doubled.counted - doubled.used])
 }
 
 @Test func theUsedSpaceIsReadAgainAfterTheScan() throws {
@@ -508,18 +498,6 @@ private func measureAsStartupDisk(
         VolumeMeasurement.volumes(of: "disk3", in: mounted, leftOutOf: [system, data])
             == [preboot])
     #expect(VolumeMeasurement.volumes(of: nil, in: mounted, leftOutOf: [system]).isEmpty)
-}
-
-@Test func clonesCountOnceInTheStrictBoundAndAFileCountsOnce() {
-    func detail(_ inode: UInt64, _ size: UInt64, clone: UInt64) -> FileDetail {
-        FileDetail(
-            file: FileID(device: 1, inode: inode), allocated: size, privateSize: 0, cloneID: clone)
-    }
-    let files = [detail(1, 10, clone: 7), detail(2, 10, clone: 7), detail(3, 10, clone: 8)]
-
-    #expect(CloneAudit.extraCopies(files) == 10)
-    // Aynı dosyanın iki kez görülmesi klon değildir / The same file seen twice is not a clone
-    #expect(CloneAudit.extraCopies(files + files) == 10)
 }
 
 @Test func onlyAWholeVolumeIsMeasured() throws {

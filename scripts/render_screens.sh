@@ -2,12 +2,14 @@
 # Ekranları uydurma veriyle pencere göstermeden çizer ve listenin süresini ölçer.
 # Draws the screens from made-up data without showing a window, and times the list.
 #
-#   make build && scripts/render_screens.sh <output folder> [pictures|timing]
+#   make build && scripts/render_screens.sh <output folder> [pictures|timing|clicks]
+#
+# `clicks` grup satırına gerçek olay yolundan tıklar / `clicks` clicks a group row through events
 #
 # Ekran görüntüsü almaz, hiçbir dosyayı taramaz ve izin istemez.
 # Takes no screenshot, scans no files and asks for no permission.
 set -eu
-[ $# -ge 1 ] || { echo "usage: $0 <output folder> [pictures|timing]" >&2; exit 2; }
+[ $# -ge 1 ] || { echo "usage: $0 <output folder> [pictures|timing|clicks]" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 output=$(mkdir -p "$1" && cd "$1" && pwd)
 mode=${2:-pictures}
@@ -45,7 +47,7 @@ run() {
     "$bundle/Contents/MacOS/RenderScreens" "$mode" "$output" "$1" \
         -AppleLanguages "($1)" -AppleLocale "$2"
 }
-if [ "$mode" = timing ]; then
+if [ "$mode" != pictures ]; then
     run en en_US
 else
     run en en_US

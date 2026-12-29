@@ -189,7 +189,7 @@ private let fileName = Array("a.txt".utf8) + [0]
     var file = nameOnlyEntry()
     file.file = bits(ATTR_FILE_TOTALSIZE)
     var extended = nameOnlyEntry()
-    extended.extended = bits(ATTR_CMNEXT_CLONEID)
+    extended.extended = bits(ATTR_CMNEXT_PRIVATESIZE)
 
     for entry in [volume, common, directory, file, extended] {
         #expect(throws: MalformedAttributeBuffer.self) {
@@ -274,6 +274,17 @@ private let fileName = Array("a.txt".utf8) + [0]
     let node = TreeScanner.node(for: file, parentDevice: 1)
     #expect(node.sizes == NodeSizes(allocated: 0, logical: 10))
     #expect(node.flags == .mayShareBlocks)
+
+    // Klon kimliği yalnızca paylaşabilen ve yer tutan dosyada tutulur
+    // The clone id is kept only for a file that may share and takes space
+    file.cloneID = 9
+    #expect(TreeScanner.node(for: file, parentDevice: 1).cloneID == 0)
+    file.allocatedSize = 4096
+    #expect(TreeScanner.node(for: file, parentDevice: 1).cloneID == 9)
+    var plain = file
+    plain.extendedFlags = 0
+    #expect(TreeScanner.node(for: plain, parentDevice: 1).cloneID == 0)
+    file.allocatedSize = -1
 
     var pipe = file
     pipe.objectType = 7

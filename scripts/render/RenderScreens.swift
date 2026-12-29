@@ -97,6 +97,12 @@ private func pictures() -> [Picture] {
                 $0.reveal(tree.node("Workshop", "second name.dmg"))
             }
         },
+        Picture(name: "result-copy") {
+            browse {
+                openBoth($0)
+                $0.reveal(tree.node("Film Archive", "Orchard copy.mov"))
+            }
+        },
         Picture(name: "result-group-selected", size: CGSize(width: 980, height: 760)) {
             browse {
                 openBoth($0)
@@ -232,6 +238,8 @@ enum RenderScreens {
         NSApplication.shared.setActivationPolicy(.prohibited)
         if arguments[1] == "timing" {
             Timing.run()
+        } else if arguments[1] == "clicks" {
+            Clicks.run()
         } else {
             try render(into: folder, language: arguments[3])
         }

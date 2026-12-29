@@ -15,8 +15,8 @@ private struct Entry: Equatable {
     let volumeID: UUID?
 }
 
-/// Yol başına içerik, sabit bağ grupları ve bağlama noktaları
-/// The content by path, the hard link groups and the mount points
+/// Yol başına içerik, bir kez sayılan gruplar ve bağlama noktaları
+/// The content by path, the groups counted once and the mount points
 private struct Content: Equatable {
     var entries: [[UInt8]: Entry] = [:]
     var linkGroups: Set<[String]> = []
@@ -27,8 +27,8 @@ private struct Content: Equatable {
             entries[path] = Entry(
                 sizes: tree.sizes(of: node), flags: tree.flags(of: node),
                 identity: tree.identity(of: node), volumeID: tree.volumeID(of: node))
-            if let group = tree.hardLinkGroup(of: node) {
-                linkGroups.insert(group.links.map(tree.path(of:)))
+            if let group = tree.namesCountedOnce(with: node) {
+                linkGroups.insert(group.map(tree.path(of:)))
             }
         }
         mountPoints = tree.mountPoints.map(tree.path(of:)).sorted()
@@ -61,6 +61,8 @@ private func wideFixture() throws -> FixtureTree {
             try fixture.file("wide/a\(first)/b\(second)/file", size: 100 * (first + second))
             // Aynı dosyanın bağları farklı işlere düşer / Links of a file land in other jobs
             try fixture.hardLink("wide/a\(first)/b\(second)/link", to: "big")
+            // Kopyalar da farklı işlere düşer / Copies land in other jobs too
+            try fixture.clone("wide/a\(first)/b\(second)/copy", of: "big")
         }
     }
     try fixture.directory("wide/a3/locked")

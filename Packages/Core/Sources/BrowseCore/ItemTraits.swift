@@ -18,6 +18,8 @@ public enum ItemState: Hashable, Sendable, CaseIterable {
     /// İlk sırada olmayan sabit bağ / A hard link that does not sort first
     case hardLinkElsewhere
     case hardLink
+    /// Başka yerde sayılan saf kopya / A pure copy, counted elsewhere
+    case copyElsewhere
     /// Firmlink üzerinden başka yerde sayıldı / Counted elsewhere through a firmlink
     case countedElsewhere
     case mayShareBlocks
@@ -33,6 +35,7 @@ public enum ItemState: Hashable, Sendable, CaseIterable {
         case .notLocal: "in iCloud"
         case .hardLinkElsewhere: "hard link, counted elsewhere"
         case .hardLink: "hard link"
+        case .copyElsewhere: "copy, counted elsewhere"
         case .countedElsewhere: "counted elsewhere"
         case .mayShareBlocks: "may share blocks"
         // Satırın adı olarak gösterilir / Shown as the name of the row
@@ -59,6 +62,8 @@ public enum ItemState: Hashable, Sendable, CaseIterable {
             "A hard link. Its size is counted under another name."
         case .hardLink:
             "Has more than one hard link. Its size is counted here only."
+        case .copyElsewhere:
+            "It shares its blocks with another copy, where the size is counted. Removing it frees little or nothing."
         case .countedElsewhere:
             "Already counted in another folder of this disk."
         case .mayShareBlocks:
@@ -128,12 +133,15 @@ extension ItemState {
         } else if flags.contains(.mountPoint) {
             result.append(.separateVolume)
         }
-        if flags.contains(.hardLink) {
+        if flags.contains(.countedAsCopy) {
+            result.append(.copyElsewhere)
+        } else if flags.contains(.hardLink) {
             result.append(flags.contains(.countedElsewhere) ? .hardLinkElsewhere : .hardLink)
         } else if flags.contains(.countedElsewhere) {
             result.append(.countedElsewhere)
         }
-        if flags.contains(.mayShareBlocks) {
+        // Kopyanın cümlesi bunu da söyler / The sentence of a copy says this already
+        if flags.contains(.mayShareBlocks), !flags.contains(.countedAsCopy) {
             result.append(.mayShareBlocks)
         }
         return result

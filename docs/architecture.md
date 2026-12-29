@@ -31,7 +31,7 @@ Everything that reads files (scan, freed space, volume measurement) takes an `Ac
 - one array of 56-byte nodes: allocated and logical size, parent, first child, child count, name offset and length, flags, volume index, inode and modification time;
 - one UTF-8 name store, limited to 4 GB (a larger tree is an error);
 - a volume table with the device numbers;
-- the groups of hard links, and the mount points inside the scanned location that were not crossed;
+- the groups of names whose size counts once (hard links and pure copies), in flat arrays, and the mount points inside the scanned location that were not crossed;
 - two volume UUIDs, read from open folders during the scan: that of the scanned location, and that of the volume firmlinks lead to. The System and Data volumes of the start-up disk share a device number, so the volume table cannot tell them apart. A volume without a UUID has none here either.
 
 The children of a folder are adjacent in the node array. Full paths are not stored; they are rebuilt from the parents.
@@ -48,7 +48,8 @@ Sizes:
 - **Logical** is the length of the data fork (`st_size`) of everything that is not a folder.
 - A file with several hard links is counted once. The link whose path sorts first (name by name, as bytes) has the size; the others show 0 and are flagged. The node keeps the real sizes, and the tree gives the links of a file in path order, so that a layer which removes the counted link can move the size to the next one.
 - HFS+ can also hold hard links to folders. The contents of such a folder are listed once and put under the path that sorts first among those that can be opened; the others are flagged and show 0. Unlike files they form no group, so the size cannot be passed on.
-- Every APFS clone is counted at its full size and flagged "may share blocks".
+- APFS clones that are pure copies (files of one volume with the same clone id) are counted once, at the path that sorts first; the others show 0 and are flagged as copies counted elsewhere. Only copies the scan saw count: in a scan of one folder, a copy outside it does not matter. A file with hard links is first handled as a hard link and then takes part as one file. A copy that was partly changed has a clone id of its own: it counts in full and is flagged "may share blocks", as is the counted copy, so where such files exist the totals are an upper bound. File systems without clones, and files that do not report that they may share blocks, count as before.
+- Clone ids are read with the listing and kept only for files that may share blocks and take space, in a table apart from the nodes (12 bytes each). Grouping them needs one sort.
 - A file that is not on this Mac counts with its local allocated size; its logical size is its full length. It is flagged "not local".
 - A node whose size, or the size of something below it, could not be read is flagged as a lower bound. Mount points do not count towards that; a folder that is not local does.
 - Totals stop at the largest value instead of overflowing.
@@ -83,7 +84,7 @@ A scan uses at most 8 workers on threads of its own, not on Swift's shared pool.
 
 `TreeScanner.start` returns a `Scan` at once: a number, a stream of `ScanProgress` values, `tree()` to await the result and `cancel()`. `TreeScanner.scan` is the same scan for a caller that wants to block.
 
-- Progress carries the scan number, the items and allocated bytes found, one of the folders being read, whether the results are being merged and, for a whole volume, the used space before the scan. An approximate percentage is the found bytes over that space; a folder scan has none. At most 10 values a second are published and only the newest is kept.
+- Progress carries the scan number, the items and allocated bytes found, one of the folders being read, whether the results are being merged and, for a whole volume, the used space before the scan. Pure copies are counted once in the found bytes too. An approximate percentage is the found bytes over that space; a folder scan has none. At most 10 values a second are published and only the newest is kept.
 - `cancel()` waits for nothing: unless the scan had already finished, the result is `.cancelled` when it returns. Workers look at the flag at every folder and every batch. A worker inside a system call frees its memory and leaves when the call returns; whatever it brings is discarded.
 - Workers of cancelled or failed scans that have not left count as stuck. With more than 16 of them a new scan is refused (`.tooManyStuckWorkers`).
 
@@ -112,7 +113,7 @@ When a whole volume is scanned, its used space (System and Data together on the 
 | Negative, no larger than those files | Shared blocks explain the excess |
 | Negative and larger | The numbers do not agree |
 
-The result also carries the change during the scan, the purgeable estimate and the other mounted volumes of the same APFS container. Development builds apply a stricter bound when the count exceeds the used space: they read the clone ids and count each once. An excess that this does not explain is logged as a possible double count and reported as numbers that do not agree. Partly changed clones have ids of their own, so they can end up there too.
+The result also carries the change during the scan, the purgeable estimate and the other mounted volumes of the same APFS container. Pure copies are already counted once in the tree, so an excess can only come from partly changed clones, from changes during the scan or from a fault.
 
 The recorded identity can differ from what `lstat` reports in two places:
 
@@ -168,7 +169,7 @@ The path is read back from the open descriptor of the parent folder. To be block
 
 **Access.** `review` and `move` hold the lease while they work. If it is released during a move, the item under way is finished, the rest is not moved, and only then does the access end.
 
-**Overlay** (`TreeOverlay`): wraps a `ScanTree` and implements `TreeReading` without the moved items. Totals and lower-bound marks of the folders above are worked out again, and the size of a removed counted hard link passes to the first link that remains, so the result equals a new scan that does not cover the Trash.
+**Overlay** (`TreeOverlay`): wraps a `ScanTree` and implements `TreeReading` without the moved items. Totals and lower-bound marks of the folders above are worked out again, and the size of a removed counted hard link or copy passes to the first link or copy that remains in path order, so the result equals a new scan that does not cover the Trash.
 
 Tests make real moves only inside disk images they mount themselves, after checking that the Trash of the image is inside the image. Everything else uses a stand-in. No step of a test image can ask for a password: images are made and attached unmounted with `hdiutil`, mounted with `/sbin/mount` and let go with `umount` and `hdiutil detach`, one at a time, and `diskutil` is not used. ExFAT cannot be mounted that way unless its kernel extension is already loaded, so its cases are left out otherwise.
 
@@ -191,7 +192,7 @@ The app turns downloading of dataless (iCloud) files off at launch, before anyth
 
 **Browsing** (`BrowserModel`): the single owner of the selection and the open folders, shared by the list and the detail panel, and meant for the charts. It reads the tree through `TreeReading` only. The root is the first row, open and selected. Rows are the items of `FolderGrouping`, largest first, with the group row where its total falls. A group that holds an item with a missing size is marked "at least" and "partly read". It can also select an item and open the folders above it, and open a group of a folder and scroll to its largest item; the charts will use these.
 
-**List** (`OutlineList`): an `NSOutlineView`, not a SwiftUI table, because selection is a grey row with an edge and no colour. Cells place their own views instead of using Auto Layout. The number of rows is bounded by the grouping rule, not by the size of a folder. The largest item of the shown folder, and the largest item in that one, have a blue bar. Special states are written in words; unreadable items are also hatched and items that may share blocks dotted. VoiceOver reads name, size, share of the parent and state; the level and whether a row is open come from the outline view.
+**List** (`OutlineList`): an `NSOutlineView`, not a SwiftUI table, because selection is a grey row with an edge and no colour. Cells place their own views instead of using Auto Layout. The number of rows is bounded by the grouping rule, not by the size of a folder. The largest item of the shown folder, and the largest item in that one, have a blue bar. Special states are written in words (a copy counted elsewhere says so, and the panel adds that removing it frees little or nothing); unreadable items are also hatched and items that may share blocks dotted. VoiceOver reads name, size, share of the parent and state; the level and whether a row is open come from the outline view.
 
 **Colours** (`Palette`): fixed tones for light, dark and Increase Contrast, with tests of their contrast. The largest and item bars have at least 3:1 against the background and against a selected row. The group bar is fainter (2.1:1 on the light background, less on a selected row); its row and size say the same in text.
 
@@ -199,7 +200,7 @@ The app turns downloading of dataless (iCloud) files off at launch, before anyth
 
 ### Rendering the screens
 
-`make build`, then `scripts/render_screens.sh <folder>` draws every screen from made-up data into PNG files, in both languages and four appearances. `scripts/render_screens.sh <folder> timing` measures the list on a made-up tree with 100,000 items in one folder. The tool compiles the app's sources without its entry point, shows no window, reads no files of the user and needs no permission.
+`make build`, then `scripts/render_screens.sh <folder>` draws every screen from made-up data into PNG files, in both languages and four appearances. `scripts/render_screens.sh <folder> timing` measures the list on a made-up tree with 100,000 items in one folder. `scripts/render_screens.sh <folder> clicks` clicks a group row with real mouse events: taken from the app's event queue, hit-tested and handed to the view's `mouseDown` (a window that is not shown gets no events of its own), and checks that 100 more items are listed. The tool compiles the app's sources without its entry point, shows no window, reads no files of the user and needs no permission.
 
 ## Planned modules
 

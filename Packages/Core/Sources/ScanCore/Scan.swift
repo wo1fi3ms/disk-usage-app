@@ -2,10 +2,10 @@ import FileAccess
 import Foundation
 import Synchronization
 
-/// Süren bir taramanın anlık durumu. Sayılar yaklaşıktır: sabit bağlı dosya payıyla sayılır ve
-/// klonlar her kopyada sayılır.
+/// Süren bir taramanın anlık durumu. Sayılar yaklaşıktır: sabit bağlı dosya payıyla, saf
+/// kopyalar bir kez sayılır.
 /// How a running scan stands. The numbers are approximate: a file with hard links counts by its
-/// share and clones count in every copy.
+/// share, pure copies count once.
 public struct ScanProgress: Equatable, Sendable {
     /// Taramanın numarası; eski numaralı değer atılır
     /// The number of the scan; a value with an old number is to be discarded
@@ -21,8 +21,8 @@ public struct ScanProgress: Equatable, Sendable {
     /// `allocatedBytes`'ın buna oranıdır. Klasör taramasında `nil`, yüzde gösterilmez.
     /// The used space before the scan when a whole volume is scanned; the approximate share done
     /// is `allocatedBytes` over this. `nil` for a folder scan, which has no percentage.
-    /// Klonlar yüzünden oran 1'i geçebilir; arayüz sınırlamalıdır.
-    /// With clones the share can pass 1; the interface has to cap it.
+    /// Kısmen değiştirilmiş klonlar yüzünden oran 1'i geçebilir; arayüz sınırlamalıdır.
+    /// With partly changed clones the share can pass 1; the interface has to cap it.
     public let volumeUsedBytes: UInt64?
     /// Bütün klasörler okundu, işçilerin parçaları tek ağaca birleştiriliyor. Ardından değer
     /// gelmez; uzun ağaçta bu aşama gözle görülür sürer.
@@ -148,6 +148,12 @@ final class ScanCompletion: Sendable {
     }
 }
 
+/// Aynı bloklar: bir birimde aynı klon kimliği / The same blocks: one clone id on one volume
+struct CloneStream: Hashable, Sendable {
+    let device: Int32
+    let cloneID: UInt64
+}
+
 /// İşçilerin ortak sayaçları; aralığı dolunca bir değer yayınlar
 /// The counters of the workers; publishes a value once the interval has passed
 final class ProgressMeter: Sendable {
@@ -156,6 +162,9 @@ final class ProgressMeter: Sendable {
         var bytes: UInt64 = 0
         var volumeUsed: UInt64?
         var lastPublished: ContinuousClock.Instant?
+        /// Baytı sayılmış klonlar; birleştirme başlayınca bırakılır
+        /// The clones whose bytes are counted; let go once the merge starts
+        var seen: Set<CloneStream> = []
     }
 
     private let scan: Int
@@ -178,16 +187,24 @@ final class ProgressMeter: Sendable {
 
     /// `folder` yalnızca yayın zamanı gelmişse çağrılır
     /// `folder` is called only when a value is due
-    func add(items: Int, bytes: UInt64, folder: () -> String) {
+    /// `clones` içindekiler `bytes`'a dahil değildir; her biri yalnızca ilk görüldüğünde eklenir
+    /// What is in `clones` is not part of `bytes`; each is added when first seen only
+    func add(
+        items: Int, bytes: UInt64, clones: [(stream: CloneStream, bytes: UInt64)] = [],
+        folder: () -> String
+    ) {
         let now = ContinuousClock.now
-        let due: State? = state.withLock { state in
+        let due: (items: Int, bytes: UInt64, volumeUsed: UInt64?)? = state.withLock { state in
             state.items += items
             state.bytes = saturatingSum(state.bytes, bytes)
+            for clone in clones where state.seen.insert(clone.stream).inserted {
+                state.bytes = saturatingSum(state.bytes, clone.bytes)
+            }
             if let last = state.lastPublished, now - last < interval {
                 return nil
             }
             state.lastPublished = now
-            return state
+            return (state.items, state.bytes, state.volumeUsed)
         }
         guard let due else {
             return
@@ -198,7 +215,7 @@ final class ProgressMeter: Sendable {
         // Yol kurulurken daha yenisi yayınlandıysa bu atılır; sayılar geri gitmez
         // Dropped if a newer one was published while the path was built; numbers never go back
         state.withLock { state in
-            if state.lastPublished == due.lastPublished {
+            if state.lastPublished == now {
                 _ = continuation.yield(value)
             }
         }
@@ -209,6 +226,7 @@ final class ProgressMeter: Sendable {
     func merging() {
         state.withLock { state in
             state.lastPublished = ContinuousClock.now
+            state.seen = []
             _ = continuation.yield(
                 ScanProgress(
                     scan: scan, items: state.items, allocatedBytes: state.bytes, folder: "",

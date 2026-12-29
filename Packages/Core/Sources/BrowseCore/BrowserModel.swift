@@ -402,9 +402,13 @@ public final class BrowserModel {
         }
         let flags = tree.flags(of: node)
         let sizes = tree.sizes(of: node)
+        // Kopya toplamlara 0 ekler ama uzunluğu kendinindir
+        // A copy adds 0 to the totals but its length is its own
+        let logical =
+            flags.contains(.countedAsCopy) ? tree.identity(of: node).dataLength : sizes.logical
         return ItemDetail(
             node: node, name: name(of: node), kind: kind(of: node), allocated: sizes.allocated,
-            logical: sizes.logical,
+            logical: logical,
             share: isSizeUnknown(flags: flags, size: sizes.allocated) ? nil : share(of: node),
             states: ItemState.states(of: flags),
             isLowerBound: flags.contains(.sizeIsLowerBound),

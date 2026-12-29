@@ -50,7 +50,9 @@ struct MadeUpTree: TreeReading {
         for child in item.children {
             let added = add(child, parent: index)
             entries[index].children.append(added)
-            entries[index].size += entries[added].size
+            if !entries[added].flags.contains(.countedElsewhere) {
+                entries[index].size += entries[added].size
+            }
         }
         return index
     }
@@ -77,7 +79,9 @@ struct MadeUpTree: TreeReading {
     func name(of node: NodeID) -> String { entry(node).name }
 
     func sizes(of node: NodeID) -> NodeSizes {
-        NodeSizes(allocated: entry(node).size, logical: entry(node).size)
+        // Başka yerde sayılan 0 görünür / What is counted elsewhere shows 0
+        let size = entry(node).flags.contains(.countedElsewhere) ? 0 : entry(node).size
+        return NodeSizes(allocated: size, logical: size)
     }
 
     func flags(of node: NodeID) -> NodeFlags { entry(node).flags }
@@ -88,7 +92,8 @@ struct MadeUpTree: TreeReading {
         NodeIdentity(
             device: 1, inode: UInt64(node.index),
             modificationTime: FileTime(seconds: 0, nanoseconds: 0),
-            kind: entry(node).flags.contains(.directory) ? .folder : .file, dataLength: 0)
+            kind: entry(node).flags.contains(.directory) ? .folder : .file,
+            dataLength: entry(node).flags.contains(.directory) ? 0 : entry(node).size)
     }
 }
 

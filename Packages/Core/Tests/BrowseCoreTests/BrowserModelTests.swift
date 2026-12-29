@@ -320,6 +320,33 @@ private func names(_ browser: BrowserModel, _ folder: NodeID) -> [String] {
     #expect(!row("private").isExpandable)
 }
 
+@MainActor @Test func aCopyShowsNoSizeButItsLength() {
+    let copy: NodeFlags = [.mayShareBlocks, .countedElsewhere, .countedAsCopy]
+    let tree = MadeUpTree([
+        .file("small", 4),
+        .file("a copy", 6_000, copy),
+        .file("linked copy", 6_000, copy.union(.hardLink)),
+        .file("original", 6_000, [.mayShareBlocks]),
+    ])
+    let browser = model(tree)
+
+    // Sayılan boyuta göre sıralanır; kopyalar sona gider
+    // Ordered by the counted size; the copies go last
+    #expect(
+        browser.rows(of: tree.root).map { browser.row($0).name }
+            == ["original", "small", "a copy", "linked copy"])
+    let row = browser.row(.item(tree.node("a copy")))
+    #expect(row.size == 0)
+    #expect(row.states == [.copyElsewhere])
+    #expect(browser.row(.item(tree.node("linked copy"))).states == [.copyElsewhere])
+    #expect(browser.row(.item(tree.node("original"))).states == [.mayShareBlocks])
+
+    browser.select(.item(tree.node("a copy")))
+    #expect(browser.detail.allocated == 0)
+    #expect(browser.detail.logical == 6_000)
+    #expect(browser.detail.states == [.copyElsewhere])
+}
+
 @Test func unreadableFoldersAreCountedThroughTheMarkedOnes() {
     let tree = MadeUpTree(
         [

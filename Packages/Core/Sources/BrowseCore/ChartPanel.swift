@@ -50,7 +50,8 @@ public enum ChartPanel {
             let designHeight = max(height, 390)
             return (
                 CGSize(width: designWidth, height: designHeight),
-                min(widthScale, height / designHeight))
+                min(widthScale, height / designHeight)
+            )
         case .ring:
             let radius = min(designWidth / 2, max(170, panelHeight - summaryHeight))
             return (CGSize(width: designWidth, height: radius), widthScale)

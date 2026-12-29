@@ -22,8 +22,7 @@ enum ChartRenderer {
 
     /// Bir öğenin dış hattı; `outset` kadar dışarıdan, seçim ve üzerine gelme için
     /// The outline of an element, `outset` points outside it, for the frames
-    static func path(of element: ChartElement, fan: ChartScene.Fan?, outset: Double = 0) -> CGPath
-    {
+    static func path(of element: ChartElement, fan: ChartScene.Fan?, outset: Double = 0) -> CGPath {
         switch element.shape {
         case .circle(let centre, let radius):
             let radius = radius + outset

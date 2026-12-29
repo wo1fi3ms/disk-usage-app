@@ -123,7 +123,9 @@ enum ChartChecks {
         func update() {
             settle(root)
             chart.displayIfNeeded()
-            chart.subviews.forEach { $0.displayIfNeeded() }
+            for layer in chart.subviews {
+                layer.displayIfNeeded()
+            }
         }
         func index(_ node: NodeID) -> Int? {
             chart.scene?.index(of: .item(node))

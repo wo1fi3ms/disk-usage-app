@@ -132,9 +132,11 @@ private func statesDisk() -> SampleTree {
                     .file("clones copy.img", 0, [.countedElsewhere, .countedAsCopy]),
                     .file("render.mov", 9 * gigabyte),
                 ]),
-            .folder("Old archive", [.permissionDenied, .sizeIsLowerBound], [
-                .file("part", 26 * gigabyte)
-            ]),
+            .folder(
+                "Old archive", [.permissionDenied, .sizeIsLowerBound],
+                [
+                    .file("part", 26 * gigabyte)
+                ]),
             .folder("Backup drive", [.mountPoint]),
             .folder("Films", [], [.file("a.mov", 18 * gigabyte), .file("b.mov", 7 * gigabyte)]),
             .file("notes.txt", 2 * megabyte),
@@ -274,20 +276,20 @@ func chartPictures() -> [Picture] {
                     scene.elements.firstIndex { $0.role == .group }
                         ?? scene.elements.indices.last
                 }
-            }
-        ) {
-            chart(ordinary, kind: kind)
-        }
+            },
+            {
+                chart(ordinary, kind: kind)
+            })
         add(
             "hover-long-\(suffix)", smallest,
             prepare: { view in
                 hover(view) { scene in
                     scene.elements.firstIndex { $0.level == 1 }
                 }
-            }
-        ) {
-            chart(edge, kind: kind) { $0.select(.item(edge.node(edgeNames))) }
-        }
+            },
+            {
+                chart(edge, kind: kind) { $0.select(.item(edge.node(edgeNames))) }
+            })
         for folderName in ["Empty", "One item", "All zero", "Locked"] {
             add("\(folderName.filter { $0 != " " }.lowercased())-\(suffix)", smallest) {
                 chart(edge, kind: kind) { $0.select(.item(edge.node(folderName))) }

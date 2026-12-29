@@ -242,6 +242,50 @@ enum ChartChecks {
         } else {
             expect(false, "the second arrow reached no item")
         }
+        // Fareyle tıklayınca odak görünmez; Return hiçbir şeye basmaz
+        // After a mouse click no focus shows, and Return presses nothing
+        browser.select(.item(tree.root))
+        update()
+        click(index(films), "Films")
+        expect(chart.keyboardTarget == nil, "a click left a keyboard focus")
+        key(36, "\r", to: window)
+        update()
+        expect(browser.selection == .item(films), "Return after a click pressed something")
+
+        // Tab ile gelince odak hemen görünür / Coming by Tab the focus shows at once
+        window.makeFirstResponder(nil)
+        let tab = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "\t",
+            charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48)!
+        NSApp.postEvent(tab, atStart: true)
+        _ = NSApp.nextEvent(
+            matching: .keyDown, until: Date(timeIntervalSinceNow: 1), inMode: .default,
+            dequeue: true)
+        window.makeFirstResponder(chart)
+        expect(chart.keyboardTarget == chart.framed, "no focus showed after Tab")
+
+        // Eski bir erişilebilirlik öğesi başka bir şeye basmaz
+        // An old accessibility element presses nothing else
+        browser.select(.item(tree.root))
+        update()
+        let stale = chart.accessibleElements().first {
+            $0.accessibilityLabel()?.hasPrefix("Films, ") == true
+        }
+        expect(stale?.accessibilityPerformPress() == true, "Films cannot be pressed")
+        update()
+        expect(stale?.accessibilityPerformPress() == false, "an old element could be pressed")
+        expect(browser.selection == .item(films), "an old element pressed something else")
+
+        // Ortadaki düğüme art arda tıklamak yukarı çıkar / Quick clicks on the centre climb
+        browser.select(.item(trips))
+        update()
+        press(at: centre(of: 0), in: window)
+        update()
+        press(at: centre(of: 0), in: window, count: 2)
+        update()
+        expect(browser.selection == .item(tree.root), "a second quick click did not climb")
+
         expect(
             chart.accessibleElements().count == chart.scene!.elements.count,
             "not every node is an accessibility element")
@@ -443,6 +487,18 @@ enum ChartChecks {
                     })
             }
             report("lay out a folder of 100,000 items, \(kind.rawValue)", times)
+        }
+
+        for kind in ChartKind.allCases {
+            let scene = ChartScene.make(
+                kind, of: big, size: CGSize(width: 352, height: 390), text: ChartStyle.text,
+                otherDataName: otherData)
+            var times: [Double] = []
+            for step in 0..<101 {
+                let size = CGSize(width: 352 + Double(step) * 4, height: 390)
+                times.append(milliseconds { _ = scene.resized(to: size, text: ChartStyle.text) })
+            }
+            report("resize the chart of that folder, \(kind.rawValue)", times)
         }
 
         var hits: [Double] = []

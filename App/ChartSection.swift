@@ -52,10 +52,12 @@ struct ChartSection: View {
 
     private func picker(_ kind: ChartKind) -> some View {
         Picker("View", selection: Binding(get: { kind }, set: { stored = $0.rawValue })) {
-            Text("Nodes").tag(ChartKind.nodes)
-            Text("Ring").tag(ChartKind.ring)
+            Label("Nodes", systemImage: "point.3.connected.trianglepath.dotted")
+                .tag(ChartKind.nodes)
+            Label("Ring", systemImage: "chart.pie").tag(ChartKind.ring)
         }
         .pickerStyle(.segmented)
+        .labelStyle(.titleAndIcon)
         .labelsHidden()
         .fixedSize()
     }

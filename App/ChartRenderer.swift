@@ -230,7 +230,8 @@ enum ChartRenderer {
                 if element.sizeIsInside {
                     write(
                         size, colour: textColour(on: tone),
-                        halo: element.isHatched && !isCentre ? tone.nsColor : nil, context)
+                        halo: (element.isHatched || element.isDotted) && !isCentre
+                            ? tone.nsColor : nil, context)
                 } else {
                     write(size, colour: .textColor, halo: background, context)
                 }

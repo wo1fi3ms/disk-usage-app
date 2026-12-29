@@ -36,6 +36,11 @@ final class ChartView: NSView {
         wantsLayer = true
         addSubview(drawing)
         addSubview(marks)
+        addTrackingArea(
+            NSTrackingArea(
+                rect: .zero,
+                options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                owner: self))
     }
 
     @available(*, unavailable)
@@ -107,16 +112,6 @@ final class ChartView: NSView {
                 x: (point.x - ChartPanel.margin) / scale, y: (point.y - ChartPanel.margin) / scale))
     }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self))
-    }
-
     private func hover(_ index: Int?) {
         guard marks.hovered != index else {
             return
@@ -133,11 +128,27 @@ final class ChartView: NSView {
         hover(nil)
     }
 
+    /// Kaydırınca imlecin altındaki değişir; eski çerçeve ve etiket kalmasın
+    /// Scrolling changes what is under the pointer: no old frame and tag stay
+    override func scrollWheel(with event: NSEvent) {
+        hover(nil)
+        super.scrollWheel(with: event)
+    }
+
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        // İkinci tıklama, ilkinin yeni kurduğu grafikte başka bir şeye denk gelir
-        // A second click would land on something else in the chart the first one brought up
-        pressed = event.clickCount == 1 ? element(at: event) : nil
+        // Fare klavye odağının yerini alır / The mouse takes over from the keyboard focus
+        if marks.cursor != nil {
+            marks.cursor = nil
+            marks.needsDisplay = true
+        }
+        // İkinci tıklama, ilkinin yeni kurduğu grafikte başka bir şeye denk gelir; ortadaki düğüm
+        // ise yerinde durur ve art arda tıklanınca yukarı çıkar
+        // A second click would land on something else in the chart the first one brought up; the
+        // centre node stays in place, and quick clicks on it climb
+        let target = element(at: event)
+        let isCentre = target.map { scene?.elements[$0].role == .centre } ?? false
+        pressed = event.clickCount == 1 || isCentre ? target : nil
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -167,7 +178,8 @@ final class ChartView: NSView {
         } else if [.carriageReturn, .enter, .newline].contains(event.specialKey)
             || event.charactersIgnoringModifiers == " "
         {
-            if let target = marks.cursor ?? marks.framed {
+            // Yalnızca görünen odağa basılır / Only a focus that shows is pressed
+            if let target = marks.cursor {
                 onAct(target)
             }
         } else {
@@ -186,11 +198,23 @@ final class ChartView: NSView {
         guard let next else {
             return
         }
-        marks.cursor = next
+        focus(next)
+    }
+
+    private func focus(_ index: Int) {
+        marks.cursor = index
         marks.needsDisplay = true
-        if let element = accessibleElements().first(where: { $0.index == next }) {
+        if let element = accessibleElement(at: index) {
             NSAccessibility.post(element: element, notification: .focusedUIElementChanged)
         }
+    }
+
+    /// Klavyeyle gelindiyse odak hemen görünür / A focus that came by keyboard shows at once
+    override func becomeFirstResponder() -> Bool {
+        if NSApp.currentEvent?.type == .keyDown, let index = marks.framed ?? scene?.order.first {
+            focus(index)
+        }
+        return true
     }
 
     override func resignFirstResponder() -> Bool {
@@ -212,6 +236,19 @@ final class ChartView: NSView {
         accessibleElements()
     }
 
+    override nonisolated var accessibilityFocusedUIElement: Any? {
+        // `AppKit` bunu ana iş parçacığında sorar / `AppKit` asks it on the main thread
+        nonisolated(unsafe) var focused: Any?
+        MainActor.assumeIsolated {
+            focused = keyboardTarget.flatMap { accessibleElement(at: $0) }
+        }
+        return focused ?? self
+    }
+
+    private func accessibleElement(at index: Int) -> ChartAccessibilityElement? {
+        scene?.order.firstIndex(of: index).map { accessibleElements()[$0] }
+    }
+
     /// Her görünen düğüm ya da yay, klavye sırasıyla / Every node or arc, in keyboard order
     func accessibleElements() -> [ChartAccessibilityElement] {
         if let elements {
@@ -222,7 +259,8 @@ final class ChartView: NSView {
         }
         let result = scene.order.map { index in
             let element = ChartAccessibilityElement()
-            element.index = index
+            element.content = scene.elements[index].content
+            element.folder = scene.folder
             element.view = self
             element.setAccessibilityParent(self)
             element.setAccessibilityRole(.button)
@@ -248,6 +286,15 @@ final class ChartView: NSView {
         return parts.joined(separator: ", ")
     }
 
+    /// Bir erişilebilirlik öğesinin şimdiki yeri; grafik artık onu göstermiyorsa yoktur
+    /// Where an accessibility element's item is now; nowhere if the chart no longer shows it
+    fileprivate func index(of content: ChartContent, in folder: NodeID) -> Int? {
+        guard let scene, scene.folder == folder else {
+            return nil
+        }
+        return scene.index(of: content)
+    }
+
     /// Öğenin ekrandaki dikdörtgeni / The rectangle of an element on screen
     fileprivate func screenFrame(of index: Int) -> NSRect {
         guard let scene, scene.elements.indices.contains(index), let window else {
@@ -265,40 +312,58 @@ final class ChartView: NSView {
     }
 }
 
-/// Bir düğümün ya da yayın erişilebilirlik öğesi. `AppKit` bunu ana iş parçacığında çağırır.
-/// The accessibility element of a node or arc. `AppKit` calls it on the main thread.
+/// Bir düğümün ya da yayın erişilebilirlik öğesi. Sıra numarasını değil gösterdiği öğeyi tutar:
+/// grafik değişince eski bir öğe başka bir şeye basamaz. `AppKit` bunu ana iş parçacığında çağırır.
+///
+/// The accessibility element of a node or arc. It holds what it shows, not a position: once the
+/// chart changed, an old element cannot press something else. `AppKit` calls it on the main
+/// thread.
 final class ChartAccessibilityElement: NSAccessibilityElement {
-    nonisolated(unsafe) var index = 0
+    nonisolated(unsafe) var content: ChartContent?
+    nonisolated(unsafe) var folder: NodeID?
     nonisolated(unsafe) weak var view: ChartView?
 
+    /// Görünüm ve öğenin oradaki şimdiki yeri / The view and where the item is in it now
+    private func current<Result: Sendable>(
+        _ work: @MainActor (ChartView, Int) -> Result
+    ) -> Result? {
+        let (view, content, folder) = (view, content, folder)
+        return MainActor.assumeIsolated {
+            guard let view, let content, let folder,
+                let index = view.index(of: content, in: folder)
+            else {
+                return nil
+            }
+            return work(view, index)
+        }
+    }
+
     override func accessibilityFrame() -> NSRect {
-        let (view, index) = (view, index)
-        return MainActor.assumeIsolated { view?.screenFrame(of: index) ?? .zero }
+        current { $0.screenFrame(of: $1) } ?? .zero
     }
 
     override func isAccessibilitySelected() -> Bool {
-        let (view, index) = (view, index)
-        return MainActor.assumeIsolated { view?.isFramed(index) ?? false }
+        current { $0.isFramed($1) } ?? false
+    }
+
+    override func isAccessibilityFocused() -> Bool {
+        current { $0.keyboardTarget == $1 } ?? false
     }
 
     override func accessibilityPerformPress() -> Bool {
-        let (view, index) = (view, index)
-        guard let view else {
-            return false
-        }
-        MainActor.assumeIsolated { view.onAct(index) }
-        return true
+        current { view, index in
+            view.onAct(index)
+            return true
+        } ?? false
     }
 
     override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
-        let (view, index) = (view, index)
-        return [
-            NSAccessibilityCustomAction(name: String(localized: "Show in Finder")) {
-                guard let view else {
-                    return false
-                }
-                MainActor.assumeIsolated { view.onReveal(index) }
-                return true
+        [
+            NSAccessibilityCustomAction(name: String(localized: "Show in Finder")) { [weak self] in
+                self?.current { view, index in
+                    view.onReveal(index)
+                    return true
+                } ?? false
             }
         ]
     }

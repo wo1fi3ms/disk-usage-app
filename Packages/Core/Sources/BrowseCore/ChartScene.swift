@@ -42,6 +42,16 @@ public struct ChartElement: Hashable, Sendable {
     public var isDotted: Bool {
         states.contains(.mayShareBlocks)
     }
+
+    /// Aynı öğe başka bir boyutta / The same element at another size
+    fileprivate func placed(
+        _ shape: Shape, nameText: PlacedText?, sizeText: PlacedText?, sizeIsInside: Bool
+    ) -> ChartElement {
+        ChartElement(
+            content: content, role: role, level: level, shape: shape, parent: parent, name: name,
+            size: size, mark: mark, share: share, states: states, nameText: nameText,
+            sizeText: sizeText, sizeIsInside: sizeIsInside, linkWidth: linkWidth)
+    }
 }
 
 /// Bir öğeye tıklamanın ya da Return'ün yapacağı iş / What a click or Return on an element does
@@ -165,21 +175,14 @@ public struct ChartScene: Sendable {
             let layout = HalfRingLayout(
                 of: folder, in: tree, size: size, minimumAngle: minimumAngle)
             ringLayout = layout
-            // Halka ölçeği hep 6 halkaya göredir; boş kalan dış halkaların yeri kırpılır
-            // The scale is always that of 6 rings; the room of the empty outer ones is cut off
-            let height =
-                layout.innerRadius
-                + Double(max(layout.rings.count, fewestRings)) * layout.ringWidth
-            ringOffset = max(0, layout.centre.y - height)
-            layoutSize = CGSize(width: size.width, height: layout.centre.y - ringOffset)
-            fan = Fan(
-                centre: CGPoint(x: layout.centre.x, y: layout.centre.y - ringOffset),
-                innerRadius: layout.innerRadius)
+            let place = Self.place(layout, width: size.width)
+            ringOffset = place.offset
+            layoutSize = place.size
+            fan = place.fan
             // Bir iç halkanın `elements` içinde başladığı yer
             // Where the ring inside starts in `elements`
             var previous = 0
             for (depth, ring) in layout.rings.enumerated() {
-                let inner = layout.innerRadius + Double(depth) * layout.ringWidth
                 // Grup yayının eksiği için aynı klasörde tek tek çizilenler
                 // What is drawn one by one in the same folder, for the mark of a group arc
                 var drawn: [NodeID: Set<NodeID>] = [:]
@@ -211,9 +214,7 @@ public struct ChartScene: Sendable {
                     elements.append(
                         ChartElement(
                             content: arc.content, role: arc.role, level: depth + 1,
-                            shape: .arc(
-                                start: arc.start, end: arc.end, inner: inner,
-                                outer: inner + layout.ringWidth),
+                            shape: Self.sector(layout, depth, arc.start, arc.end),
                             parent: arc.parent.map { previous + $0 }, name: fullName,
                             size: arc.size, mark: mark, share: share, states: states, nameText: nil,
                             sizeText: nil, sizeIsInside: false, linkWidth: 0))
@@ -243,6 +244,72 @@ public struct ChartScene: Sendable {
             folderMark: SizeMark(of: folder, in: tree), size: layoutSize, elements: elements,
             fan: fan, note: note, nodeLayout: nodeLayout, ringLayout: ringLayout,
             ringOffset: ringOffset)
+    }
+
+    /// Halkanın paneldeki yeri. Ölçek hep 6 halkaya göredir; boş kalan dış halkaların yeri
+    /// kırpılır.
+    ///
+    /// Where the half ring sits. The scale is always that of 6 rings; the room of the empty outer
+    /// ones is cut off.
+    private static func place(
+        _ layout: HalfRingLayout, width: CGFloat
+    ) -> (offset: Double, size: CGSize, fan: Fan) {
+        let height =
+            layout.innerRadius
+            + Double(max(layout.rings.count, fewestRings)) * layout.ringWidth
+        let offset = max(0, layout.centre.y - height)
+        return (
+            offset, CGSize(width: width, height: layout.centre.y - offset),
+            Fan(
+                centre: CGPoint(x: layout.centre.x, y: layout.centre.y - offset),
+                innerRadius: layout.innerRadius)
+        )
+    }
+
+    private static func sector(
+        _ layout: HalfRingLayout, _ depth: Int, _ start: Double, _ end: Double
+    ) -> ChartElement.Shape {
+        let inner = layout.innerRadius + Double(depth) * layout.ringWidth
+        return .arc(start: start, end: end, inner: inner, outer: inner + layout.ringWidth)
+    }
+
+    /// Aynı grafik başka bir boyutta. Ağaç yeniden okunmaz: pencere ya da ayırıcı sürüklenirken
+    /// her adımda büyük bir klasörü yeniden sıralamak ana iş parçacığını tutardı.
+    ///
+    /// The same chart at another size, without reading the tree again: ranking a large folder at
+    /// every step of a window or divider drag would hold the main thread.
+    public func resized(to size: CGSize, text: ChartText) -> ChartScene {
+        if let nodeLayout {
+            let layout = nodeLayout.resized(to: size, text: text)
+            let placed = zip(elements, layout.nodes).map { element, node in
+                element.placed(
+                    .circle(centre: node.centre, radius: node.radius), nameText: node.name,
+                    sizeText: node.sizeText, sizeIsInside: node.sizeIsInside)
+            }
+            return ChartScene(
+                kind: kind, folder: folder, revision: revision, folderName: folderName,
+                folderSize: folderSize, folderMark: folderMark, size: layout.size,
+                elements: placed, fan: nil, note: note, nodeLayout: layout, ringLayout: nil,
+                ringOffset: 0)
+        }
+        guard let ringLayout else {
+            return self
+        }
+        let layout = ringLayout.resized(to: size)
+        let place = Self.place(layout, width: size.width)
+        let placed = elements.map { element in
+            guard case .arc(let start, let end, _, _) = element.shape else {
+                return element
+            }
+            return element.placed(
+                Self.sector(layout, element.level - 1, start, end), nameText: nil, sizeText: nil,
+                sizeIsInside: false)
+        }
+        return ChartScene(
+            kind: kind, folder: folder, revision: revision, folderName: folderName,
+            folderSize: folderSize, folderMark: folderMark, size: place.size, elements: placed,
+            fan: place.fan, note: note, nodeLayout: nil, ringLayout: layout,
+            ringOffset: place.offset)
     }
 
     private static func fraction(_ part: UInt64, of whole: UInt64) -> Double {
@@ -427,18 +494,19 @@ extension ChartAction {
     }
 }
 
-/// Sahne yalnızca klasör, görünüm, boyut ya da sürüm değişince yeniden kurulur. Ağacı değiştiren
-/// `revision`'ı artırır, böylece gitmiş bir öğe grafikte kalmaz.
+/// Sahne yalnızca klasör, görünüm ya da sürüm değişince ağaçtan yeniden kurulur; yalnız boyut
+/// değiştiyse yeniden yerleştirilir. Ağacı değiştiren `revision`'ı artırır, böylece gitmiş bir
+/// öğe grafikte kalmaz.
 ///
-/// A scene is made again only when the folder, view, size or revision changes. Whoever replaces
-/// the tree raises `revision`, so that no item that is gone stays in a chart.
+/// A scene is made from the tree again only when the folder, view or revision changes; on a new
+/// size alone it is placed again. Whoever replaces the tree raises `revision`, so that no item
+/// that is gone stays in a chart.
 @MainActor
 public final class ChartSceneCache {
     private struct Key: Equatable {
         let kind: ChartKind
         let folder: NodeID
         let revision: Int
-        let size: CGSize
     }
 
     /// Yeni bir tarama yeni bir modeldir, sürümü yine 0'dan başlar. Zayıf başvuru: bırakılan bir
@@ -448,6 +516,7 @@ public final class ChartSceneCache {
     /// may get the address of one that was freed.
     private weak var model: BrowserModel?
     private var key: Key?
+    private var size = CGSize.zero
     private var scene: ChartScene?
 
     public init() {}
@@ -456,15 +525,18 @@ public final class ChartSceneCache {
         _ kind: ChartKind, of browser: BrowserModel, size: CGSize, text: ChartText,
         otherDataName: String
     ) -> ChartScene {
-        let next = Key(
-            kind: kind, folder: browser.shownFolder, revision: browser.revision, size: size)
-        if model === browser, next == key, let scene {
-            return scene
+        let next = Key(kind: kind, folder: browser.shownFolder, revision: browser.revision)
+        let kept = model === browser && next == key ? scene : nil
+        if let kept, size == self.size {
+            return kept
         }
-        let made = ChartScene.make(
-            kind, of: browser, size: size, text: text, otherDataName: otherDataName)
+        let made =
+            kept?.resized(to: size, text: text)
+            ?? ChartScene.make(
+                kind, of: browser, size: size, text: text, otherDataName: otherDataName)
         model = browser
         key = next
+        self.size = size
         scene = made
         return made
     }

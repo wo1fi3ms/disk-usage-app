@@ -141,7 +141,7 @@ The recorded identity can differ from what `lstat` reports in two places:
 
 **Half ring** (`HalfRingLayout`): up to 6 rings over 180 degrees, the grouping rule in every folder. Arcs under 1 degree join the group arc, unless only one item with a size above 0 would be in it; items of size 0 have no arc. An item drawn alone under 1 degree gets no arcs outside it. A ring that would take the total past 1,499 arcs is left out, with all rings outside it. A folder of very small items may have no arc marked as largest.
 
-Both layouts can be resized without reading the tree again.
+Both layouts can be resized without reading the tree again; a chart does so when only its size changes.
 
 **Hit testing** returns an item, or a group with its folder, count, size and largest item. It finds nodes by distance to the circles (with an optional margin for small ones); arcs by polar coordinates and a binary search in the ring.
 
@@ -202,11 +202,11 @@ The app turns downloading of dataless (iCloud) files off at launch, before anyth
 **Charts.** The detail panel starts with a chart of the shown folder: the node view or the half ring. The node view comes first; the last choice is remembered. `ChartScene` (`BrowseCore`) turns a layout into elements with the names, sizes, states and shares of the list, and says what is at a point, which element shows the selection, what a click does and where the arrow keys go. `ChartView` (`App`) draws it with AppKit.
 
 - The list and the charts share the one selection of `BrowserModel`. A click on a node or arc selects the item and opens its parents, the centre node leads to the parent folder, and a group opens its folder in the list and scrolls to its largest item. A selected file shows its folder, with the file framed; an item without a shape of its own frames its group.
-- A scene is made again only when the folder, view, size or `revision` of the model changes, and a click on a scene of an older revision does nothing. Whoever replaces the tree raises the revision, so no item that is gone stays in a chart.
+- A scene is made from the tree again only when the folder, view or `revision` of the model changes; on a new size alone the same layout is placed again, so a window or divider drag reads no tree. A click on a scene of an older revision does nothing. Whoever replaces the tree raises the revision, so no item that is gone stays in a chart.
 - The drawing is one layer, redrawn only when the picture changes (folder, contents, size or view) or with the appearance. Selection, hover, keyboard focus and the tag with the full name and size are a second layer above it. A change of folder fades briefly, not with Reduce Motion.
 - The tones are those of the list; what could not be read is hatched and items that may share blocks are dotted, the centre node never. The largest item and the largest inside it are blue.
 - The half ring keeps the scale of 6 rings and cuts off the room of empty outer rings, down to 3. Arcs are parted by filling them a little smaller, as stroking their outlines takes far longer.
-- Arrow keys move among the elements, Return and Space press, and each element is an accessibility element with name, size, share and state, pressable, with "Show in Finder" as an action.
+- Arrow keys move among the elements and a dashed outline shows the focus, also when it comes by Tab. Return and Space press the focused element only. Each element is an accessibility element with name, size, share and state, pressable, with "Show in Finder" as an action.
 
 **Panel width** (`ChartPanel`, `ChartSplit`): the panel takes two fifths of the window, between 380 and 760 points. The divider can be dragged, keeping at least 440 points for the list; a double click returns to the automatic width. A node view that does not fit in a low window is scaled down, to no less than 85 %; what still does not fit is reached by scrolling the panel.
 

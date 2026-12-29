@@ -543,6 +543,48 @@ private final class Measures: Sendable {
     #expect(other.folderSize == crowded.sizes(of: crowded.root).allocated)
 }
 
+/// Alt öğe okumalarını sayan ağaç / A tree that counts the reads of children
+private final class CountingTree: TreeReading {
+    let base = disk
+    private let count = Mutex(0)
+
+    var reads: Int { count.withLock { $0 } }
+    var rootPath: String { base.rootPath }
+    var root: NodeID { base.root }
+    func parent(of node: NodeID) -> NodeID? { base.parent(of: node) }
+    func children(of node: NodeID) -> [NodeID] {
+        count.withLock { $0 += 1 }
+        return base.children(of: node)
+    }
+    func name(of node: NodeID) -> String { base.name(of: node) }
+    func sizes(of node: NodeID) -> NodeSizes { base.sizes(of: node) }
+    func flags(of node: NodeID) -> NodeFlags { base.flags(of: node) }
+    func identity(of node: NodeID) -> NodeIdentity { base.identity(of: node) }
+    func volumeID(of node: NodeID) -> UUID? { nil }
+}
+
+@MainActor @Test(arguments: ChartKind.allCases)
+func aNewSizeIsPlacedWithoutReadingTheTree(kind: ChartKind) {
+    let tree = CountingTree()
+    let browser = model(tree)
+    let cache = ChartSceneCache()
+    func chart(_ size: CGSize) -> ChartScene {
+        cache.scene(kind, of: browser, size: size, text: text, otherDataName: "Other data")
+    }
+    let wider = CGSize(width: 700, height: kind == .nodes ? 600 : 350)
+    _ = chart(panel)
+    let before = tree.reads
+
+    let resized = chart(wider)
+
+    #expect(tree.reads == before)
+    let made = ChartScene.make(
+        kind, of: browser, size: wider, text: text, otherDataName: "Other data")
+    #expect(resized.elements == made.elements)
+    #expect(resized.size == made.size && resized.fan == made.fan)
+    #expect(resized.index(at: point(made, 0)) == 0)
+}
+
 // MARK: Görünüm seçimi, panel ve renkler / The view choice, the panel and the colours
 
 @Test func theLastViewIsRememberedAndNodesComeFirst() {

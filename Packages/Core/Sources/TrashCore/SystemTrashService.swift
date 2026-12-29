@@ -98,6 +98,9 @@ public struct SystemTrashService: TrashService {
         }
         environment.didRecheck()
         let opened = try inspector.open(target)
+        guard opened.parent.volumeID() == item.volumeID else {
+            throw .changedSinceScan
+        }
         guard let (_, name) = splitLast(target.path) else {
             throw .unexpectedLocation
         }

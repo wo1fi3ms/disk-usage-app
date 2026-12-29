@@ -57,37 +57,39 @@ struct SubtreeWalk {
             if let names = PathComponents(application.path)?.names, !item.isEmpty,
                 PathComponents.startsFolded(names, with: item)
             {
-                found(application: application.name)
+                note(application)
             }
         }
-        noteRunningApplications(at: itemKey, name: item.last ?? "")
-    }
-
-    private mutating func noteRunningApplications(at key: FileKey, name: String) {
-        for application in runningApplications[key.inode] ?? []
-        where application.identity?.matches(key, name: name) == true {
-            found(application: application.name)
+        for key in [itemKey] + facts.bundles {
+            noteRunningApplications(at: key)
         }
     }
 
-    private mutating func found(application name: String) {
-        var names = facts.concerns[.runningApplication]?.findings ?? []
-        names.insert(name)
-        facts.concerns[.runningApplication] = ContentsFacts.Tally(
-            count: names.count, examples: Array(names.sorted().prefix(Concern.exampleLimit)),
-            findings: names)
+    private mutating func noteRunningApplications(at key: FileKey) {
+        for application in runningApplications[key.inode] ?? []
+        where application.identity?.matches(key) == true {
+            note(application)
+        }
+    }
+
+    /// Aynı adlı iki uygulama iki bulgudur / Two applications of the same name are two findings
+    private mutating func note(_ application: RunningApplication) {
+        let known = facts.concerns[.runningApplication]?.findings ?? []
+        if !known.contains(application.path) {
+            facts.add(.runningApplication, application.name, finding: application.path)
+        }
     }
 
     /// Tanıtıcı ya da bellek kalmaması öğenin bir özelliği değildir; onaylanamaz, iş durur
     /// Running out of descriptors or memory says nothing about the item; it cannot be confirmed
     /// and ends the check
     private mutating func noteUnreadable(
-        _ path: String, _ failure: InspectionFailure
+        _ path: String, _ failure: InspectionFailure, finding: String? = nil
     ) throws(InspectionFailure) {
         if case .systemError(let code) = failure, [EMFILE, ENFILE, ENOMEM].contains(code) {
             throw failure
         }
-        facts.add(.unreadable, path)
+        facts.add(.unreadable, path, finding: finding)
     }
 
     mutating func run(
@@ -100,7 +102,7 @@ struct SubtreeWalk {
         do {
             root = try OpenFolder(name, in: parent.descriptor)
         } catch {
-            try noteUnreadable(name, error)
+            try noteUnreadable(name, error, finding: "")
             return
         }
         var pending = [Folder(path: "", key: key, sync: sync)]
@@ -123,7 +125,8 @@ struct SubtreeWalk {
                     }
                 }
             } catch {
-                try noteUnreadable(folder.path.isEmpty ? name : folder.path, error)
+                try noteUnreadable(
+                    folder.path.isEmpty ? name : folder.path, error, finding: folder.path)
             }
         }
     }
@@ -148,7 +151,7 @@ struct SubtreeWalk {
             facts.block = .containsLinkedFolder(relative)
             return nil
         }
-        if places.applications.contains(where: { $0.matches(status.key, name: name) }) {
+        if places.applications.contains(where: { $0.matches(status.key) }) {
             facts.block = .containsThisApplication
             return nil
         }
@@ -160,7 +163,10 @@ struct SubtreeWalk {
             facts.block = .containsProtectedFolder(relative)
             return nil
         }
-        noteRunningApplications(at: status.key, name: name)
+        noteRunningApplications(at: status.key)
+        if status.kind == .folder, NameFolding.hasEnding(name, ".app") {
+            facts.bundles.append(status.key)
+        }
         if status.flags & ItemFacts.systemFlags != 0 {
             facts.add(.systemProtected, relative)
         } else if status.flags & ItemFacts.lockedFlag != 0 {

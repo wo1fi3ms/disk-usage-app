@@ -171,21 +171,13 @@ struct ItemInspector {
         var facts = PlaceFacts(
             userID: environment.userID, homePath: try home.canonicalPath(),
             homeKey: try home.key())
-        func keys(_ relative: String) -> [FileKey] {
-            // Sembolik bağsa hem bağ hem hedefi / For a symbolic link, both it and its target
-            let path = join(homePath, relative)
-            var link = stat()
-            var target = stat()
-            return [
-                lstat(path, &link) == 0 ? ItemStatus(link).key : nil,
-                stat(path, &target) == 0 ? ItemStatus(target).key : nil,
-            ].compactMap { $0 }
+        for name in PlaceFacts.standardHomeFolders {
+            facts.protectedFolders.formUnion(try Self.keys(join(homePath, name)))
         }
-        facts.protectedFolders = Set(PlaceFacts.standardHomeFolders.flatMap(keys))
-        facts.libraryKey = keys("Library").last
-        facts.cloudStorageKey = keys("Library/CloudStorage").last
-        facts.keychainsKey = keys("Library/Keychains").last
-        facts.trashKeys = Set(keys(".Trash"))
+        facts.libraryKey = try Self.keys(join(homePath, "Library")).last
+        facts.cloudStorageKey = try Self.keys(join(homePath, "Library/CloudStorage")).last
+        facts.keychainsKey = try Self.keys(join(homePath, "Library/Keychains")).last
+        facts.trashKeys = Set(try Self.keys(join(homePath, ".Trash")))
         for place in PlaceFacts.startupPlaces {
             var status = stat()
             if lstat("/" + place.path.joined(separator: "/"), &status) == 0 {
@@ -194,14 +186,32 @@ struct ItemInspector {
                         path: place.path, key: ItemStatus(status).key, concern: place.concern))
             }
         }
-        facts.applicationPath = environment.applicationPath
-        facts.applications = [
-            environment.application, ApplicationIdentity(path: environment.applicationPath),
-        ].compactMap { $0 }
-        guard !facts.applications.isEmpty else {
+        guard let application = environment.application else {
             throw .applicationNotFound
         }
+        facts.applicationPath = environment.applicationPath
+        facts.applications = [application]
+        if let current = ApplicationIdentity(path: environment.applicationPath) {
+            facts.applications.append(current)
+        }
         return facts
+    }
+
+    /// Öğenin, sembolik bağsa hedefinin de kimliği. Yalnızca olmayan öğe boş verir; okunamayanın
+    /// neyi koruduğu bilinmez.
+    /// The identity of an item and, for a symbolic link, of its target. Only an item that does not
+    /// exist gives nothing; for one that cannot be read it is unknown what to protect.
+    private static func keys(_ path: String) throws(InspectionFailure) -> [FileKey] {
+        var result: [FileKey] = []
+        for flags in [AT_SYMLINK_NOFOLLOW, 0] {
+            var status = stat()
+            if fstatat(AT_FDCWD, path, &status, flags) == 0 {
+                result.append(ItemStatus(status).key)
+            } else if ![ENOENT, ENOTDIR, ELOOP].contains(errno) {
+                throw InspectionFailure(code: errno)
+            }
+        }
+        return result
     }
 
     // MARK: Öğe / Item

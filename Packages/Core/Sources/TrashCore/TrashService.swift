@@ -71,8 +71,6 @@ public struct ConfirmedItem: Sendable {
 
     public var node: NodeID { target.node }
     public var path: String { target.path }
-    /// Üst klasörden köke / From the parent to the root
-    package var enclosing: [NodeID] { target.enclosing }
 }
 
 public enum TrashOutcome: Hashable, Sendable {

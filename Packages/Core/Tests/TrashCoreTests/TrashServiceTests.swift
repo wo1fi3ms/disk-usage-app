@@ -162,13 +162,14 @@ private let systemVolume = MountedVolume(
         #expect(exists(fixture.path("outer")))
     }
 
-    @Test func aVolumeThatAppearsDuringTheCheckBlocksTheMove() throws {
+    @Test(arguments: Moment.allCases.dropFirst())
+    func aVolumeThatAppearsDuringTheCheckBlocksTheMove(moment: Moment) throws {
         let fixture = try ImageFixture()
         defer { fixture.remove() }
         try fixture.directory("folder")
         let inner = fixture.path("folder/inner")
         let isMounted = Mutex(false)
-        fixture.environment.didInspect = { isMounted.withLock { $0 = true } }
+        moment.run(in: &fixture.environment) { isMounted.withLock { $0 = true } }
         fixture.environment.mountedVolumes = {
             isMounted.withLock { $0 }
                 ? [
@@ -332,7 +333,7 @@ private let systemVolume = MountedVolume(
         var application = RunningApplication(name: "Tool", path: "/no-such-folder/d/Tool.app")
         application.identity = ApplicationIdentity(
             key: FileKey(device: -1, inode: try inode(fixture.path("folder/Tool.app"))),
-            translocatedName: "tool.app")
+            isTranslocated: true)
         fixture.environment.runningApplications = { [application] in [application] }
         let session = try fixture.session()
         #expect(try session.verdict("folder/Tool.app").concernKinds == [.runningApplication])
@@ -399,6 +400,74 @@ private let systemVolume = MountedVolume(
         #expect(session.move(try session.confirm("folder"))[0].destination != nil)
     }
 
+    /// Bir ad onaylanınca aynı adlı başka bir uygulama onaylanmış olmaz
+    /// Confirming a name does not confirm another application of the same name
+    @Test func anApplicationStartedDuringTheCheckIsFound() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        for folder in ["folder", "folder/a", "folder/b", "folder/a/Tool.app", "folder/b/Tool.app"] {
+            try fixture.directory(folder)
+        }
+        let first = RunningApplication(name: "Tool", path: fixture.path("folder/a/Tool.app"))
+        // Yolu klasörün içini göstermeyen bir görünümden / From a view whose path is elsewhere
+        var second = RunningApplication(name: "Tool", path: "/no-such-folder/d/Tool.app")
+        second.identity = ApplicationIdentity(
+            key: FileKey(device: -1, inode: try inode(fixture.path("folder/b/Tool.app"))),
+            isTranslocated: true)
+        let isLate = Mutex(false)
+        fixture.environment.didInspect = { isLate.withLock { $0 = true } }
+        fixture.environment.runningApplications = { [second] in
+            isLate.withLock { $0 } ? [first, second] : [first]
+        }
+        let session = try fixture.session()
+        let items = try session.confirm("folder")
+        #expect(
+            items[0].concerns == [
+                Concern(kind: .runningApplication, count: 1, examples: ["Tool"])
+            ])
+        let both = Concern(kind: .runningApplication, count: 2, examples: ["Tool", "Tool"])
+        #expect(session.move(items) == [.notMoved(.needsConfirmation([both]))])
+    }
+
+    /// Onaylanan okunamaz alt klasör, aynı adlı öğenin kendisini kapsamaz
+    /// Confirming an unreadable folder inside does not cover the item of the same name
+    @Test func anItemThatBecomesUnreadableIsAskedForAgain() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        try fixture.directory("same")
+        try fixture.directory("same/same")
+        try #require(chmod(fixture.path("same/same"), 0) == 0)
+        defer {
+            chmod(fixture.path("same"), 0o755)
+            chmod(fixture.path("same/same"), 0o755)
+        }
+        let session = try fixture.session()
+        let items = try session.confirm("same")
+        try #require(chmod(fixture.path("same"), 0) == 0)
+        let concern = Concern(kind: .unreadable, count: 1, examples: ["same"])
+        #expect(session.move(items) == [.notMoved(.needsConfirmation([concern]))])
+    }
+
+    /// Düğüm numaraları ağaca özgüdür; iki taramadan gelen öğeler karışmaz
+    /// Node numbers belong to a tree; items from two scans are not mixed up
+    @Test func itemsOfTwoScansAreToldApart() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        try fixture.file("b", size: 10)
+        let first = try fixture.session()
+        let old = try first.confirm("b")
+        try fixture.file("a", size: 10)
+        let second = try fixture.session()
+        let new = try ["a", "b"].map { try second.confirm($0)[0] }
+        let same = try #require(new.first { $0.node == old[0].node })
+        let other = try #require(new.first { $0.node != old[0].node })
+        // Aynı numaralı öğe başka bir dosyadır / The item of the same number is another file
+        try #require(same.path != old[0].path)
+        let outcomes = first.move(old + [same])
+        #expect(outcomes.allSatisfy { $0.destination != nil })
+        #expect(other.path == old[0].path)
+    }
+
     /// Alt ağaç okunurken değişen her şey son denetimde görülür
     /// Whatever changes while the subtree is read is seen by the last check
     @Test func whatChangesDuringTheCheckIsAskedForAgain() throws {
@@ -462,20 +531,34 @@ private let systemVolume = MountedVolume(
         case symbolicLink, file, folder, parent, parentLink, contents, removal
     }
 
+    /// Taşımadan önce, alt ağaç okununca ya da yalnızca son denetim kalmışken
+    /// Before the move, once the subtree was read, or with only the last check left
+    enum Moment: CaseIterable {
+        case early, afterReading, last
+
+        func run(in environment: inout TrashEnvironment, _ change: @escaping @Sendable () -> Void) {
+            switch self {
+            case .early: break
+            case .afterReading: environment.didInspect = change
+            case .last: environment.didRecheck = change
+            }
+        }
+    }
+
     /// Bağlamak yavaştır, bu yüzden bütün durumlar tek imajda, ayrı klasörlerdedir
     /// Mounting is slow, so all cases share one image, in folders of their own
     @Test func aReplacedItemIsNotMoved() throws {
         let fixture = try ImageFixture()
         defer { fixture.remove() }
         for swap in Swap.allCases {
-            for isLate in [false, true] {
-                try check(swap, isLate: isLate, on: fixture)
+            for moment in Moment.allCases {
+                try check(swap, moment, on: fixture)
             }
         }
     }
 
-    private func check(_ swap: Swap, isLate: Bool, on fixture: ImageFixture) throws {
-        let folder = "\(swap)-\(isLate)"
+    private func check(_ swap: Swap, _ moment: Moment, on fixture: ImageFixture) throws {
+        let folder = "\(swap)-\(moment)"
         for path in [folder, folder + "/aside", folder + "/parent"] {
             try fixture.directory(path)
         }
@@ -517,14 +600,10 @@ private let systemVolume = MountedVolume(
             moveCount.withLock { $0 += 1 }
             return try trash($0)
         }
-        if isLate {
-            // İnceleme bitince, son denetimden hemen önce
-            // After the inspection, just before the last check
-            environment.didInspect = replace
-        }
+        moment.run(in: &environment, replace)
         let session = try fixture.session(folder, environment: environment)
         let items = try session.confirm("parent/item")
-        if !isLate {
+        if moment == .early {
             replace()
         }
 
@@ -537,7 +616,7 @@ private let systemVolume = MountedVolume(
             default: .changedSinceScan
             }
         #expect(
-            outcomes == [.notMoved(.blocked(.notVerified(failure)))], "\(swap), late: \(isLate)")
+            outcomes == [.notMoved(.blocked(.notVerified(failure)))], "\(swap), \(moment)")
         #expect(moveCount.withLock { $0 } == 0)
         #expect(swap == .removal || exists(item))
     }
@@ -708,6 +787,26 @@ private let systemVolume = MountedVolume(
         #expect(outcome.destination?.lastPathComponent == "item")
         chmod(folder, 0o700)
         #expect(exists(folder + "/item"))
+    }
+
+    /// Sepetten hemen silinen öğe "taşındı" diye gösterilmez
+    /// An item that is gone from the Trash at once is not shown as "moved"
+    @Test func anItemThatIsGoneFromTheTrashIsUncertain() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        let name = "item-" + UUID().uuidString
+        try fixture.file(name, size: 10)
+        let trash = fixture.environment.moveToTrash
+        fixture.environment.moveToTrash = { url in
+            let result = try trash(url)
+            _ = result.map { unlink(TrashCore.path(of: $0)) }
+            return result
+        }
+        let session = try fixture.session()
+        guard case .uncertain = session.move(try session.confirm(name))[0] else {
+            Issue.record("the item is gone but was reported as moved")
+            return
+        }
     }
 
     enum SyncedPart: CaseIterable {

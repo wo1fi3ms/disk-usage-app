@@ -294,18 +294,18 @@ func anotherCaseIsNotAllowed(path: String) {
 
 /// macOS indirilen uygulamayı başka aygıt numaralı bir görünümden çalıştırabilir
 /// macOS may run a downloaded application from a view with another device number
-@Test func aTranslocatedApplicationIsKnownByInodeAndName() {
+@Test func aTranslocatedApplicationIsKnownByItsInode() {
     let path = World.home + "/Downloads/Thing.app"
     var world = World()
     let inode = World.key(path).inode
     world.places.applications = [
-        ApplicationIdentity(key: FileKey(device: 77, inode: inode), translocatedName: "thing.app")
+        ApplicationIdentity(key: FileKey(device: 77, inode: inode), isTranslocated: true)
     ]
     #expect(world.verdict(path) == .blocked(.thisApplication))
-    // Aynı inode başka bir birimde başka bir öğedir
-    // The same inode on another volume is another item
-    #expect(world.verdict(World.home + "/Downloads/Else.app") { $0.key.inode = inode } == .allowed)
-    world.places.applications[0].translocatedName = nil
+    // Finder'da adı değiştirilmiş olabilir / It may have been renamed in Finder
+    let renamed = world.verdict(World.home + "/Downloads/Else") { $0.key.inode = inode }
+    #expect(renamed == .blocked(.thisApplication))
+    world.places.applications[0].isTranslocated = false
     #expect(world.verdict(path) == .allowed)
 }
 

@@ -9,19 +9,19 @@ struct FileKey: Hashable {
 }
 
 /// Çalışan bir uygulama paketinin kimliği. macOS indirilen bir uygulamayı rastgele yerdeki salt
-/// okunur bir görünümden (`nullfs`) çalıştırabilir: inode ve ad aynı kalır, aygıt numarası değişir.
+/// okunur bir görünümden (`nullfs`) çalıştırabilir: inode aynı kalır, aygıt numarası değişir.
 ///
 /// The identity of a running application bundle. macOS may run a downloaded application from a
-/// read-only view at a random place (`nullfs`): inode and name stay the same, the device number
-/// does not.
+/// read-only view at a random place (`nullfs`): the inode stays the same, the device number does
+/// not.
 struct ApplicationIdentity: Hashable {
     var key: FileKey
-    /// Yalnızca böyle bir görünümde: katlanmış ad / Only in such a view: the folded name
-    var translocatedName: String?
+    /// Böyle bir görünümden çalışıyor / Runs from such a view
+    var isTranslocated = false
 
-    init(key: FileKey, translocatedName: String? = nil) {
+    init(key: FileKey, isTranslocated: Bool = false) {
         self.key = key
-        self.translocatedName = translocatedName
+        self.isTranslocated = isTranslocated
     }
 
     init?(path: String) {
@@ -32,14 +32,15 @@ struct ApplicationIdentity: Hashable {
         }
         key = ItemStatus(status).key
         let isView = withUnsafeBytes(of: volume.f_fstypename) { $0.starts(with: "nullfs".utf8) }
-        if isView || path.contains("/AppTranslocation/") {
-            translocatedName = PathComponents(path)?.names.last.map(NameFolding.fold)
-        }
+        isTranslocated = isView || path.contains("/AppTranslocation/")
     }
 
-    func matches(_ key: FileKey, name: String) -> Bool {
-        self.key.inode == key.inode
-            && (self.key.device == key.device || translocatedName == NameFolding.fold(name))
+    /// Asıl paketin aygıtı bilinmediğinde inode yeter; başka bir birimde rastlantıyla aynı olan
+    /// öğe de korunmuş olur.
+    /// Where the device of the original is not known, the inode is enough; an item on another
+    /// volume that has the same one by chance is protected too.
+    func matches(_ key: FileKey) -> Bool {
+        self.key.inode == key.inode && (isTranslocated || self.key.device == key.device)
     }
 }
 
@@ -112,6 +113,9 @@ struct ContentsFacts {
     /// Klasör yerelde olmadığı için içi okunmadı
     /// The folder is not local, so what is inside was not read
     var isUnread = false
+    /// Görülen uygulama paketleri; biri okuma sürerken başlatılabilir
+    /// The application bundles met; one may be started while the reading goes on
+    var bundles: [FileKey] = []
 
     struct Tally: Equatable {
         var count = 0
@@ -120,17 +124,19 @@ struct ContentsFacts {
         /// All of them; they decide what a confirmation covers
         var findings: Set<String> = []
 
-        mutating func add(_ example: String) {
+        mutating func add(_ example: String, finding: String) {
             count += 1
-            findings.insert(example)
+            findings.insert(finding)
             if examples.count < Concern.exampleLimit {
                 examples.append(example)
             }
         }
     }
 
-    mutating func add(_ kind: Concern.Kind, _ example: String) {
-        concerns[kind, default: Tally()].add(example)
+    /// `finding` bulguyu tekil olarak belirtir; öğenin kendisi için `""`
+    /// `finding` stands for this one finding only; `""` for the item itself
+    mutating func add(_ kind: Concern.Kind, _ example: String, finding: String? = nil) {
+        concerns[kind, default: Tally()].add(example, finding: finding ?? example)
     }
 }
 

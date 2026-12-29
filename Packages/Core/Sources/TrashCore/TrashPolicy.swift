@@ -172,9 +172,7 @@ struct TrashPolicy {
         if item.isLinkedFolder {
             return .linkedFolder
         }
-        if let name = names.last,
-            places.applications.contains(where: { $0.matches(item.key, name: name) })
-        {
+        if places.applications.contains(where: { $0.matches(item.key) }) {
             return .thisApplication
         }
         // Birimin kökü paket sayılmaz / The root of the volume does not count as a package

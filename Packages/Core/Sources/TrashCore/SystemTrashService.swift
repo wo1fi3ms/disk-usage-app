@@ -46,11 +46,13 @@ public struct SystemTrashService: TrashService {
 
     public func move(_ items: [ConfirmedItem], lease: AccessLease) -> TrashReport {
         let inspector = ItemInspector(environment: environment, lease: lease)
-        var moved: Set<NodeID> = []
+        // Düğüm numarası yalnızca kendi ağacında anlamlıdır, bu yüzden yola bakılır
+        // A node number means something in its own tree only, so paths are compared
+        var moved: [String] = []
         var isStopped = false
         let entries = items.map { item in
             let outcome: TrashOutcome
-            if moved.contains(item.node) || item.target.enclosing.contains(where: moved.contains) {
+            if moved.contains(where: { item.path.utf8.starts(with: ($0 + "/").utf8) }) {
                 outcome = .movedWithEnclosingItem
             } else if isStopped {
                 outcome = .notMoved(.stoppedEarlier)
@@ -62,7 +64,7 @@ public struct SystemTrashService: TrashService {
                 }
             }
             if case .moved = outcome {
-                moved.insert(item.node)
+                moved.append(item.path)
             }
             isStopped = isStopped || outcome.stopsRemainingWork
             return TrashReport.Entry(node: item.node, path: item.path, outcome: outcome)
@@ -94,6 +96,7 @@ public struct SystemTrashService: TrashService {
         if case .needsConfirmation(let concerns) = inspection.verdict {
             isSynced = concerns.contains { $0.kind == .synced }
         }
+        environment.didRecheck()
         let opened = try inspector.open(target)
         guard let (_, name) = splitLast(target.path) else {
             throw .unexpectedLocation
@@ -160,9 +163,10 @@ public struct SystemTrashService: TrashService {
         var status = stat()
         let path = TrashCore.path(of: destination)
         guard lstat(path, &status) == 0 else {
+            let isDenied = errno == EACCES || errno == EPERM
             // Sepete bakma izni olmayabilir; izlenen öğe yerini yine de söyler
             // Looking into the Trash may not be allowed; the tracked item still tells its place
-            if let known, let place = PathComponents(known),
+            if isDenied, let known, let place = PathComponents(known),
                 let expected = try? PathComponents(inspector.withoutLinks(path)), place == expected
             {
                 return .moved(to: destination)
@@ -183,14 +187,15 @@ public struct SystemTrashService: TrashService {
             return .uncertain(lastKnown: lastKnown)
         }
         return putBack(
-            path, at: destination, target: target, isSynced: isSynced, inspector: inspector)
+            found.key, path, at: destination, target: target, isSynced: isSynced,
+            inspector: inspector)
     }
 
     /// Yanlış öğe taşındı. Yalnızca eşzamanlanmadığı kesinse ve eski yeri boşsa geri konur.
     /// The wrong item was moved. It is put back only if it is certain not to be synced and its
     /// old place is free.
     private func putBack(
-        _ path: String, at destination: URL, target: TrashTarget, isSynced: Bool,
+        _ key: FileKey, _ path: String, at destination: URL, target: TrashTarget, isSynced: Bool,
         inspector: ItemInspector
     ) -> TrashOutcome {
         guard let (folder, name) = splitLast(target.path) else {
@@ -201,6 +206,9 @@ public struct SystemTrashService: TrashService {
             // The returned path may hold a symbolic link such as `/var`
             let path = try inspector.withoutLinks(path)
             let wrong = try ItemStatus(of: path, environment: environment)
+            guard wrong.key == key else {
+                return .uncertain(lastKnown: destination)
+            }
             let parent = try OpenFolder(folder)
             guard try parent.key() == target.parentIdentity.map(FileKey.init) else {
                 return .otherItemInTrash(at: destination, .oldFolderChanged)
@@ -208,6 +216,10 @@ public struct SystemTrashService: TrashService {
             if isSynced || mayBeSynced(wrong, at: path, oldPath: target.path, inspector: inspector)
             {
                 return .otherItemInTrash(at: destination, .mayBeSynced)
+            }
+            // İçine bakmak uzun sürmüş olabilir / Looking into it may have taken long
+            guard try ItemStatus(of: path, environment: environment).key == key else {
+                return .uncertain(lastKnown: destination)
             }
             // `RENAME_EXCL` var olanın üzerine yazmaz / never replaces what exists
             guard
@@ -218,7 +230,9 @@ public struct SystemTrashService: TrashService {
                     at: destination, code == EEXIST ? .oldPathOccupied : .failed(code: code))
             }
             let now = try? ItemStatus(of: name, in: parent.descriptor, environment: environment)
-            return now?.key == wrong.key ? .otherItemPutBack : .uncertain(lastKnown: nil)
+            return now?.key == wrong.key
+                ? .otherItemPutBack
+                : .uncertain(lastKnown: URL(filePath: target.path))
         } catch {
             let code: Int32 =
                 switch error {

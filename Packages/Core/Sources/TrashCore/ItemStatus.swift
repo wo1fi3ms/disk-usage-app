@@ -76,7 +76,7 @@ struct ItemStatus {
             throw InspectionFailure(code: errno)
         }
         var next = 6
-        // Söylenmeyen şey en kötü haliyle alınır / What is not told is taken at its worst
+        // Bu ikisi söylenmezse en kötüsü varsayılır / If these two are not told, the worst is assumed
         isLinkedFolder = true
         isMountPoint = true
         if words[3] & attrgroup_t(ATTR_DIR_LINKCOUNT) != 0 {

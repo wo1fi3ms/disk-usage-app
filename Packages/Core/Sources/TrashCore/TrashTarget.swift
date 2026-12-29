@@ -8,8 +8,6 @@ struct TrashTarget: Sendable {
     let path: String
     let identity: NodeIdentity
     let parentIdentity: NodeIdentity?
-    /// Üst klasörden köke / From the parent to the root
-    let enclosing: [NodeID]
     /// Ağacın bayraklarından gelen engel / A block that follows from the flags in the tree
     let scanBlock: BlockReason?
 
@@ -18,11 +16,11 @@ struct TrashTarget: Sendable {
         rootPath = tree.rootPath
         path = tree.path(of: node)
         identity = tree.identity(of: node)
+        // Üst klasörden köke / From the parent to the root
         var enclosing: [NodeID] = []
         while let parent = tree.parent(of: enclosing.last ?? node) {
             enclosing.append(parent)
         }
-        self.enclosing = enclosing
         parentIdentity = enclosing.first.map(tree.identity(of:))
         scanBlock =
             Self.block(from: tree.flags(of: node), isRoot: enclosing.isEmpty)

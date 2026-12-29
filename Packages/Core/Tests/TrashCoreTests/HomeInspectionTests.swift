@@ -118,6 +118,20 @@ private struct HomeFixture {
     defer { home.tree.remove() }
     home.environment.application = nil
     #expect(throws: InspectionFailure.applicationNotFound) { try home.verdict("Projects") }
+    // Yolunda duran başka bir paket onun yerine geçmez
+    // Another bundle at its path does not stand in for it
+    home.environment.applicationPath = home.tree.path("home/Projects")
+    #expect(throws: InspectionFailure.applicationNotFound) { try home.verdict("Projects") }
+}
+
+@Test func aProtectedFolderThatCannotBeReachedIsAnError() throws {
+    let home = try HomeFixture(["Projects", "closed", "closed/pictures"])
+    defer { home.tree.remove() }
+    try home.tree.symbolicLink("home/Pictures", to: "closed/pictures")
+    let closed = home.tree.path("home/closed")
+    try #require(chmod(closed, 0) == 0)
+    defer { chmod(closed, 0o755) }
+    #expect(throws: InspectionFailure.permissionDenied) { try home.verdict("Projects") }
 }
 
 /// Yalnızca soran sistem işlevi; geçici klasördeki öğeler eşzamanlanmaz

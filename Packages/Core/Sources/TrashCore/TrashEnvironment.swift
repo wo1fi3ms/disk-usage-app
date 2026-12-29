@@ -37,9 +37,12 @@ struct TrashEnvironment: Sendable {
     /// Testler kuramayacakları bayrakları (`SF_RESTRICTED`, `SF_DATALESS`) verebilsin diye
     /// So that tests can give flags they cannot set up for real (`SF_RESTRICTED`, `SF_DATALESS`)
     var adjustStatus: (@Sendable (String, inout ItemStatus) -> Void)?
-    /// İnceleme bitince, son kimlik denetiminden önce; yarış testleri için
-    /// After the inspection and before the last identity check; for race tests
+    /// Yarış testleri için: alt ağaç okununca ve politika son kez uygulanınca, son kimlik
+    /// denetiminden önce
+    /// For race tests: once the subtree was read, and once the policy was applied for the last
+    /// time, before the last identity check
     var didInspect: @Sendable () -> Void = {}
+    var didRecheck: @Sendable () -> Void = {}
 
     private static let applicationAtLaunch = ApplicationIdentity(path: Bundle.main.bundlePath)
 

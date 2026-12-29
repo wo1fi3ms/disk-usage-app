@@ -5,11 +5,17 @@ let package = Package(
     name: "Core",
     platforms: [.macOS(.v15)],
     products: [
-        .library(name: "ScanCore", targets: ["ScanCore"])
+        .library(name: "FileAccess", targets: ["FileAccess"]),
+        .library(name: "ScanCore", targets: ["ScanCore"]),
     ],
     targets: [
-        .target(name: "ScanCore"),
-        .testTarget(name: "ScanCoreTests", dependencies: ["ScanCore"]),
+        .target(name: "FileAccess"),
+        .target(name: "ScanCore", dependencies: ["FileAccess"]),
+        // Yalnızca testlerin kullandığı fixture üreteci / The fixture generator, used by tests only
+        .target(name: "TestSupport", path: "Tests/TestSupport"),
+        .testTarget(name: "FileAccessTests", dependencies: ["FileAccess"]),
+        .testTarget(
+            name: "ScanCoreTests", dependencies: ["FileAccess", "ScanCore", "TestSupport"]),
     ],
     swiftLanguageModes: [.v6]
 )

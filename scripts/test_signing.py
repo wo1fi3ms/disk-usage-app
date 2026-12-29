@@ -65,9 +65,13 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+if [ $signing = yes ] && is no-runtime; then
+    for i in "${!arguments[@]}"; do [ "${arguments[$i]}" != runtime ] || arguments[$i]=kill; done
+fi
+if [ $signing = yes ] && is extra-rights; then arguments=(--entitlements "$here/rights.plist" "${arguments[@]}"); fi
 if [ $signing = yes ] && is no-sign; then echo "errSecInternalComponent" >&2; exit 1; fi
 /usr/bin/codesign "${arguments[@]}" || exit $?
-case "${arguments[*]}" in *--verbose=2*) echo "Timestamp=now" >&2 ;; esac
+case "${arguments[*]}" in *--verbose=2*) is no-timestamp || echo "Timestamp=now" >&2 ;; esac
 """,
     "xcrun": """
 id=01234567-89ab-cdef-0123-456789abcdef
@@ -77,11 +81,12 @@ case "$1 $2" in
         ! is no-submit || exit 1
         echo "{\\"id\\": \\"$id\\", \\"status\\": \\"done\\"}" ;;
     "notarytool log")
+        ! is published-meanwhile || echo "false 77" > "$state/releases"
         [ "$3" = "$id" ] || exit 1
         if is invalid; then echo '{"status": "Invalid", "issues": [{"message": "bad"}]}' > "$4"
         elif is remarks; then echo '{"status": "Accepted", "issues": [{"message": "careful"}]}' > "$4"
         else echo '{"status": "Accepted", "issues": null}' > "$4"; fi ;;
-    "stapler staple") ! is no-staple && echo ticket > "$3/Contents/CodeResources" ;;
+    "stapler staple") ! is no-ticket || exit 0; ! is no-staple && echo ticket > "$3/Contents/CodeResources" ;;
     "stapler validate") for app; do :; done; [ -f "$app/Contents/CodeResources" ] ;;
     *) exit 9 ;;
 esac
@@ -396,6 +401,22 @@ class SigningTests(unittest.TestCase):
         self.assertIn("others can write", self.output)
         self.assertEqual(self.sign(tag="v1.2.3;id"), 1)
         self.assert_never_opened()
+
+    def test_shipped_archive_is_checked(self):
+        """İmza atılmış ama eksikse dosya yüklenmez / A signature that lacks something is not uploaded"""
+        (self.tools / "rights.plist").write_bytes(plistlib.dumps({"com.apple.security.cs.debugger": True}))
+        for state, message in (
+            ("no-runtime", "no hardened runtime"), ("no-timestamp", "no secure timestamp"),
+            ("extra-rights", "unexpected entitlements"), ("no-ticket", "no valid notarization ticket"),
+            ("published-meanwhile", "it must be a draft"),
+        ):
+            with self.subTest(state):
+                (self.state / state).touch()
+                self.assertEqual(self.sign(), 1)
+                self.assertIn(message, self.output)
+                self.assert_locked()
+                self.assert_nothing_uploaded()
+                (self.state / state).unlink()
 
     def test_locks_after_every_failure(self):
         for state, message in (

@@ -17,13 +17,13 @@ A release has two archives:
 
 | File | What it is |
 |---|---|
-| `<name>-<version>.zip` | The app to install: signed with a Developer ID, notarized by Apple, with Apple's ticket stapled to it |
-| `<name>-<version>-unsigned.zip` | The build it was made from. Its signature is ad hoc, that is, without an identity. For checking only |
+| `disk-usage-app-<version>.zip` | The app to install: signed with a Developer ID, notarized by Apple, with Apple's ticket stapled to it |
+| `disk-usage-app-<version>-unsigned.zip` | The build it was made from. Its signature is ad hoc, that is, without an identity. For checking only |
 
 **The unsigned archive was built by this repository.** The attestation names the repository, the workflow, the tag and the commit:
 
 ```sh
-gh attestation verify <name>-<version>-unsigned.zip --repo wo1fi3ms/disk-usage-app \
+gh attestation verify disk-usage-app-<version>-unsigned.zip --repo wo1fi3ms/disk-usage-app \
   --cert-identity "https://github.com/wo1fi3ms/disk-usage-app/.github/workflows/release.yml@refs/tags/v<version>"
 ```
 
@@ -38,7 +38,7 @@ spctl --assess --type execute --verbose=2 <App>.app   # should say: source=Notar
 **Both archives hold the same app.** In a clone of this repository, at the tag:
 
 ```sh
-scripts/verify-release.sh <name>-<version>.zip <name>-<version>-unsigned.zip
+scripts/verify-release.sh disk-usage-app-<version>.zip disk-usage-app-<version>-unsigned.zip
 ```
 
 The script gives both copies the same ad hoc signature, removes Apple's ticket and compares what is left byte by byte, with entitlements and file permissions. That this works was tested with ad hoc signatures of very different sizes, and by signing copies of already notarized apps again: nothing of the old signature stayed behind. It has not been run on a release of this app yet.
@@ -83,13 +83,13 @@ The script, in this order:
 1. checks that this copy is unchanged, at the commit the tag has on GitHub, and that the commit is on `main`;
 2. downloads the unsigned archive from the draft and verifies the attestation for repository, workflow, tag and commit;
 3. shows what changed since the last commit signed on this Mac (recorded next to the settings file; the whole source the first time) and goes on only when the tag is typed as confirmation that **all of it** was read;
-4. opens the keychain. `security` asks for the password itself; the script never sees it. The keychain is on the search list, which `codesign` needs, only for this step;
+4. opens the keychain. `security` asks for the password itself; the script never sees it. The keychain is on the search list, which `codesign` needs, only while it is open (until step 6);
 5. signs nested code first, then the app, with the hardened runtime and a secure timestamp;
 6. sends the app to Apple, waits, reads the log and locks the keychain;
 7. staples the ticket, packs the app again, and checks that archive: signature, team, version, ticket, Gatekeeper, and that it equals the attested build;
 8. adds it to the draft and prints its SHA-256.
 
-When macOS asks whether `codesign` may use the key, choose **Allow**, never **Always Allow**. The keychain is locked on every way out: success, error, Ctrl+C, a closed window. Only a killed process or a crash gets past that, so the keychain should also lock itself after a few minutes.
+When macOS asks whether `codesign` may use the key, choose **Allow**, never **Always Allow**. The keychain is locked on every way out: success, error, Ctrl+C, a closed window. Only a killed process or a crash gets past that, so the keychain should also be set to lock itself (`security set-keychain-settings -l -u -t 1200`).
 
 The script never publishes. Compare the SHA-256 with the one on the release page, then publish there.
 

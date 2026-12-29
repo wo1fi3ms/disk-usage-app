@@ -279,6 +279,14 @@ class SigningTests(unittest.TestCase):
             attestation,
         )
         self.assertIn(f"--source-digest {self.git('rev-parse', 'HEAD')}", attestation)
+        self.assertIn(f"--repo {REPOSITORY} ", attestation)
+        self.assertIn(f"--source-ref refs/tags/{TAG} ", attestation)
+        self.assertIn("--deny-self-hosted-runners", attestation)
+        # Kodun her parçasında beklenen ekip istenir / The expected team is required of every piece of code
+        required = [line for line in calls if "--test-requirement==anchor apple generic" in line]
+        self.assertEqual(len(required), 2)
+        for line in required:
+            self.assertIn(f'certificate leaf[subject.OU] = "{TEAM}"', line)
         # Zincir, onay günlüğü okunur okunmaz ve yüklemeden önce kapanır
         # The keychain closes right after the notary log is read, before the upload
         last_lock = max(i for i, line in enumerate(calls) if "lock-keychain" in line)
@@ -293,6 +301,19 @@ class SigningTests(unittest.TestCase):
             "bash", str(ROOT / "scripts/verify-release.sh"),
             str(self.tools / "uploaded.zip"), str(self.tools / "draft" / UNSIGNED),
         )
+        # Değiştirilen bir bayt fark olarak bildirilir / A changed byte is reported as a difference
+        changed = self.folder / "changed"
+        run("ditto", "-x", "-k", str(self.tools / "uploaded.zip"), str(changed))
+        information = changed / "Sample.app/Contents/Info.plist"
+        information.write_bytes(information.read_bytes().replace(b"APPL", b"APPM"))
+        archive = self.folder / "changed.zip"
+        run("ditto", "-c", "-k", "--norsrc", "--noextattr", "--keepParent", str(changed / "Sample.app"), str(archive))
+        result = subprocess.run(
+            ["bash", str(ROOT / "scripts/verify-release.sh"), str(archive), str(self.tools / "draft" / UNSIGNED)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("NOT the same", result.stderr)
 
     def test_review_starts_at_the_last_signed_commit(self):
         first = self.git("rev-parse", "HEAD")

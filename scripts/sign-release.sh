@@ -45,10 +45,10 @@ search_list=()
 child=""
 work=""
 
-# `codesign` yalnızca arama listesindeki zincirlere bakar. Zincir listeye imza süresince eklenir ki
-# kilitliyken başka programlar onun için parola sormasın.
-# `codesign` looks only at keychains on the search list. The keychain joins the list just for signing, so
-# that other programs do not ask for its password while it is locked.
+# `codesign` yalnızca arama listesindeki zincirlere bakar. Zincir listede yalnızca açık olduğu sürece
+# durur ki kilitliyken başka programlar onun için parola sormasın.
+# `codesign` looks only at keychains on the search list. The keychain is on the list only while it is open,
+# so that other programs do not ask for its password while it is locked.
 extend_search_list() {
     local line text current=()
     text=$(security list-keychains -d user)

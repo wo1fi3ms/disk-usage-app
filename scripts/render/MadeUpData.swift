@@ -108,44 +108,47 @@ private func clips(_ count: Int, _ size: UInt64) -> [SampleTree.Item] {
 }
 
 enum Sample {
-    static let tree = SampleTree([
-        .folder(
-            "Film Archive", [],
-            [
-                .folder(
-                    "Projects", [],
-                    [.file("Harbour.mov", 38 * gigabyte), .file("Orchard.mov", 23 * gigabyte)]),
-                .file("Screen recordings.zip", 35 * gigabyte, .mayShareBlocks),
-            ]),
-        .folder(
-            "Workshop", [.sizeIsLowerBound],
-            [
-                .folder(
-                    "Build caches", [.sizeIsLowerBound],
-                    [
-                        .file("index.db", 11 * gigabyte),
-                        .folder("private cache", [.privacyDenied, .sizeIsLowerBound]),
-                    ] + clips(148_320, 74_000)),
-                .folder("Locked notes", [.privacyDenied, .sizeIsLowerBound]),
-                .folder(
-                    "Mail export", [.sizeIsLowerBound],
-                    [
-                        .file("2025.mbox", 8 * gigabyte),
-                        .folder("Attachments", [.permissionDenied, .sizeIsLowerBound]),
-                    ]),
-                .folder("Sketchpad.app", [.package], [.file("binary", 3 * gigabyte)]),
-                .folder("Backup drive", [.mountPoint]),
-                .folder("Cloud papers", [.notLocal, .sizeIsLowerBound]),
-                .file("disk image (linked).dmg", 6 * gigabyte, .hardLink),
-                .file("second name.dmg", 0, [.hardLink, .countedElsewhere]),
-                .file("shortcut", 4_096, .symbolicLink),
-            ]),
-        .folder(
-            "Data", [.mountPoint, .otherSystemData], [.file("swap", 12 * gigabyte)]),
-        .file(
-            "A very long file name that goes on and on to show how it is shortened in the middle of the row.bin",
-            21 * gigabyte),
-    ])
+    static let tree = SampleTree(
+        [
+            .folder(
+                "Film Archive", [],
+                [
+                    .folder(
+                        "Projects", [],
+                        [.file("Harbour.mov", 38 * gigabyte), .file("Orchard.mov", 23 * gigabyte)]),
+                    .file("Screen recordings.zip", 35 * gigabyte, .mayShareBlocks),
+                ]),
+            .folder(
+                "Workshop", [.sizeIsLowerBound],
+                [
+                    .folder(
+                        "Build caches", [.sizeIsLowerBound],
+                        [
+                            .file("index.db", 11 * gigabyte),
+                            .folder("private cache", [.privacyDenied, .sizeIsLowerBound]),
+                        ] + clips(148_320, 74_000)),
+                    .folder("Locked notes", [.privacyDenied, .sizeIsLowerBound]),
+                    .folder(
+                        "Mail export", [.sizeIsLowerBound],
+                        [
+                            .file("2025.mbox", 8 * gigabyte),
+                            .folder("Attachments", [.permissionDenied, .sizeIsLowerBound]),
+                        ]),
+                    .folder("Sketchpad.app", [.package], [.file("binary", 3 * gigabyte)]),
+                    .folder("Backup drive", [.mountPoint]),
+                    .folder("Cloud papers", [.notLocal, .sizeIsLowerBound]),
+                    .file("disk image (linked).dmg", 6 * gigabyte, .hardLink),
+                    .file("second name.dmg", 0, [.hardLink, .countedElsewhere]),
+                    .file("shortcut", 4_096, .symbolicLink),
+                ]),
+            .folder(
+                "Data", [.mountPoint, .otherSystemData], [.file("swap", 12 * gigabyte)]),
+            .file(
+                "A very long file name that goes on and on to show how it is shortened in the middle of the row.bin",
+                21 * gigabyte),
+            // Altında okunamayan klasör olduğundan kök de alt sınırdır, gerçek taramadaki gibi
+            // The root is a lower bound too, having unreadable folders below, as after a real scan
+        ], flags: [.sizeIsLowerBound])
 
     static let disks: [Disk] = [
         Disk(

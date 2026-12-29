@@ -70,6 +70,9 @@ public struct SessionEnvironment: Sendable {
     /// Both ask the file system; they are called off the main thread
     public var inspect: @Sendable (String) -> ScanTarget = { ScanTarget.inspect($0) }
     public var listDisks: @Sendable () -> [Disk] = { Volumes.disks() }
+    /// Bu süreyi aşan disk listesi beklenmez olur
+    /// A disk listing older than this is no longer waited for
+    public var listingTimeLimit: Duration = .seconds(10)
     /// Beklemeden okunan bağlama tablosu / The mount table, read without waiting
     public var mountPoints: @Sendable () -> Set<String> = {
         Set(Volumes.mounted().map(\.mountPoint))
@@ -118,8 +121,18 @@ public final class SessionModel {
     /// Rises with every new request; nothing with an old number is applied
     @ObservationIgnored private var attempt = 0
     @ObservationIgnored private var isChoosing = false
-    @ObservationIgnored private var isRefreshing = false
+    /// Son başlatılan ve son uygulanan disk listesinin numarası
+    /// The numbers of the disk listing started last and of the one applied last
+    @ObservationIgnored private var listing = 0
+    @ObservationIgnored private var appliedListing = 0
+    @ObservationIgnored private var listingsUnderWay = 0
+    /// Beklenen listenin başladığı an / When the listing waited for started
+    @ObservationIgnored private var listingSince: ContinuousClock.Instant?
     @ObservationIgnored private var wantsRefresh = false
+    @ObservationIgnored private var retry: Task<Void, Never>?
+    /// Kullanıcının her seçiminde ve geri dönüşünde artar; geç gelen bir bırakma buna bakar
+    /// Rises whenever the user chooses or goes back; a late drop is checked against it
+    @ObservationIgnored private var choices = 0
     /// Tarama biterken yerinde bulunamayan birim / The volume found missing as a scan ended
     @ObservationIgnored private var goneMountPoint: String?
     /// Testlerin beklediği süren iş / The work under way, which tests wait for
@@ -146,24 +159,58 @@ public final class SessionModel {
         return false
     }
 
-    /// Aynı anda tek bir liste istenir: yanıt vermeyen bir birim her istekte bir iş parçacığı
-    /// daha tutmaz ve eski liste yenisinin yerine geçmez. Bu sırada gelen istek sonda yinelenir.
+    /// Bir seferde tek bir liste beklenir; bu sırada gelen istek ondan sonra yinelenir. Süre
+    /// sınırını aşan liste beklenmez, yenisi başlatılır; eskisinin yanıtı yalnızca daha yeni bir
+    /// liste uygulanmamışsa kullanılır. Yanıt vermeyen listeler en çok iki iş parçacığı tutar.
     ///
-    /// One list is asked for at a time: a volume that does not answer does not hold another
-    /// thread with every request, and an old list cannot replace a new one. A request made
-    /// meanwhile is run again at the end.
+    /// One listing is waited for at a time; a request made meanwhile is run after it. A listing
+    /// over the time limit is no longer waited for and another is started; the answer of the old
+    /// one is used only if no newer list has been applied. Listings that do not answer hold two
+    /// threads at most.
     public func refreshDisks() async {
-        guard !isRefreshing else {
-            wantsRefresh = true
+        wantsRefresh = true
+        let list = environment.listDisks
+        while wantsRefresh, listingsUnderWay < 2, !isWaitingForListing {
+            wantsRefresh = false
+            listing += 1
+            let number = listing
+            listingSince = .now
+            listingsUnderWay += 1
+            let found = await offMain { list() }
+            listingsUnderWay -= 1
+            if number > appliedListing {
+                appliedListing = number
+                disks = found
+            }
+            if number == listing {
+                listingSince = nil
+            }
+        }
+        retryLater()
+    }
+
+    private var isWaitingForListing: Bool {
+        listingSince.map { $0.duration(to: .now) < environment.listingTimeLimit } ?? false
+    }
+
+    /// Son istek beklenen listenin ardında kalmışsa, liste hiç dönmese de süre dolunca yinelenir
+    /// A last request queued behind a listing is run when the time is up, even if the listing
+    /// never returns
+    private func retryLater() {
+        guard wantsRefresh, listingsUnderWay < 2, isWaitingForListing, retry == nil else {
             return
         }
-        isRefreshing = true
-        defer { isRefreshing = false }
-        let list = environment.listDisks
-        repeat {
-            wantsRefresh = false
-            disks = await offMain { list() }
-        } while wantsRefresh
+        let limit = environment.listingTimeLimit
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: limit)
+            guard let self else {
+                return
+            }
+            retry = nil
+            if wantsRefresh {
+                await refreshDisks()
+            }
+        }
     }
 
     /// Yeni bir seçime bakılıyor ve eski sonuç hâlâ ekranda
@@ -195,11 +242,22 @@ public final class SessionModel {
         }
     }
 
-    /// Bırakılan öğe / A dropped item
+    /// Bırakılan öğe. Adresi geç gelebilir: bu arada geri dönüldüyse ya da yeni bir seçim
+    /// yapıldıysa bırakma geçersizdir.
+    ///
+    /// A dropped item. Its address can arrive late: if the user went back or chose again in the
+    /// meantime, the drop no longer counts.
     public func drop(_ access: any LocationAccess) async {
-        if let lease = await access.selectLocation() {
-            open(lease, title: nil)
+        choices += 1
+        let number = choices
+        guard let lease = await access.selectLocation() else {
+            return
         }
+        guard number == choices else {
+            lease.release()
+            return
+        }
+        open(lease, title: nil)
     }
 
     /// Yeni bir konumu tarar. Konum reddedilirse eldeki sonuç korunur. Süren bir tarama başka bir
@@ -231,6 +289,7 @@ public final class SessionModel {
         } else if isLookingAtChoice {
             // Yalnızca yeni seçim geri alınır; ekrandaki sonuç kalır
             // Only the new choice is taken back; the result on screen stays
+            choices += 1
             stopWork()
             source?.lease.release()
             source = keptSource
@@ -240,6 +299,7 @@ public final class SessionModel {
     }
 
     public func backToStart() {
+        choices += 1
         stopWork()
         dropKeptResult()
         source?.lease.release()
@@ -253,6 +313,7 @@ public final class SessionModel {
             return
         }
         // Bakılmakta olan seçim de geri alınır / A choice still being looked at is taken back too
+        choices += 1
         stopWork()
         source?.lease.release()
         source = keptSource
@@ -326,6 +387,7 @@ public final class SessionModel {
     }
 
     private func start(_ new: Source, keepingResult: Bool) {
+        choices += 1
         stopWork()
         // Ret olursa dönülecek sonuç yalnızca yeni bir seçimde saklanır
         // A result to go back to is kept for a new choice only

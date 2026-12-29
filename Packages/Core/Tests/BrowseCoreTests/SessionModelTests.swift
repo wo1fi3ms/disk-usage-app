@@ -330,6 +330,7 @@ private func slowEnvironment(
     let calls = Mutex(0)
     var environment = fakeEnvironment(FakeStarter())
     let newest = environment.listDisks
+    environment.listingTimeLimit = .seconds(3600)
     environment.listDisks = {
         let number = calls.withLock {
             $0 += 1
@@ -626,4 +627,215 @@ func aDiskThatLeftDuringTheScanGivesNoResult(scanSucceeded: Bool) async {
 ])
 func theFolderBeingReadIsNamedBelowTheRoot(folder: String, root: String, names: [String]) {
     #expect(ScanStatus.names(of: folder, below: root) == names)
+}
+
+/// İlk `stuck` listesi kapıda bekleyen ortam
+/// An environment whose first `stuck` listings wait at the gate
+private func stuckListing(
+    _ stuck: Int, gate: DispatchSemaphore, calls: CallCount
+) -> SessionEnvironment {
+    var environment = fakeEnvironment(FakeStarter())
+    let newest = environment.listDisks
+    environment.listingTimeLimit = .zero
+    environment.listDisks = {
+        if calls.next() <= stuck {
+            gate.wait()
+            return []
+        }
+        return newest()
+    }
+    return environment
+}
+
+private final class CallCount: Sendable {
+    private let count = Mutex(0)
+
+    var value: Int { count.withLock { $0 } }
+
+    func next() -> Int {
+        count.withLock {
+            $0 += 1
+            return $0
+        }
+    }
+}
+
+@MainActor @Test func aDiskListThatDoesNotReturnIsGivenUpAfterTheTimeLimit() async {
+    let gate = DispatchSemaphore(value: 0)
+    let calls = CallCount()
+    let session = SessionModel(environment: stuckListing(1, gate: gate, calls: calls))
+
+    let first = Task { await session.refreshDisks() }
+    #expect(await eventually { calls.value == 1 })
+    await session.refreshDisks()
+    #expect(session.disks.count == 1)
+
+    // Eskisinin geç gelen yanıtı atılır / The late answer of the old one is dropped
+    gate.signal()
+    await first.value
+    #expect(session.disks.count == 1)
+}
+
+@MainActor @Test func diskListsThatDoNotReturnHoldTwoThreadsAtMost() async {
+    let gate = DispatchSemaphore(value: 0)
+    let calls = CallCount()
+    let session = SessionModel(environment: stuckListing(2, gate: gate, calls: calls))
+
+    let first = Task { await session.refreshDisks() }
+    #expect(await eventually { calls.value == 1 })
+    let second = Task { await session.refreshDisks() }
+    #expect(await eventually { calls.value == 2 })
+    await session.refreshDisks()
+    #expect(calls.value == 2)
+
+    gate.signal()
+    gate.signal()
+    await first.value
+    await second.value
+    #expect(calls.value == 3)
+    #expect(session.disks.count == 1)
+}
+
+/// Adresi test verene kadar gelmeyen bırakma / A drop whose address arrives when the test says
+private final class SlowDrop: LocationAccess {
+    private let stream: AsyncStream<AccessLease>
+    private let continuation: AsyncStream<AccessLease>.Continuation
+    private let asked = Mutex(false)
+
+    init() {
+        (stream, continuation) = AsyncStream.makeStream(of: AccessLease.self)
+    }
+
+    var isAsked: Bool { asked.withLock { $0 } }
+
+    func arrive(_ lease: AccessLease) {
+        continuation.yield(lease)
+        continuation.finish()
+    }
+
+    @MainActor
+    func selectLocation() async -> AccessLease? {
+        asked.withLock { $0 = true }
+        for await lease in stream {
+            return lease
+        }
+        return nil
+    }
+}
+
+@MainActor @Test func aDropThatArrivesAfterGoingBackIsIgnored() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    let drop = SlowDrop()
+    let pending = Task { await session.drop(drop) }
+    #expect(await eventually { drop.isAsked })
+
+    session.backToStart()
+    let late = lease("/made-up/late")
+    drop.arrive(late)
+    await pending.value
+
+    #expect(late.isReleased)
+    #expect(!session.isScanning)
+    #expect(starter.scans.isEmpty)
+}
+
+@MainActor @Test func aDropThatArrivesAfterANewerChoiceDoesNotReplaceIt() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    let drop = SlowDrop()
+    let pending = Task { await session.drop(drop) }
+    #expect(await eventually { drop.isAsked })
+
+    let shown = await browsing(session, starter, "/made-up/newer")
+    let late = lease("/made-up/late")
+    drop.arrive(late)
+    await pending.value
+
+    #expect(late.isReleased)
+    #expect(!shown.isReleased)
+    #expect(session.browser != nil)
+    #expect(starter.scans.count == 1)
+}
+
+@MainActor @Test func ofTwoSlowDropsOnlyTheLaterOneIsTaken() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    let older = SlowDrop()
+    let newer = SlowDrop()
+    let first = Task { await session.drop(older) }
+    #expect(await eventually { older.isAsked })
+    let second = Task { await session.drop(newer) }
+    #expect(await eventually { newer.isAsked })
+
+    let stale = lease("/made-up/older")
+    older.arrive(stale)
+    await first.value
+    let taken = lease("/made-up/newer")
+    newer.arrive(taken)
+    await second.value
+
+    #expect(stale.isReleased)
+    #expect(await eventually { starter.scans.count == 1 })
+    #expect(starter.leases[0] === taken)
+    session.cancel()
+}
+
+@MainActor @Test func theLastRequestIsRunEvenIfTheListingBeforeItNeverReturns() async {
+    let gate = DispatchSemaphore(value: 0)
+    let calls = CallCount()
+    var environment = stuckListing(1, gate: gate, calls: calls)
+    environment.listingTimeLimit = .milliseconds(200)
+    let session = SessionModel(environment: environment)
+
+    let first = Task { await session.refreshDisks() }
+    #expect(await eventually { calls.value == 1 })
+    await session.refreshDisks()
+
+    #expect(await eventually { session.disks.count == 1 })
+    gate.signal()
+    await first.value
+    #expect(session.disks.count == 1)
+}
+
+@MainActor @Test func aSlowDiskListIsShownIfNoNewerOneHasAnswered() async {
+    let gates = [DispatchSemaphore(value: 0), DispatchSemaphore(value: 0)]
+    let calls = CallCount()
+    var environment = fakeEnvironment(FakeStarter())
+    let newest = environment.listDisks
+    environment.listingTimeLimit = .zero
+    environment.listDisks = {
+        gates[calls.next() - 1].wait()
+        return newest()
+    }
+    let session = SessionModel(environment: environment)
+
+    let first = Task { await session.refreshDisks() }
+    #expect(await eventually { calls.value == 1 })
+    let second = Task { await session.refreshDisks() }
+    #expect(await eventually { calls.value == 2 })
+    gates[0].signal()
+    await first.value
+
+    #expect(session.disks.count == 1)
+    gates[1].signal()
+    await second.value
+}
+
+@MainActor @Test func anEjectionDoesNotDiscardADropThatIsStillArriving() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    _ = await browsing(session, starter, "/Volumes/Made Up")
+    let drop = SlowDrop()
+    let pending = Task { await session.drop(drop) }
+    #expect(await eventually { drop.isAsked })
+
+    session.volumeDidUnmount("/Volumes/Made Up")
+    let dropped = lease("/made-up/other")
+    drop.arrive(dropped)
+    await pending.value
+
+    #expect(await eventually { starter.scans.count == 2 })
+    #expect(starter.leases[1] === dropped)
+    session.cancel()
 }

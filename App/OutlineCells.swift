@@ -178,7 +178,7 @@ final class ShareBarView: NSView {
     var fillsTrack = false
 
     override func draw(_ dirtyRect: NSRect) {
-        let track = NSRect(x: 0, y: (bounds.height - 8) / 2, width: bounds.width, height: 8)
+        let track = NSRect(x: 0, y: (bounds.height - 6) / 2, width: bounds.width, height: 6)
         let shape = NSBezierPath(roundedRect: track, xRadius: 3, yRadius: 3)
         Palette.track.nsColor.setFill()
         shape.fill()

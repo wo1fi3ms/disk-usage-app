@@ -49,17 +49,28 @@ final class ListOutlineView: NSOutlineView {
     var onReturn: () -> Void = {}
     /// Tıklamayı kendisi karşıladıysa `true` / `true` if it took the click itself
     var onClick: (_ row: Int, _ clickCount: Int) -> Bool = { _, _ in false }
+    var onNewClick: () -> Void = {}
     var isAfterGroupClick: () -> Bool = { false }
+    private var newClickTime: TimeInterval = 0
 
     /// Grup satırındaki tıklamadan hemen sonraki tıklama, altına kayan açma okuna ya da düğmeye
-    /// gitmez
+    /// gitmez. Her yeni tıklama, açma okundaki de, buradan geçer.
+    ///
     /// The click right after one on a group row does not reach an arrow or a button that moved
-    /// under it
+    /// under it. Every new click passes here, one on an arrow too.
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
-        if hit != nil, let event = NSApp.currentEvent, event.type == .leftMouseDown,
-            event.clickCount > 1, isAfterGroupClick()
-        {
+        guard hit != nil, let event = NSApp.currentEvent, event.type == .leftMouseDown else {
+            return hit
+        }
+        if event.clickCount <= 1 {
+            // Aynı tıklama için yeniden sorulabilir; bir kez sayılır
+            // It can be asked again for the same click; counted once
+            if event.timestamp != newClickTime {
+                newClickTime = event.timestamp
+                onNewClick()
+            }
+        } else if isAfterGroupClick() {
             return self
         }
         return hit
@@ -155,7 +166,7 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
         outline.allowsMultipleSelection = false
         outline.style = .plain
         outline.rowSizeStyle = .custom
-        outline.rowHeight = 28
+        outline.rowHeight = 32
         outline.intercellSpacing = NSSize(width: 4, height: 0)
         outline.indentationPerLevel = 16
         outline.backgroundColor = Palette.background.nsColor
@@ -166,6 +177,7 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
         outline.onClick = { [weak self] row, clickCount in
             self?.click(row: row, clickCount: clickCount) ?? false
         }
+        outline.onNewClick = { [weak self] in self?.clickedGroup = false }
         outline.isAfterGroupClick = { [weak self] in self?.clickedGroup ?? false }
         outline.doubleAction = #selector(doubleClicked)
         outline.onLeft = { [weak self] in self?.browser.moveLeft() }
@@ -332,19 +344,27 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
         guard let item = outline.item(atRow: row) as? OutlineItem,
             case .group(let folder) = item.id
         else {
-            let isSecondHalf = clickedGroup && clickCount > 1
-            if !isSecondHalf {
-                clickedGroup = false
-            }
-            return isSecondHalf
+            return clickedGroup && clickCount > 1
         }
         clickedGroup = true
+        guard isInModel(item.id) else {
+            return true
+        }
         // Satır yerindeyken seçilir; yoksa liste onu izleyip yeni gelenleri geçer
         // Selected where it is; otherwise the list follows it past what was just listed
         outline.selectRowIndexes([row], byExtendingSelection: false)
         browser.select(item.id)
         browser.showMore(in: folder)
         return true
+    }
+
+    /// Tablo modelin gerisinde olabilir: tükenmiş grubun satırı seçilmez
+    /// The table can be behind the model: the row of a used-up group is not selected
+    private func isInModel(_ id: RowID) -> Bool {
+        guard case .group(let folder) = id else {
+            return true
+        }
+        return browser.grouping(of: folder).group != nil
     }
 
     @objc private func doubleClicked() {
@@ -367,7 +387,7 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
     }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
-        guard !isApplying, let id = selectedID else {
+        guard !isApplying, let id = selectedID, isInModel(id) else {
             return
         }
         browser.select(id)

@@ -137,8 +137,12 @@ enum Timing {
             }
             report(name, times)
         }
-        scrolling("scroll step of 3 rows, rows prepared", by: 84, steps: 300, draw: false)
-        scrolling("scroll step of 3 rows, whole list redrawn", by: 84, steps: 300, draw: true)
+        scrolling(
+            "scroll step of 3 rows, rows prepared",
+            by: 3 * (outline.rowHeight + outline.intercellSpacing.height), steps: 300, draw: false)
+        scrolling(
+            "scroll step of 3 rows, whole list redrawn",
+            by: 3 * (outline.rowHeight + outline.intercellSpacing.height), steps: 300, draw: true)
         scrolling("jump of a page, rows prepared", by: clip.bounds.height, steps: 300, draw: false)
         scrolling(
             "jump of a page, whole list redrawn", by: clip.bounds.height, steps: 300, draw: true)

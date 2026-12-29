@@ -170,7 +170,7 @@ The path is read back from the open descriptor of the parent folder. To be block
 
 **Overlay** (`TreeOverlay`): wraps a `ScanTree` and implements `TreeReading` without the moved items. Totals and lower-bound marks of the folders above are worked out again, and the size of a removed counted hard link passes to the first link that remains, so the result equals a new scan that does not cover the Trash.
 
-Tests make real moves only inside disk images they mount themselves, after checking that the Trash of the image is inside the image. Everything else uses a stand-in.
+Tests make real moves only inside disk images they mount themselves, after checking that the Trash of the image is inside the image. Everything else uses a stand-in. No step of a test image can ask for a password: images are made and attached unmounted with `hdiutil`, mounted with `/sbin/mount` and let go with `umount` and `hdiutil detach`, one at a time, and `diskutil` is not used. ExFAT cannot be mounted that way unless its kernel extension is already loaded, so its cases are left out otherwise.
 
 ## Screens
 
@@ -180,6 +180,9 @@ The app turns downloading of dataless (iCloud) files off at launch, before anyth
 
 - The start screen lists the local disks that are browsable, with used, free and purgeable space, and says when a disk is view only (not APFS or HFS+, or read only and not the start-up disk). A folder can be chosen or dropped on the window.
 - A chosen location is looked at off the main thread. A file, a folder that is gone and a folder on a network volume are refused with an explanation, and a result already on screen is kept. While a location is being looked at, the choice can be taken back.
+- The open panel is told neither to download items that are not on this Mac nor to resolve iCloud conflicts.
+- A drop whose address arrives after the user went back or chose again is ignored.
+- A disk listing that takes over ten seconds is no longer waited for, and at most two are under way.
 - A running scan is not given up for another choice or drop; it has to be cancelled first. A choice made on a refusal brings the kept result back while the new location is looked at.
 - Progress and results are applied only if their scan is still the current one, so a cancelled scan cannot write into the window. Cancelling returns to the start screen at once. The percentage is shown for a whole volume only and stops at 99.
 - A result or scan is dropped when its volume is ejected or renamed: the paths of the tree are gone.

@@ -9,6 +9,7 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 | `App/` | Thin SwiftUI app target: one window and the string catalog (English and Turkish). It does not scan yet |
 | `Packages/Core`, `FileAccess` | Location selection with the system open panel, and the access lease |
 | `Packages/Core`, `ScanCore` | Scan tree, read-only tree interface, single-threaded directory reader, size formatting |
+| `Packages/Core`, `ChartLayout` | Grouping rule, node and half ring layouts, hit testing. No drawing; the app does not use it yet |
 | `Packages/Core/Tests` | Tests and the fixture generator (`TestSupport`, not part of any product) |
 | `Config/App.xcconfig` | Product name, bundle identifier, version and deployment target |
 | `scripts/` | Translation check and personal data check |
@@ -59,6 +60,27 @@ The recorded identity can differ from what `lstat` reports in two places:
 - A mount point carries the identity of the folder it covers, not of the mounted volume.
 - exFAT and FAT have no persistent ids, so there the inode of an empty file and the modification time of a folder can differ.
 
+## Chart layout
+
+`ChartLayout` is pure code over `TreeReading`: the same content gives the same result. It uses allocated sizes, returns roles (never colours) and uses coordinates with the origin at the top left.
+
+**Grouping** (`FolderGrouping`), shared by both charts and the list to come:
+
+- With 20 items or fewer, all are separate.
+- With more, an item is separate if it is at least 1 % of the folder and at least 1,000,000 bytes; at most 20. If fewer than 5 pass, the 5 largest are separate anyway.
+- The rest is one group with a count, a size and its largest item. A group never holds a single item.
+- Items are ordered by size, then by name (UTF-8 bytes). Each "page" adds up to 100 items from the group, up to 2,000 (2,001 when a single item would be left over).
+- The largest items are picked with a bounded heap, without sorting all children.
+- The total is the sum of the children. A folder's own blocks (exFAT, FAT) are not part of it.
+
+**Node view** (`NodeLayout`): the folder in the centre, its 6 largest separate items and a group node around it, and around each of those items its 2 largest items. With exactly one item more than 6, that seventh item takes the group node's place, without inner items. Every node has a fixed slot, so circles and labels cannot overlap; the smallest panel is 352 x 390 points and the slots grow with the panel. Item areas are proportional to size, with a minimum radius. The centre has a fixed radius, so it is out of proportion when the largest item fills its slot. Text measuring, size formatting and the group's long and short name are passed in; the module assumes a line height of about 15 points. A text carrying a number is never shortened: a group's name falls back to its short form, and a text that still does not fit stays empty. Links may pass under labels, so the view draws them first. The centre shows the folder's own total, which on exFAT and FAT is a little more than the sum of its items.
+
+**Half ring** (`HalfRingLayout`): up to 6 rings over 180 degrees, the grouping rule in every folder. Arcs under 1 degree join the group arc, unless only one item with a size above 0 would be in it; items of size 0 have no arc. An item drawn alone under 1 degree gets no arcs outside it. A ring that would take the total past 1,499 arcs is left out, with all rings outside it. A folder of very small items may have no arc marked as largest.
+
+Both layouts can be resized without reading the tree again.
+
+**Hit testing** returns an item, or a group with its folder, count, size and largest item. It finds nodes by distance to the circles (with an optional margin for small ones); arcs by polar coordinates and a binary search in the ring.
+
 ## Planned modules
 
 Each is added to `Packages/Core` when it has real content.
@@ -67,11 +89,10 @@ Each is added to `Packages/Core` when it has real content.
 |---|---|
 | `ScanCore` | Also: workers, progress and cancellation, hard link, clone, cloud and volume rules |
 | `VolumeInfo` | Volume capacity, mount points, firmlinks |
-| `RingLayout` | Half ring arc layout and hit testing, as pure functions |
 | `TrashCore` | Protection policy, verification, Trash service, overlay for moved items |
 | `FileAccess` | Also: permission guidance |
 
-The screens and the half ring view will live in the app target.
+The screens and the two chart views will live in the app target.
 
 ## Rules
 

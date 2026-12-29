@@ -31,7 +31,7 @@ struct TrashSheetPresentation: ViewModifier {
             }
             // Taşıma sürerken pencere kapatılamaz; sonuç kaybolmasın
             // The window cannot be closed while a move runs, so that the result is not lost
-            .windowDismissBehavior(session.trash.isMoving ? .disabled : .automatic)
+            .windowDismissBehavior(session.trash.blocksQuit ? .disabled : .automatic)
     }
 
     private var isShown: Binding<Bool> {
@@ -210,13 +210,16 @@ private struct ConfirmationContent: View {
 
     private enum Focus { case cancel }
     @FocusState private var focus: Focus?
-    @State private var isArmed: Bool
+    /// Onayın göründüğü ve düğmenin açıldığı an, sistemin açık kalma süresiyle
+    /// When the confirmation appeared and when the button came on, in system uptime
+    @State private var shownAt: TimeInterval = 0
+    @State private var armedAt: TimeInterval?
 
     init(confirmation: TrashConfirmation, actions: TrashSheetActions, armDelay: Duration) {
         self.confirmation = confirmation
         self.actions = actions
         self.armDelay = armDelay
-        _isArmed = State(initialValue: armDelay == .zero)
+        _armedAt = State(initialValue: armDelay == .zero ? 0 : nil)
     }
 
     var body: some View {
@@ -330,11 +333,11 @@ private struct ConfirmationContent: View {
                 Button("Move to Trash") {
                     // Açma düğmesine çift tıklamanın ikincisi onay sayılmaz
                     // The second click of a double click on the opening button confirms nothing
-                    if !isRepeatedClick(NSApp.currentEvent) {
+                    if !isRepeatedClick(NSApp.currentEvent), !isEarly(NSApp.currentEvent) {
                         actions.confirm()
                     }
                 }
-                .disabled(!isArmed)
+                .disabled(armedAt == nil)
                 Button("Cancel", action: actions.cancel)
                     .keyboardShortcut(.defaultAction)
                     .focused($focus, equals: .cancel)
@@ -345,11 +348,26 @@ private struct ConfirmationContent: View {
         .defaultFocus($focus, .cancel)
         // İçerik açık bir pencerede değişince varsayılan odak uygulanmayabilir
         // The default focus may not be applied when the content changes in an open sheet
-        .onAppear { focus = .cancel }
+        .onAppear {
+            focus = .cancel
+            shownAt = ProcessInfo.processInfo.systemUptime
+        }
         .task {
             try? await Task.sleep(for: armDelay)
-            isArmed = !Task.isCancelled
+            if !Task.isCancelled, armedAt == nil {
+                armedAt = ProcessInfo.processInfo.systemUptime
+            }
         }
+    }
+
+    /// Pencere takılmışken yapılıp sonradan ulaşan tıklama ya da tuş
+    /// A click or key made while the window was stalled, arriving only afterwards
+    private func isEarly(_ event: NSEvent?) -> Bool {
+        let types: [NSEvent.EventType] = [.leftMouseDown, .leftMouseUp, .keyDown, .keyUp]
+        guard let event, let armedAt, types.contains(event.type) else {
+            return false
+        }
+        return event.timestamp > shownAt && event.timestamp < armedAt
     }
 
     private func isRepeatedClick(_ event: NSEvent?) -> Bool {
@@ -384,6 +402,13 @@ private struct ResultContent: View {
             .monospacedDigit()
             .padding(.top, 4)
             Text("No space has been freed yet. To undo, use “Put Back” in Finder.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        // Çıkış bu yüzden reddedilir; nedeni burada yazar
+        // Quitting is refused over this; the reason is written here
+        if !result.entries(.unclear).isEmpty {
+            Text("Close this result before quitting the app.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

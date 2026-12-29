@@ -656,6 +656,8 @@ func anUnclearOrChangedItemAsksForANewScan(_ outcome: TrashOutcome) async throws
     _ = try await harness.confirmAndWait()
     #expect(try harness.size("b") == before.a)
     #expect(harness.rootSize == total)
+    // Boyut kalan adlara geçse de taşınan söylenir / Said as moved although the size passed on
+    #expect(harness.browser.movedSize == before.a)
 
     // Sonraki inceleme katmanın altındaki ağaçtan okur
     // The next review reads through the overlay to the scanned tree
@@ -671,6 +673,20 @@ func anUnclearOrChangedItemAsksForANewScan(_ outcome: TrashOutcome) async throws
     // A size handed from name to name is counted once in the moved total
     _ = try await harness.confirmAndWait()
     #expect(harness.browser.movedCount == 2)
-    #expect(harness.browser.movedSize == total - harness.rootSize)
     #expect(harness.browser.movedSize == before.a)
+}
+
+@MainActor
+@Test func aFolderMovedAfterAnItemInItDoesNotCountThatItemAgain() async throws {
+    let harness = try await Harness()
+    let size = try harness.size("Projects")
+    try harness.select("Projects/orchard.mov")
+    _ = try await harness.review()
+    _ = try await harness.confirmAndWait()
+    harness.session.trash.dismiss()
+    try harness.select("Projects")
+    _ = try await harness.review()
+    _ = try await harness.confirmAndWait()
+    #expect(harness.browser.movedCount == 2)
+    #expect(harness.browser.movedSize == size)
 }

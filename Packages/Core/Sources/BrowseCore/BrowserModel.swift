@@ -58,9 +58,10 @@ public final class BrowserModel {
     public private(set) var movedCount = 0
     public private(set) var movedSize: UInt64 = 0
     public private(set) var movedSizeIsLowerBound = false
-    /// Taranan ağacın toplamı; taşınan boyut bundan düşülerek bulunur
-    /// The total of the tree as scanned; what was moved is what is missing from it
-    @ObservationIgnored private let scannedSize: UInt64
+    /// Tarandığı hâliyle ağaç ve taşınan en üst düğümler; taşınan boyut bunlardan bulunur
+    /// The tree as scanned and the topmost nodes moved; the moved size is worked out from them
+    @ObservationIgnored private let scanned: any TreeReading
+    @ObservationIgnored private var movedTops: Set<NodeID> = []
     public private(set) var expanded: Set<NodeID>
     /// Açık klasörler ya da sayfalar değişince artar / Rises when open folders or pages change
     public private(set) var revision = 0
@@ -79,7 +80,7 @@ public final class BrowserModel {
         self.diskUse = diskUse
         self.viewOnly = viewOnly
         self.tree = tree
-        scannedSize = tree.sizes(of: tree.root).allocated
+        scanned = tree
         self.rootName = rootName
         self.rootIsDisk = rootIsDisk
         self.unreadableFolderCount = unreadableFolderCount
@@ -567,14 +568,22 @@ public final class BrowserModel {
         let tops = asked.filter { removable.contains($0) && !tree.isEnclosed($0, in: asked) }
         for node in tops where node != tree.root {
             movedCount += 1
+            // Klasörle birlikte giden, önceden taşınmış öğe yeniden sayılmaz
+            // What was moved before and lies inside this folder is not counted again
+            movedTops = movedTops.filter { !scanned.isEnclosed($0, in: [node]) }
+            movedTops.insert(node)
             movedSizeIsLowerBound =
                 movedSizeIsLowerBound || tree.flags(of: node).contains(.sizeIsLowerBound)
         }
         let after = removal.tree
-        // Sabit bağın ya da kopyanın boyutu kalana geçtiyse bir kez sayılır
-        // A size that passed on to a remaining hard link or copy is counted once
-        let remaining = after.sizes(of: after.root).allocated
-        movedSize = scannedSize > remaining ? scannedSize - remaining : 0
+        // Taranan boyutlar toplanır: sabit bağların ve kopyaların ortak verisi orada tek bir adda
+        // durur, adlar hangi sırayla taşınırsa taşınsın bir kez sayılır
+        // The sizes as scanned are added up: there the data shared by hard links and copies sits
+        // at one name, so it counts once in whatever order the names are moved
+        movedSize = movedTops.reduce(0) { total, node in
+            let (sum, overflow) = total.addingReportingOverflow(scanned.sizes(of: node).allocated)
+            return overflow ? .max : sum
+        }
         // Seçim gittiyse ilk duran üst klasöre çıkar; ağaç değişmeden bulunur
         // A selection that went moves up to the first folder that stays
         var lead = selection
@@ -600,16 +609,20 @@ public final class BrowserModel {
         if !stays(lead), case .group(let folder) = lead {
             lead = .item(after.contains(folder) ? folder : after.root)
         }
-        // Gruba düşüp görünmez olan satır seçili kalmaz; panelin izlediği satır kalır
+        // Gruba düşüp görünmez olan satır seçili kalmaz; panelin izlediği satır grup satırına
+        // geçer
         // A row that fell into the group and is not seen does not stay selected; the one the
-        // panel follows does
+        // panel follows passes to the group row
         func isListed(_ row: RowID) -> Bool {
             guard case .item(let node) = row, let parent = after.parent(of: node) else {
                 return true
             }
             return self.rows(of: parent).contains(row)
         }
-        let rows = selectedRows.filter { stays($0) && ($0 == lead || isListed($0)) }
+        if case .item(let node) = lead, let parent = after.parent(of: node), !isListed(lead) {
+            lead = grouping(of: parent).group != nil ? .group(folder: parent) : .item(parent)
+        }
+        let rows = selectedRows.filter { stays($0) && isListed($0) }
         // Seçili satırlardan biri gittiyse seçim tek satıra iner
         // With a selected row gone, the selection becomes a single row
         if rows.count == selectedRows.count, rows.contains(lead) {

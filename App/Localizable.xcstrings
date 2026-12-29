@@ -1128,6 +1128,22 @@
         }
       }
     },
+    "Close this result before quitting the app." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close this result before quitting the app."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulamadan çıkmadan önce bu sonucu kapatın."
+          }
+        }
+      }
+    },
     "Emptying it then frees at least %@." : {
       "localizations" : {
         "en" : {
@@ -1443,6 +1459,7 @@
       }
     },
     "It holds a protected folder: %@" : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1697,6 +1714,7 @@
       }
     },
     "It is left in place because a selected item inside it cannot be moved: %@" : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1883,6 +1901,7 @@
       }
     },
     "It, or something in it, is shared with other people." : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1899,6 +1918,7 @@
       }
     },
     "It, or something in it, is synced or may be: moving it can also remove it from your other devices and from people you share it with." : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {

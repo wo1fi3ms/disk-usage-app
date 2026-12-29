@@ -36,7 +36,12 @@ public struct ItemDetail: Equatable, Sendable {
     public let name: String
     public let kind: ItemKind
     public let allocated: UInt64
-    public let logical: UInt64
+    /// Dosyanın uzunluğu; klasör ve disk için `nil`
+    /// The length of a file; `nil` for a folder and a disk
+    public let fileSize: UInt64?
+    /// Uzunluk diskteki yerden belirgin büyükse ve nedeni biliniyorsa
+    /// When the length is clearly larger than the space on disk and the reason is known
+    public let lengthNote: LengthNote?
     public let share: Double?
     public let states: [ItemState]
     public let isLowerBound: Bool
@@ -51,6 +56,40 @@ public struct ItemDetail: Equatable, Sendable {
         public let size: UInt64
         /// Gruptaki bir öğenin boyutu eksik / An item of the group has a missing size
         public let isLowerBound: Bool
+    }
+}
+
+/// Bir dosyanın uzunluğu diskte tuttuğu yerden neden büyük. Yerelde olmayan ya da başka yerde
+/// sayılan dosyada nedeni kendi durum cümlesi söyler.
+/// Why the length of a file is larger than the space it takes. For a file that is not local or is
+/// counted elsewhere, the sentence of its state says it.
+public enum LengthNote: Hashable, Sendable, CaseIterable {
+    case compressed, sparse
+
+    public var explanationKey: String {
+        switch self {
+        case .compressed:
+            "Its file size is larger than its space on disk because it is stored compressed."
+        case .sparse:
+            "Its file size is larger than its space on disk because it has empty parts that take no space."
+        }
+    }
+
+    /// "Belirgin": yerin en az iki katı ve en az 100 kB fazlası
+    /// "Clearly": at least twice the space and at least 100 kB more
+    init?(length: UInt64, allocated: UInt64, flags: NodeFlags) {
+        guard flags.isDisjoint(with: [.notLocal, .countedElsewhere]), length / 2 >= allocated,
+            length - min(allocated, length) >= 100_000
+        else {
+            return nil
+        }
+        if flags.contains(.compressed) {
+            self = .compressed
+        } else if flags.contains(.sparse) {
+            self = .sparse
+        } else {
+            return nil
+        }
     }
 }
 

@@ -78,6 +78,11 @@ private func isListed(_ problem: Problem) -> Bool {
     let keys =
         ItemState.allCases.flatMap { [$0.shortKey, $0.explanationKey] }
         + ItemKind.allCases.map(\.labelKey)
+        + LengthNote.allCases.map(\.explanationKey)
+        + DiskUse.Part.allCases.map(\.labelKey)
+        + [
+            DiskUse.Unseen.notSeen(bytes: 1, isAtLeast: false), .sharedBlocks,
+        ].compactMap(\.explanationKey)
     for key in keys {
         #expect(catalog.text(key, "en") == key, "\(key)")
         #expect(catalog.text(key, "tr") != nil, "\(key)")

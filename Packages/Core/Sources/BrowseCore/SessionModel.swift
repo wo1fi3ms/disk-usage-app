@@ -70,6 +70,12 @@ public struct SessionEnvironment: Sendable {
     /// Both ask the file system; they are called off the main thread
     public var inspect: @Sendable (String) -> ScanTarget = { ScanTarget.inspect($0) }
     public var listDisks: @Sendable () -> [Disk] = { Volumes.disks() }
+    /// Bir birimin kökü taranırken disk rakamlarının ölçümü; ana iş parçacığı dışında çağrılır
+    /// The measurement of the disk figures when the root of a volume is scanned; off the main
+    /// thread
+    public var measure: @Sendable (AccessLease) -> (any VolumeMeasuring)? = {
+        VolumeMeasurement($0)
+    }
     /// Bu süreyi aşan disk listesi beklenmez olur
     /// A disk listing older than this is no longer waited for
     public var listingTimeLimit: Duration = .seconds(10)
@@ -447,6 +453,18 @@ public final class SessionModel {
         source?.path = target.path
         screen = .scanning(ScanStatus(title: title))
 
+        let rootIsDisk = target.path == mountPoint
+        var measurement: (any VolumeMeasuring)?
+        if rootIsDisk {
+            // Kullanım taramadan önce okunur / The use is read before the scan
+            let measure = environment.measure
+            let lease = new.lease
+            measurement = await offMain { measure(lease) }
+            guard number == attempt else {
+                return
+            }
+        }
+
         let result: Result<any TreeReading, ScanError>
         do throws(ScanError) {
             let running = try environment.starter.start(new.lease)
@@ -491,10 +509,15 @@ public final class SessionModel {
             guard number == attempt else {
                 return
             }
-            screen = .browsing(
-                BrowserModel(
-                    tree: tree, rootName: title, rootIsDisk: target.path == mountPoint,
-                    unreadableFolderCount: unreadable))
+            let browser = BrowserModel(
+                tree: tree, rootName: title, rootIsDisk: rootIsDisk,
+                unreadableFolderCount: unreadable)
+            screen = .browsing(browser)
+            // Liste beklemez. Rakamlar bu ağacın göstericisine yazılır, başkasına gitmez.
+            // The list does not wait. The figures go to the browser of this tree and no other.
+            if let measurement {
+                browser.diskUse = await offMain { measurement.diskUse(after: tree) }
+            }
         }
     }
 

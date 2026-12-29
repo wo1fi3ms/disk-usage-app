@@ -86,7 +86,11 @@ struct SampleTree: TreeReading {
     func name(of node: NodeID) -> String { names[index(node)] }
 
     func sizes(of node: NodeID) -> NodeSizes {
-        NodeSizes(allocated: bytes[index(node)], logical: bytes[index(node)])
+        let allocated = bytes[index(node)]
+        // Seyrek dosyanın uzunluğu yerinden büyüktür / A sparse file is longer than its space
+        return NodeSizes(
+            allocated: allocated,
+            logical: bits[index(node)].contains(.sparse) ? 500 * gigabyte : allocated)
     }
 
     func flags(of node: NodeID) -> NodeFlags { bits[index(node)] }
@@ -147,6 +151,7 @@ enum Sample {
                     .file("disk image (linked).dmg", 6 * gigabyte, .hardLink),
                     .file("second name.dmg", 0, [.hardLink, .countedElsewhere]),
                     .file("shortcut", 4_096, .symbolicLink),
+                    .file("virtual machine.img", 2 * gigabyte, .sparse),
                 ]),
             .folder(
                 "Data", [.mountPoint, .otherSystemData], [.file("swap", 12 * gigabyte)]),
@@ -157,10 +162,24 @@ enum Sample {
             // The root is a lower bound too, having unreadable folders below, as after a real scan
         ], flags: [.sizeIsLowerBound])
 
+    private static let capacity = VolumeCapacity(
+        total: 994_700_000_000, free: 9_200_000_000)
+
+    /// Yüzde 99 dolu bir diskin rakamları; bulunan, uydurma ağacın toplamıdır
+    /// The figures of a disk that is 99 % full; what was found is the total of the made-up tree
+    static func diskUse(_ unseen: DiskUse.Unseen? = nil) -> DiskUse {
+        let found = tree.sizes(of: tree.root).allocated
+        let other = 11_200_000_000 as UInt64
+        return DiskUse(
+            capacity: capacity, used: capacity.used, found: found,
+            unseen: unseen ?? .notSeen(bytes: capacity.used - found - other, isAtLeast: true),
+            other: other, purgeable: 3 * gigabyte)
+    }
+
     static let disks: [Disk] = [
         Disk(
-            mountPoint: "/", name: "Made-up HD", total: 994 * gigabyte, free: 282 * gigabyte,
-            purgeable: 48 * gigabyte, viewOnly: nil, isStartupDisk: true),
+            mountPoint: "/", name: "Made-up HD", total: capacity.total, free: capacity.free,
+            purgeable: 3 * gigabyte, viewOnly: nil, isStartupDisk: true),
         Disk(
             mountPoint: "/Volumes/Spare", name: "Spare disk", total: 2_000 * gigabyte,
             free: 700 * gigabyte, purgeable: 0, viewOnly: .format("exFAT"), isStartupDisk: false),

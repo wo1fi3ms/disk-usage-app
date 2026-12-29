@@ -53,6 +53,18 @@ enum Texts {
         share.formatted(.percent.precision(.fractionLength(0)))
     }
 
+    /// "99 %" ya da sistemin yazdığı biçimde / "99 %", or as the system writes it
+    static func wholePercent(_ percent: Int) -> String {
+        self.percent(Double(percent) / 100)
+    }
+
+    static func usedWithPercent(_ use: DiskUse) -> String {
+        guard let percent = use.usedPercent else {
+            return size(use.used)
+        }
+        return String(localized: "\(size(use.used)) (\(wholePercent(percent)))")
+    }
+
     static func smallerItems(_ count: Int) -> String {
         String(localized: "\(count) smaller items")
     }

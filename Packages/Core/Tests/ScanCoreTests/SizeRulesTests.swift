@@ -472,7 +472,8 @@ private func withoutBulk() -> TreeScanner {
         #expect(other.identity(of: same) == bulk.identity(of: node), "\(name)")
         #expect(other.sizes(of: same) == bulk.sizes(of: node), "\(name)")
         #expect(
-            other.flags(of: same) == bulk.flags(of: node).subtracting(.mayShareBlocks), "\(name)")
+            other.flags(of: same) == bulk.flags(of: node).subtracting([.mayShareBlocks, .sparse]),
+            "\(name)")
     }
     #expect(try fixture.openDescriptorCount() == 0)
 }
@@ -534,4 +535,20 @@ private func withoutBulk() -> TreeScanner {
         try scanner.scan(lease)
     }
     #expect(try fixture.openDescriptorCount() == 0)
+}
+
+/// Uzunluğun neden büyük olduğunu panel bu işaretlerden söyler
+/// The panel tells from these marks why a length is larger
+@Test func compressedAndSparseFilesAreMarked() throws {
+    let fixture = try FixtureTree()
+    defer { fixture.remove() }
+    try fixture.compressedFile("compressed", length: 50_000)
+    try fixture.sparseFile("sparse", length: 100_000_000)
+    try fixture.file("plain", size: 100_000)
+
+    let tree = try scanner().scan(lease(fixture))
+
+    #expect(try flags("compressed", in: tree).contains(.compressed))
+    #expect(try flags("sparse", in: tree).contains(.sparse))
+    #expect(try flags("plain", in: tree).isDisjoint(with: [.compressed, .sparse]))
 }

@@ -217,6 +217,12 @@ public struct TreeScanner: Sendable {
         if bsdFlags & UInt32(SF_DATALESS) != 0 {
             node.flags.insert(.notLocal)
         }
+        if !isDirectory, bsdFlags & UInt32(UF_COMPRESSED) != 0 {
+            node.flags.insert(.compressed)
+        }
+        if !isDirectory, (entry.extendedFlags ?? 0) & UInt64(EF_IS_SPARSE) != 0 {
+            node.flags.insert(.sparse)
+        }
         if (entry.extendedFlags ?? 0) & UInt64(EF_MAY_SHARE_BLOCKS) != 0 {
             node.flags.insert(.mayShareBlocks)
             // Yer tutmayan dosyada bir kez sayılacak bir şey yoktur

@@ -31,6 +31,9 @@ public final class BrowserModel {
     public let rootName: String
     public let rootIsDisk: Bool
     public let unreadableFolderCount: Int
+    /// Diskin rakamları; yalnızca bütün bir birimde ve ölçüm bitince
+    /// The figures of the disk; for a whole volume only, once measured
+    public internal(set) var diskUse: DiskUse?
 
     public private(set) var selection: RowID
     public private(set) var expanded: Set<NodeID>
@@ -45,8 +48,9 @@ public final class BrowserModel {
 
     public init(
         tree: any TreeReading, rootName: String, rootIsDisk: Bool = false,
-        unreadableFolderCount: Int = 0
+        unreadableFolderCount: Int = 0, diskUse: DiskUse? = nil
     ) {
+        self.diskUse = diskUse
         self.tree = tree
         self.rootName = rootName
         self.rootIsDisk = rootIsDisk
@@ -402,13 +406,22 @@ public final class BrowserModel {
         }
         let flags = tree.flags(of: node)
         let sizes = tree.sizes(of: node)
-        // Başka yerde sayılan dosya toplamlara 0 ekler ama uzunluğu kendinindir
-        // A file counted elsewhere adds 0 to the totals but its length is its own
-        let isElsewhere = flags.contains(.countedElsewhere) && !flags.contains(.directory)
-        let logical = isElsewhere ? tree.identity(of: node).dataLength : sizes.logical
+        // Uzunluk yalnızca dosyanındır; klasörünki seyrek ve iCloud dosyalarıyla şişer. Başka
+        // yerde sayılan dosya toplamlara 0 ekler ama uzunluğu kendinindir.
+        // Only a file has a length to show; that of a folder is blown up by sparse and iCloud
+        // files. A file counted elsewhere adds 0 to the totals but its length is its own.
+        var fileSize: UInt64?
+        if !flags.contains(.directory) {
+            fileSize =
+                flags.contains(.countedElsewhere)
+                ? tree.identity(of: node).dataLength : sizes.logical
+        }
         return ItemDetail(
             node: node, name: name(of: node), kind: kind(of: node), allocated: sizes.allocated,
-            logical: logical,
+            fileSize: fileSize,
+            lengthNote: fileSize.flatMap {
+                LengthNote(length: $0, allocated: sizes.allocated, flags: flags)
+            },
             share: isSizeUnknown(flags: flags, size: sizes.allocated) ? nil : share(of: node),
             states: ItemState.states(of: flags),
             isLowerBound: flags.contains(.sizeIsLowerBound),

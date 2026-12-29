@@ -343,7 +343,7 @@ private func names(_ browser: BrowserModel, _ folder: NodeID) -> [String] {
 
     browser.select(.item(tree.node("a copy")))
     #expect(browser.detail.allocated == 0)
-    #expect(browser.detail.logical == 6_000)
+    #expect(browser.detail.fileSize == 6_000)
     #expect(browser.detail.states == [.copyElsewhere])
 }
 

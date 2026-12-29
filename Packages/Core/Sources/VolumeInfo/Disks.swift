@@ -42,6 +42,20 @@ public struct Disk: Equatable, Sendable, Identifiable {
     }
 }
 
+/// Bir diskin boyutu ve şu an boş olanı. APFS'te kapsayıcınınkiler.
+/// The size of a disk and what is free right now. On APFS those of the container.
+public struct VolumeCapacity: Equatable, Sendable {
+    public let total: UInt64
+    public let free: UInt64
+    /// Toplam eksi boş / Total minus free
+    public var used: UInt64 { total - min(free, total) }
+
+    public init(total: UInt64, free: UInt64) {
+        self.total = total
+        self.free = free
+    }
+}
+
 /// Bir yolun bulunduğu birim / The volume a path is on
 public struct VolumeLocation: Equatable, Sendable {
     public let mountPoint: String
@@ -124,23 +138,33 @@ extension Volumes {
         return nil
     }
 
-    private static func disk(_ status: statfs) -> Disk? {
-        let mountPoint = string(status.f_mntonname)
-        let isStartupDisk = mountPoint == "/"
-        let url = URL(filePath: mountPoint, directoryHint: .isDirectory)
-        let keys: Set<URLResourceKey> = [
-            .volumeNameKey, .volumeTotalCapacityKey, .volumeAvailableCapacityKey,
-        ]
+    /// `path`'in bulunduğu diskin boyutu; okunamazsa `nil`. Ana iş parçacığında çağrılmamalıdır.
+    /// The size of the disk `path` is on; `nil` if unknown. Must not be called on the main thread.
+    public static func capacity(at path: String) -> VolumeCapacity? {
+        let url = URL(filePath: path, directoryHint: .isDirectory)
+        let keys: Set<URLResourceKey> = [.volumeTotalCapacityKey, .volumeAvailableCapacityKey]
         guard let values = try? url.resourceValues(forKeys: keys),
             let total = values.volumeTotalCapacity, total > 0,
             let free = values.volumeAvailableCapacity
         else {
             return nil
         }
+        return VolumeCapacity(total: UInt64(total), free: UInt64(max(free, 0)))
+    }
+
+    private static func disk(_ status: statfs) -> Disk? {
+        let mountPoint = string(status.f_mntonname)
+        let isStartupDisk = mountPoint == "/"
+        let url = URL(filePath: mountPoint, directoryHint: .isDirectory)
+        guard let capacity = capacity(at: mountPoint),
+            let values = try? url.resourceValues(forKeys: [.volumeNameKey])
+        else {
+            return nil
+        }
         return Disk(
             mountPoint: mountPoint,
             name: values.volumeName ?? url.lastPathComponent,
-            total: UInt64(total), free: UInt64(max(free, 0)),
+            total: capacity.total, free: capacity.free,
             purgeable: purgeableSpace(at: mountPoint),
             viewOnly: viewOnlyReason(
                 flags: status.f_flags, fileSystem: string(status.f_fstypename),

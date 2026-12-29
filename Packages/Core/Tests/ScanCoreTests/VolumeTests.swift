@@ -377,6 +377,12 @@ private func measure(
     #expect(space.used > space.counted)
     #expect(space.unseen == .unseen(bytes: space.used - space.counted, isAtLeast: false))
     #expect(space.otherVolumes.isEmpty)
+    // Diskin dolu alanı ölçülen birimden küçük değildir; fark disk yapılarınındır
+    // The disk holds no less than the measured volume; the rest is its own structures
+    let capacity = try #require(space.capacity)
+    #expect(capacity.total > space.diskUsed)
+    #expect(space.diskUsed >= space.used)
+    #expect(space.measuredShare + space.otherBytes == space.diskUsed)
 }
 
 @Test func unseenSpaceWithClonesIsAtLeast() throws {

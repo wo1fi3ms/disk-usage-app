@@ -29,7 +29,9 @@ struct BrowseView: View {
                 Divider()
                 DetailPanel(
                     detail: browser.detail, isMissing: missing == browser.detail.node,
-                    reveal: show
+                    reveal: show,
+                    diskUse: browser.selection == .item(browser.tree.root) ? browser.diskUse : nil,
+                    rescan: rescan
                 )
                 .frame(width: Self.panelWidth)
             }
@@ -49,6 +51,9 @@ struct BrowseView: View {
                 .fontWeight(.medium)
                 .lineLimit(1)
                 .truncationMode(.middle)
+            if let use = browser.diskUse {
+                figures(use)
+            }
             Spacer()
             if let withdrawChoice {
                 ProgressView()
@@ -68,6 +73,30 @@ struct BrowseView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+    }
+
+    /// Sığan en uzun biçim; hiçbiri kesilmez
+    /// The longest form that fits; none is cut
+    private func figures(_ use: DiskUse) -> some View {
+        ViewThatFits(in: .horizontal) {
+            if let capacity = use.capacity, let percent = use.usedPercent {
+                let used = Texts.size(use.used)
+                let total = Texts.size(capacity.total)
+                let share = Texts.wholePercent(percent)
+                Text("\(used) of \(total) used (\(share)) · \(Texts.size(capacity.free)) free")
+                    .fixedSize()
+                Text("\(used) of \(total) used (\(share))")
+                    .fixedSize()
+                Text("\(share) used")
+                    .fixedSize()
+            } else {
+                Text("\(Texts.size(use.used)) used")
+                    .fixedSize()
+            }
+        }
+        .font(.callout)
+        .monospacedDigit()
+        .foregroundStyle(.secondary)
     }
 
     private var footer: some View {

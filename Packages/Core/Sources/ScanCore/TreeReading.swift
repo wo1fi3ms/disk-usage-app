@@ -82,6 +82,11 @@ public struct NodeFlags: OptionSet, Hashable, Sendable {
     /// A copy that shares all its blocks with a file counted before (same clone id and size). Comes
     /// with `countedElsewhere`; removing it frees little or nothing.
     public static let countedAsCopy = NodeFlags(rawValue: 1 << 15)
+    /// Dosya sıkıştırılmış saklanıyor (`UF_COMPRESSED`) / Stored compressed (`UF_COMPRESSED`)
+    public static let compressed = NodeFlags(rawValue: 1 << 16)
+    /// Dosyanın yer tutmayan boş bölgeleri var (`EF_IS_SPARSE`)
+    /// The file has empty regions that take no space (`EF_IS_SPARSE`)
+    public static let sparse = NodeFlags(rawValue: 1 << 17)
 
     /// Klasörün içeriği eksik olabilir / The contents of a folder may be incomplete
     public static let unreadable: NodeFlags = [.permissionDenied, .privacyDenied, .readFailed]

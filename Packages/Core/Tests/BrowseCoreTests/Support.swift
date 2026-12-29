@@ -238,6 +238,8 @@ func fakeEnvironment(
         ]
     }
     environment.mountPoints = { mounts.all }
+    // Gerçek disk ölçülmez / No real disk is measured
+    environment.measure = { _ in nil }
     return environment
 }
 

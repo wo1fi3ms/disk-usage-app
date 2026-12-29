@@ -8,6 +8,9 @@ struct DetailPanel: View {
     let detail: ItemDetail
     let isMissing: Bool
     let reveal: (NodeID) -> Void
+    /// Kök seçiliyken diskin rakamları / The figures of the disk while the root is selected
+    var diskUse: DiskUse?
+    var rescan: (() -> Void)?
 
     var body: some View {
         ScrollView {
@@ -15,6 +18,10 @@ struct DetailPanel: View {
                 chart
                 summary
                 Divider()
+                if let diskUse {
+                    DiskUseSection(use: diskUse, rescan: rescan)
+                    Divider()
+                }
                 facts
                 Button {
                     reveal(detail.node)
@@ -78,17 +85,24 @@ struct DetailPanel: View {
                     Texts.size(
                         detail.allocated, isLowerBound: detail.isLowerBound,
                         isUnknown: detail.isSizeUnknown))
-                fact(
-                    "File size",
-                    Texts.size(
-                        detail.logical, isLowerBound: detail.isLowerBound,
-                        isUnknown: detail.isSizeUnknown))
+                if let fileSize = detail.fileSize {
+                    fact(
+                        "File size",
+                        Texts.size(
+                            fileSize, isLowerBound: detail.isLowerBound,
+                            isUnknown: detail.isSizeUnknown))
+                }
                 if let share = detail.share {
                     fact("Share of parent", Texts.percent(share))
                 }
             }
             ForEach(detail.states, id: \.self) { state in
                 Text(Texts.keyed(state.explanationKey))
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let note = detail.lengthNote {
+                Text(Texts.keyed(note.explanationKey))
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
             }

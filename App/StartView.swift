@@ -73,7 +73,8 @@ private struct DiskCard: View {
                 scanButton
             }
             UsageBar(fraction: fraction)
-            Text("\(Texts.size(disk.used)) used · \(Texts.size(disk.free)) free")
+            usage
+                .fixedSize(horizontal: false, vertical: true)
             if let purgeable = disk.purgeable, purgeable > 0 {
                 Text("About \(Texts.size(purgeable)) purgeable")
             }
@@ -92,6 +93,17 @@ private struct DiskCard: View {
         .overlay {
             RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary)
         }
+    }
+
+    private var usage: Text {
+        let used = Texts.size(disk.used)
+        let free = Texts.size(disk.free)
+        guard let percent = Fullness.percent(used: disk.used, total: disk.total) else {
+            return Text("\(used) used · \(free) free")
+        }
+        return Text(
+            "\(used) of \(Texts.size(disk.total)) used (\(Texts.wholePercent(percent))) · \(free) free"
+        )
     }
 
     private var fraction: Double {

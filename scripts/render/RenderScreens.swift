@@ -16,12 +16,14 @@ private struct Picture {
 
 @MainActor
 private func browse(
-    isLooking: Bool = false, _ select: @escaping @MainActor (BrowserModel) -> Void
+    isLooking: Bool = false, isDisk: Bool = true, unseen: DiskUse.Unseen? = nil,
+    _ select: @escaping @MainActor (BrowserModel) -> Void
 ) -> AnyView {
     let tree = Sample.tree
     let browser = BrowserModel(
-        tree: tree, rootName: "Made-up HD", rootIsDisk: true,
-        unreadableFolderCount: BrowserModel.unreadableFolders(in: tree))
+        tree: tree, rootName: isDisk ? "Made-up HD" : "Made Up", rootIsDisk: isDisk,
+        unreadableFolderCount: BrowserModel.unreadableFolders(in: tree),
+        diskUse: isDisk ? Sample.diskUse(unseen) : nil)
     select(browser)
     return AnyView(
         BrowseView(
@@ -76,6 +78,24 @@ private func pictures() -> [Picture] {
                 title: "Made-up HD", items: 2_000_000, bytes: 700_000_000_000, folder: [],
                 fraction: 0.99, isFinishing: true)),
         Picture(name: "result-root") { browse { openBoth($0) } },
+        Picture(name: "result-disk-smallest", size: CGSize(width: 900, height: 520)) {
+            browse { openBoth($0) }
+        },
+        Picture(name: "result-disk-shared", size: CGSize(width: 900, height: 520)) {
+            browse(unseen: .sharedBlocks) { openBoth($0) }
+        },
+        Picture(name: "result-disk-mismatch", size: CGSize(width: 900, height: 520)) {
+            browse(
+                unseen: .mismatch(volumeUsed: 974_300_000_000, counted: 1_210_000_000_000)
+            ) { openBoth($0) }
+        },
+        Picture(name: "result-folder-scan") { browse(isDisk: false) { openBoth($0) } },
+        Picture(name: "result-sparse") {
+            browse {
+                openBoth($0)
+                $0.reveal(tree.node("Workshop", "virtual machine.img"))
+            }
+        },
         Picture(name: "result-checking-choice", size: CGSize(width: 900, height: 520)) {
             browse(isLooking: true) { openBoth($0) }
         },

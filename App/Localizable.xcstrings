@@ -1,6 +1,22 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ (%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ (%2$@)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ (%2$@)"
+          }
+        }
+      }
+    },
     "%@ found" : {
       "localizations" : {
         "en" : {
@@ -17,6 +33,38 @@
         }
       }
     },
+    "%@ of %@ used (%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ of %2$@ used (%3$@)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ / %2$@ dolu (%3$@)"
+          }
+        }
+      }
+    },
+    "%@ of %@ used (%@) · %@ free" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ of %2$@ used (%3$@) · %4$@ free"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ / %2$@ dolu (%3$@) · %4$@ boş"
+          }
+        }
+      }
+    },
     "%@ of the parent folder" : {
       "localizations" : {
         "en" : {
@@ -29,6 +77,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "üst klasördeki payı %@"
+          }
+        }
+      }
+    },
+    "%@ used" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ used"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ dolu"
           }
         }
       }
@@ -350,6 +414,22 @@
         }
       }
     },
+    "Capacity" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capacity"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kapasite"
+          }
+        }
+      }
+    },
     "Check that the disk is connected and the folder can be opened, then try again." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -633,6 +713,38 @@
         }
       }
     },
+    "Found by the scan" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Found by the scan"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taramada bulunan"
+          }
+        }
+      }
+    },
+    "Free" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Free"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boş"
+          }
+        }
+      }
+    },
     "Has more than one hard link. Its size is counted here only." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -714,6 +826,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Taşınmış, yeniden adlandırılmış ya da silinmiş. Şimdi durduğu yerden yeniden seçin."
+          }
+        }
+      }
+    },
+    "Its file size is larger than its space on disk because it has empty parts that take no space." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its file size is larger than its space on disk because it has empty parts that take no space."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yer tutmayan boş bölümleri olduğu için dosya boyutu diskte tuttuğu yerden büyük."
+          }
+        }
+      }
+    },
+    "Its file size is larger than its space on disk because it is stored compressed." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its file size is larger than its space on disk because it is stored compressed."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sıkıştırılmış saklandığı için dosya boyutu diskte tuttuğu yerden büyük."
           }
         }
       }
@@ -818,6 +962,38 @@
         }
       }
     },
+    "Not seen by the scan" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not seen by the scan"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taramada görülemeyen"
+          }
+        }
+      }
+    },
+    "Not seen: folders the app may not read, snapshots and data of the file system." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not seen: folders the app may not read, snapshots and data of the file system."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Görülemeyen: uygulamanın okuyamadığı klasörler, anlık görüntüler ve dosya sisteminin kendi verisi."
+          }
+        }
+      }
+    },
     "Nothing could be read" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -864,6 +1040,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Diğer sistem verisi"
+          }
+        }
+      }
+    },
+    "Other volumes and disk structures" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other volumes and disk structures"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diğer birimler ve disk yapıları"
           }
         }
       }
@@ -930,6 +1122,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tarama hazırlanıyor…"
+          }
+        }
+      }
+    },
+    "Purgeable (estimate)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Purgeable (estimate)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silinebilir (tahmin)"
           }
         }
       }
@@ -1176,6 +1384,22 @@
         }
       }
     },
+    "Some files share the same blocks, so the total found is too high." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some files share the same blocks, so the total found is too high."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bazı dosyalar aynı blokları paylaşıyor; bulunan toplam bu yüzden yüksek."
+          }
+        }
+      }
+    },
     "Special item" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1291,6 +1515,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Klasör artık yerinde değil"
+          }
+        }
+      }
+    },
+    "The numbers do not agree: the scanned volumes use %@ and the scan found %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The numbers do not agree: the scanned volumes use %1$@ and the scan found %2$@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sayılar birbirini tutmuyor: taranan birimlerde %1$@ dolu, taramada ise %2$@ bulundu."
           }
         }
       }
@@ -1459,6 +1699,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yeniden deneyin. Yine durursa daha küçük bir klasör seçin."
+          }
+        }
+      }
+    },
+    "Used" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Used"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dolu"
           }
         }
       }

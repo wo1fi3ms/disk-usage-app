@@ -10,7 +10,7 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 | `Packages/Core`, `BrowseCore` | What the screens show and do, without views: session and scan state, the list's rows and selection, error and item states, colour tones |
 | `Packages/Core`, `FileAccess` | Location selection (system open panel, a dropped folder, a listed disk) and the access lease |
 | `Packages/Core`, `ScanCore` | Scan tree, read-only tree interface, directory reader and worker pool, progress and cancellation, size rules, the two passes over the start-up disk, volume figures, size formatting |
-| `Packages/Core`, `VolumeInfo` | Mount table, the local disks of the start screen, used space and purgeable estimate of a volume |
+| `Packages/Core`, `VolumeInfo` | Mount table, the local disks of the start screen, size, used and free space and purgeable estimate of a volume |
 | `Packages/Core`, `ChartLayout` | Grouping rule, node and half ring layouts, hit testing. No drawing; the app uses the grouping rule only |
 | `Packages/Core`, `TrashCore` | Trash policy, checks before and after a move, Trash service, overlay for moved items. The app does not use it yet |
 | `Packages/Core`, `scan-bench` | Local command-line tool that times a scan. Not part of the app, not shipped |
@@ -113,7 +113,9 @@ When a whole volume is scanned, its used space (System and Data together on the 
 | Negative, no larger than those files | Shared blocks explain the excess |
 | Negative and larger | The numbers do not agree |
 
-The result also carries the change during the scan, the purgeable estimate and the other mounted volumes of the same APFS container. Pure copies are already counted once in the tree, so an excess can only come from partly changed clones, from changes during the scan or from a fault.
+The result also carries the change during the scan, the purgeable estimate, the other mounted volumes of the same APFS container and the size and free space of the disk. Pure copies are already counted once in the tree, so an excess can only come from partly changed clones, from changes during the scan or from a fault.
+
+**What the disk holds** is its size minus its free space, the figure of the start card. On APFS that is the whole container, so it is split into three parts that add up to it: what the scan found, what it did not see (the outcomes above) and the rest, which is the volumes that were not measured (Preboot, Recovery, VM) and the structures of the disk. The measured volumes are never taken to be larger than what the disk holds, so every line comes from one reading even if the disk changed during the scan. If the size of the disk cannot be read, the used space of the measured volumes stands in and there is no percentage. A percentage is rounded down: 100 % means that nothing is free.
 
 The recorded identity can differ from what `lstat` reports in two places:
 
@@ -179,7 +181,7 @@ The app turns downloading of dataless (iCloud) files off at launch, before anyth
 
 **Session** (`SessionModel`): one window that shows the start screen, a running scan, the result or an error.
 
-- The start screen lists the local disks that are browsable, with used, free and purgeable space, and says when a disk is view only (not APFS or HFS+, or read only and not the start-up disk). A folder can be chosen or dropped on the window.
+- The start screen lists the local disks that are browsable, with size, used space and its percentage, free and purgeable space, and says when a disk is view only (not APFS or HFS+, or read only and not the start-up disk). A folder can be chosen or dropped on the window.
 - A chosen location is looked at off the main thread. A file, a folder that is gone and a folder on a network volume are refused with an explanation, and a result already on screen is kept. While a location is being looked at, the choice can be taken back.
 - The open panel is told neither to download items that are not on this Mac nor to resolve iCloud conflicts.
 - A drop whose address arrives after the user went back or chose again is ignored.
@@ -188,7 +190,10 @@ The app turns downloading of dataless (iCloud) files off at launch, before anyth
 - Progress and results are applied only if their scan is still the current one, so a cancelled scan cannot write into the window. Cancelling returns to the start screen at once. The percentage is shown for a whole volume only and stops at 99.
 - A result or scan is dropped when its volume is ejected or renamed: the paths of the tree are gone.
 - The figures of the disks are read again on every return to the start screen and when the app becomes active.
+- When the root of a volume is scanned, the volume is measured before the scan and again after it, off the main thread. The list shows at once; the figures follow and belong to that result only, so a rescan or an ejected disk leaves none behind. The header of the result gives them in short, in the longest form that fits, and the detail panel gives them in full while the root is selected. A scan of a folder has none.
 - Every `ScanError`, and a scan that found nothing, has a message that says what to do (`Problem`).
+
+**Sizes in the panel.** The space on disk is shown for everything, the length of a file for files only: the total length of a folder or disk counts sparse files and files that are only in iCloud in full and can be larger than the disk. When a file is at least twice as long as its space on disk, and at least 100 kB longer, the panel says why if the scan knows: it is stored compressed (`UF_COMPRESSED`) or has empty parts (`EF_IS_SPARSE`; the `readdir` fallback does not see this one). For a file that is not local or is counted elsewhere the sentence of that state says it.
 
 **Browsing** (`BrowserModel`): the single owner of the selection and the open folders, shared by the list and the detail panel, and meant for the charts. It reads the tree through `TreeReading` only. The root is the first row, open and selected. Rows are the items of `FolderGrouping`, largest first, with the group row where its total falls. A group that holds an item with a missing size is marked "at least" and "partly read". It can also select an item and open the folders above it, and open a group of a folder and scroll to its largest item; the charts will use these.
 

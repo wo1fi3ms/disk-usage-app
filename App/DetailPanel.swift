@@ -23,7 +23,7 @@ struct DetailPanel: View {
             VStack(alignment: .leading, spacing: 10) {
                 chart
                 if let selection {
-                    several(selection)
+                    TrashSelectionSummary(selection: selection)
                     Divider()
                 } else {
                     summary
@@ -46,7 +46,7 @@ struct DetailPanel: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                trashButton
+                TrashButton(trash: trash)
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -85,35 +85,6 @@ struct DetailPanel: View {
                 Text("Selected: \(Texts.smallerItems(group.count)), \(size)")
                     .foregroundStyle(.secondary)
             }
-        }
-    }
-
-    private func several(_ selection: BrowserModel.SelectionSummary) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("\(selection.count) rows selected")
-                .font(.headline)
-            Text(
-                verbatim: Texts.size(
-                    selection.size, isLowerBound: selection.isLowerBound, isUnknown: false)
-            )
-            .font(.title.weight(.medium))
-            .monospacedDigit()
-        }
-    }
-
-    /// Üç nokta: önce onay penceresi açılır / The ellipsis: a confirmation opens first
-    @ViewBuilder
-    private var trashButton: some View {
-        Button(action: trash.ask) {
-            Label("Move to Trash…", systemImage: "trash")
-                .frame(maxWidth: .infinity)
-        }
-        .disabled(trash.refusal != nil)
-        if let phrase = trash.refusal?.phrase {
-            Text(verbatim: Texts.phrase(phrase))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

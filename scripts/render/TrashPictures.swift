@@ -31,6 +31,53 @@ struct PictureTrashService: TrashService {
     }
 }
 
+/// Uydurma ağaç, öğeleri çıkarılabilir hâliyle: düğümler çıkar, üst klasörler küçülür
+/// The made-up tree in a form items can leave: the nodes go and the folders above shrink
+struct PictureTree: RemovableTree {
+    var base = Sample.tree
+    var removed: Set<NodeID> = []
+
+    var root: NodeID { base.root }
+    var rootPath: String { base.rootPath }
+
+    func parent(of node: NodeID) -> NodeID? { base.parent(of: node) }
+    func children(of node: NodeID) -> [NodeID] {
+        base.children(of: node).filter { !removed.contains($0) }
+    }
+    func name(of node: NodeID) -> String { base.name(of: node) }
+    func flags(of node: NodeID) -> NodeFlags { base.flags(of: node) }
+    func volumeID(of node: NodeID) -> UUID? { base.volumeID(of: node) }
+    func identity(of node: NodeID) -> NodeIdentity { base.identity(of: node) }
+
+    func sizes(of node: NodeID) -> NodeSizes {
+        let sizes = base.sizes(of: node)
+        let gone = removed.filter { isAbove(node, $0) }
+            .reduce(0) { $0 + base.sizes(of: $1).allocated }
+        return NodeSizes(allocated: sizes.allocated - gone, logical: sizes.logical - gone)
+    }
+
+    private func isAbove(_ folder: NodeID, _ node: NodeID) -> Bool {
+        var current = node
+        while let parent = base.parent(of: current) {
+            if parent == folder {
+                return true
+            }
+            current = parent
+        }
+        return false
+    }
+
+    func contains(_ node: NodeID) -> Bool {
+        !removed.contains(node) && !removed.contains { isAbove($0, node) }
+    }
+
+    func removing(_ nodes: [NodeID]) -> any RemovableTree {
+        var tree = self
+        tree.removed.formUnion(nodes.filter(contains))
+        return tree
+    }
+}
+
 /// Akış bitene dek ana döngüyü döndürür / Runs the main loop until the flow settles
 @MainActor
 func wait(_ flow: TrashFlow) {
@@ -51,7 +98,7 @@ private func run(
 ) -> (TrashFlow, BrowserModel) {
     let tree = Sample.tree
     let browser = BrowserModel(
-        tree: tree, rootName: "Made-up HD", rootIsDisk: true,
+        tree: PictureTree(), rootName: "Made-up HD", rootIsDisk: true,
         unreadableFolderCount: BrowserModel.unreadableFolders(in: tree),
         diskUse: Sample.diskUse(nil))
     let flow = TrashFlow(service: service, measure: { _, _, _ in 61_000_000_000 })

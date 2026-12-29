@@ -35,14 +35,14 @@ struct BrowseView: View {
                     diskUse: browser.selection == .item(browser.tree.root) ? browser.diskUse : nil,
                     rescan: rescan,
                     selection: browser.multipleSelection,
-                    moved: browser.movedCount > 0 ? movedSize : nil,
+                    moved: TrashStrip.size(of: browser),
                     trash: trash
                 )
                 .frame(width: Self.panelWidth)
             }
-            if browser.movedCount > 0 {
+            if let moved = TrashStrip.size(of: browser) {
                 Divider()
-                trashed
+                TrashStrip(moved: moved, openTrash: openTrash)
             }
             if browser.unreadableFolderCount > 0 {
                 Divider()
@@ -106,26 +106,6 @@ struct BrowseView: View {
         .font(.callout)
         .monospacedDigit()
         .foregroundStyle(.secondary)
-    }
-
-    private var movedSize: String {
-        Texts.size(
-            browser.movedSize, isLowerBound: browser.movedSizeIsLowerBound, isUnknown: false)
-    }
-
-    /// Taşınanlar boşaltılana dek burada durur / What was moved stays here until emptied
-    private var trashed: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "trash")
-                .accessibilityHidden(true)
-            Text("\(movedSize) moved to the Trash, not emptied yet: no space has been freed")
-            Spacer()
-            Button("Open Trash", action: openTrash)
-                .controlSize(.small)
-        }
-        .font(.callout)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
     }
 
     private var footer: some View {

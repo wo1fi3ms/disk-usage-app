@@ -14,14 +14,8 @@ struct DiskUseSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Rakamlar taramanındır: çöptekiler yer tutmaya devam eder
-            // The figures are those of the scan: what is in the Trash still takes space
             if let moved {
-                Text(
-                    "These figures are from the scan and still include \(moved) moved to the Trash."
-                )
-                .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
+                TrashFiguresNote(moved: moved)
             }
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 4) {
                 if let capacity = use.capacity {

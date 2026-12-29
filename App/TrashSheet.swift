@@ -14,6 +14,46 @@ struct TrashSheetActions {
     var reviewAgain: () -> Void = {}
 }
 
+/// Pencereye taşıma penceresini bağlar. Ekranların üstündedir: disk çıkarılsa da sonuç kalır.
+/// Ties the sheet of a move to the window. It is above the screens: a result stays if the disk
+/// is ejected.
+struct TrashSheetPresentation: ViewModifier {
+    let session: SessionModel
+    let openTrash: @MainActor () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: isShown) {
+                TrashSheet(phase: session.trash.phase, actions: actions)
+                    .interactiveDismissDisabled(session.trash.isMoving)
+            }
+            // Taşıma sürerken pencere kapatılamaz; sonuç kaybolmasın
+            // The window cannot be closed while a move runs, so that the result is not lost
+            .windowDismissBehavior(session.trash.isMoving ? .disabled : .automatic)
+    }
+
+    private var isShown: Binding<Bool> {
+        Binding {
+            session.trash.isActive
+        } set: { isShown in
+            if !isShown {
+                session.trash.cancel()
+                session.trash.dismiss()
+            }
+        }
+    }
+
+    private var actions: TrashSheetActions {
+        TrashSheetActions(
+            confirm: { session.trash.confirm() },
+            cancel: { session.trash.cancel() },
+            done: { session.trash.dismiss() },
+            openTrash: openTrash,
+            scanAgain: { session.rescanAfterTrash() },
+            reviewAgain: { session.reviewTrashAgain() })
+    }
+}
+
 /// Taşıma penceresi: denetleniyor, onay, taşınıyor, sonuç
 /// The sheet of a move: checking, confirmation, moving, result
 struct TrashSheet: View {

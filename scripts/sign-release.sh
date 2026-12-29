@@ -42,7 +42,6 @@ confirm() {
 keychain=""
 opened=no
 search_list=()
-child=""
 work=""
 
 # `codesign` yalnızca arama listesindeki zincirlere bakar. Zincir listede yalnızca açık olduğu sürece
@@ -104,7 +103,10 @@ finish() {
     trap '' INT TERM HUP
     lock_keychain || status=1
     restore_search_list
-    [ -z "$child" ] || kill "$child" 2> /dev/null || true
+    # Kabuğa sorulur: sinyal, `&` ile `$!` okunması arasında da gelebilir
+    # The shell is asked, because a signal can also arrive between `&` and reading `$!`
+    local job
+    for job in $(jobs -pr); do kill "$job" 2> /dev/null || true; done
     [ -z "$work" ] || rm -rf "$work"
     exit "$status"
 }
@@ -113,12 +115,8 @@ stop_on_signals
 
 # Arka planda bekler ki TERM ve HUP da hemen işlensin / Waits in the background so that TERM and HUP act at once
 run_waiting() {
-    local status=0
     "$@" &
-    child=$!
-    wait "$child" || status=$?
-    child=""
-    return "$status"
+    wait "$!"
 }
 
 json_value() {

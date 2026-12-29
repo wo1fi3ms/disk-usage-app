@@ -38,19 +38,30 @@ MACOSX_DEPLOYMENT_TARGET = 15.0
 
 # Her sahte araç çağrısını yazar; davranışı `state` klasöründeki dosyalar değiştirir
 # Every stand-in records its call; files in the `state` folder change what it does
-# Takılan araçlar süreyle değil, test durumu silince biter; `waiting` dosyasını kabuğun kendisi yazar, çünkü o anda
-# koşan bir alt süreç Ctrl+C'yi yutabilirdi
-# Hanging tools end when the test removes the state, never by time; the shell itself writes `waiting`, because a
-# child process running at that moment could swallow the Ctrl+C
-PREFIX = """#!/bin/bash
+# Takılan araçlar test durumu silince biter; üst sınır yalnızca testin kendisi öldürülürse işler. `waiting` dosyasına
+# süreç numarasını kabuğun kendisi yazar, çünkü o anda koşan bir alt süreç Ctrl+C'yi yutabilirdi
+# Hanging tools end when the test removes the state; the upper bound only matters if the test itself is killed. The
+# shell itself writes its process id to `waiting`, because a child process running then could swallow the Ctrl+C
+# Takılan `notarytool` HUP'ı yok sayar; yoksa uçbirim kapanırken ölür ve betiğin onu durdurduğu sınanmazdı
+# The hanging `notarytool` ignores HUP; else the closing terminal would end it, and nothing would show that the
+# script stops it
+PREFIX = f"""#!/bin/bash
+hang_seconds={4 * LIMIT}
+""" + """
 here=$(dirname "$0"); state="$here/state"
 printf '%s %s\\n' "$(basename "$0")" "$*" >> "$here/calls"
 is() { [ -e "$state/$1" ]; }
+hang_while() {
+    trap '' HUP
+    echo $$ > "$state/waiting"
+    for ((second = 0; second < hang_seconds; second++)); do is "$1" || break; sleep 1; done
+    exit 1
+}
 """
 STAND_INS = {
     "security": """
 if [ "$1" = unlock-keychain ]; then
-    if is hang-unlock; then : > "$state/waiting"; read -r _ < /dev/tty; exit 1; fi
+    if is hang-unlock; then echo $$ > "$state/waiting"; read -r _ < /dev/tty; exit 1; fi
     ! is no-unlock
 elif [ "$1" = lock-keychain ]; then
     ! { is no-lock && grep -q unlock-keychain "$here/calls"; }
@@ -91,11 +102,12 @@ case "${arguments[*]}" in *--verbose=2*) is no-timestamp || echo "Timestamp=now"
 id=01234567-89ab-cdef-0123-456789abcdef
 case "$1 $2" in
     "notarytool submit")
-        if is hang; then : > "$state/waiting"; while is hang; do sleep 1; done; exit 1; fi
+        ! is hang || hang_while hang
         ! is no-submit || exit 1
         echo "{\\"id\\": \\"$id\\", \\"status\\": \\"done\\"}" ;;
     "notarytool log")
         if is not-ready; then rm "$state/not-ready"; exit 1; fi
+        ! is hang-log || hang_while hang-log
         if is no-log-file; then rm "$state/no-log-file"; exit 0; fi
         ! is published-meanwhile || echo "false 77" > "$state/releases"
         [ "$3" = "$id" ] || exit 1
@@ -258,7 +270,7 @@ class SigningTests(unittest.TestCase):
         deadline = time.monotonic() + LIMIT
         closed = False
         while time.monotonic() < deadline:
-            if when_waiting and (self.state / "waiting").exists():
+            if when_waiting and self.waiting_tool():
                 closed = when_waiting(process, terminal) == "closed"
                 when_waiting = None
                 if closed:
@@ -295,6 +307,11 @@ class SigningTests(unittest.TestCase):
         os.waitpid(process, 0)
         self.fail(f"the script did not end:\n{output}")
 
+    def waiting_tool(self):
+        """Takılan aracın süreç numarası ya da boş metin / The process id of the hanging tool, or an empty text"""
+        path = self.state / "waiting"
+        return path.read_text().strip() if path.exists() else ""
+
     def calls(self, tool=""):
         path = self.tools / "calls"
         lines = path.read_text().splitlines() if path.exists() else []
@@ -305,6 +322,19 @@ class SigningTests(unittest.TestCase):
         self.assertEqual((self.state / "search-list").read_text(), self.search_list)
         self.assertIn(f"security unlock-keychain {self.keychain}", used)
         self.assertEqual(used[-1], f"security lock-keychain {self.keychain}")
+
+    def assert_hanging_tool_stopped(self):
+        """Betik bittikten sonra takılan araç çalışmaya devam etmez
+        The hanging tool does not keep running after the script has ended"""
+        process = int(self.waiting_tool())
+        deadline = time.monotonic() + LIMIT
+        while time.monotonic() < deadline:
+            try:
+                os.kill(process, 0)
+            except (ProcessLookupError, PermissionError):
+                return
+            time.sleep(0.02)
+        self.fail(f"the hanging tool is still running as process {process}")
 
     def assert_never_opened(self):
         self.assertFalse([line for line in self.calls("security") if "unlock" in line])
@@ -420,6 +450,7 @@ class SigningTests(unittest.TestCase):
             self.git("commit", "--quiet", "--allow-empty", "--message", "local")
 
         def not_on_main():
+            self.git("commit", "--quiet", "--allow-empty", "--message", "not merged")
             self.git("tag", "--force", TAG)
             self.git("push", "--quiet", "--force", str(self.folder / "github" / REPOSITORY), TAG)
 
@@ -518,12 +549,15 @@ class SigningTests(unittest.TestCase):
 
         for state, action, code in (
             ("hang", control_c, 130), ("hang", terminate, 143), ("hang", close_window, 129),
+            # Zincir bir kez kilitlendikten sonra da / Also after the keychain was locked once
+            ("hang-log", control_c, 130), ("not-ready hang-log", control_c, 130),
             # Parola sorusu sırasında; pencere kapanınca önce soru hata verir
             # While the password is being asked; when the window closes the prompt fails first
             ("hang-unlock", control_c, 130), ("hang-unlock", close_window, 1),
         ):
-            with self.case(f"{state}, {action.__name__}", state):
+            with self.case(f"{state}, {action.__name__}", *state.split()):
                 self.assertEqual(self.sign(when_waiting=action), code)
+                self.assert_hanging_tool_stopped()
                 self.assert_locked()
                 self.assert_nothing_uploaded()
 

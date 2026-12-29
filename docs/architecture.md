@@ -6,22 +6,23 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 
 | Part | Contents |
 |---|---|
-| `App/` | Thin SwiftUI app target: one window and the string catalog (English and Turkish). It does not scan yet |
-| `Packages/Core`, `FileAccess` | Location selection with the system open panel, and the access lease |
+| `App/` | The app: start, scanning, result and error screens, the outline list, the detail panel and the string catalog (English and Turkish) |
+| `Packages/Core`, `BrowseCore` | What the screens show and do, without views: session and scan state, the list's rows and selection, error and item states, colour tones |
+| `Packages/Core`, `FileAccess` | Location selection (system open panel, a dropped folder, a listed disk) and the access lease |
 | `Packages/Core`, `ScanCore` | Scan tree, read-only tree interface, directory reader and worker pool, progress and cancellation, size rules, the two passes over the start-up disk, volume figures, size formatting |
-| `Packages/Core`, `VolumeInfo` | Mount table, used space and purgeable estimate of a volume |
-| `Packages/Core`, `ChartLayout` | Grouping rule, node and half ring layouts, hit testing. No drawing; the app does not use it yet |
+| `Packages/Core`, `VolumeInfo` | Mount table, the local disks of the start screen, size, used and free space and purgeable estimate of a volume |
+| `Packages/Core`, `ChartLayout` | Grouping rule, node and half ring layouts, hit testing. No drawing; the app uses the grouping rule only |
 | `Packages/Core`, `TrashCore` | Trash policy, checks before and after a move, Trash service, overlay for moved items. The app does not use it yet |
 | `Packages/Core`, `scan-bench` | Local command-line tool that times a scan. Not part of the app, not shipped |
 | `Packages/Core/Tests` | Tests and the fixture generator (`TestSupport`, not part of any product) |
 | `Config/App.xcconfig` | Product name, bundle identifier, version and deployment target |
-| `scripts/` | Translation check and personal data check |
+| `scripts/` | Translation check, personal data check and the screen rendering tool |
 
 `App.xcodeproj` uses a file-system-synchronized folder for `App/`, so adding a file there does not change the project file.
 
 ## Access boundary
 
-Everything that reads files (scan, freed space, volume measurement) takes an `AccessLease`, never a path or URL. `VolumeInfo` is below that line: it takes mount point paths and reads figures of mounted volumes, and lists no files. Outside the package a lease can only come from a `LocationAccess`, whose implementation today is the system open panel. A released lease is refused, also by a scan that is already running. Every scan worker holds the lease: after a release the access itself ends only when the last holder has left, so it is not withdrawn under a worker that is inside a system call (in the direct build there is nothing to withdraw). The package has a `package`-level factory, used by the tests and by `scan-bench`.
+Everything that reads files (scan, freed space, volume measurement) takes an `AccessLease`, never a path or URL. `VolumeInfo` is below that line: it takes mount point paths and reads figures of mounted volumes, and lists no files. Outside the package a lease can only come from a `LocationAccess`: the system open panel, or an item dropped on the window. A third one, for the scan button of a listed disk, can only be made inside the package. The boundary stops accidental use, not a determined caller: the way that takes a dropped item also gives a lease to code that puts a URL into an item provider. A released lease is refused, also by a scan that is already running. Every scan worker holds the lease: after a release the access itself ends only when the last holder has left, so it is not withdrawn under a worker that is inside a system call (in the direct build there is nothing to withdraw). The package has a `package`-level factory, used by the tests and by `scan-bench`.
 
 ## Scan tree
 
@@ -30,7 +31,7 @@ Everything that reads files (scan, freed space, volume measurement) takes an `Ac
 - one array of 56-byte nodes: allocated and logical size, parent, first child, child count, name offset and length, flags, volume index, inode and modification time;
 - one UTF-8 name store, limited to 4 GB (a larger tree is an error);
 - a volume table with the device numbers;
-- the groups of hard links, and the mount points inside the scanned location that were not crossed;
+- the groups of names whose size counts once (hard links and pure copies), in flat arrays, and the mount points inside the scanned location that were not crossed;
 - two volume UUIDs, read from open folders during the scan: that of the scanned location, and that of the volume firmlinks lead to. The System and Data volumes of the start-up disk share a device number, so the volume table cannot tell them apart. A volume without a UUID has none here either.
 
 The children of a folder are adjacent in the node array. Full paths are not stored; they are rebuilt from the parents.
@@ -45,9 +46,10 @@ Sizes:
 
 - **Allocated** is the space on disk, all forks. A folder's total includes its own blocks, which are zero on APFS and HFS+ but not on exFAT and FAT.
 - **Logical** is the length of the data fork (`st_size`) of everything that is not a folder.
-- A file with several hard links is counted once. The link whose path sorts first (name by name, as bytes) has the size; the others show 0 and are flagged. The node keeps the real sizes, and the tree gives the links of a file in path order, so that a layer which removes the counted link can move the size to the next one.
+- A file with several hard links is counted once. The link whose path sorts first (name by name, as bytes) has the size; the others show 0 and are flagged. The node keeps the real sizes and the tree keeps the names that share one count together, so that a layer which removes the counted one can move the size to the next in path order.
 - HFS+ can also hold hard links to folders. The contents of such a folder are listed once and put under the path that sorts first among those that can be opened; the others are flagged and show 0. Unlike files they form no group, so the size cannot be passed on.
-- Every APFS clone is counted at its full size and flagged "may share blocks".
+- APFS clones that are pure copies (files of one volume with the same clone id and the same allocated size) are counted once, at the path that sorts first; the others show 0 and are flagged as copies counted elsewhere. Only copies the scan saw count: in a scan of one folder, a copy outside it does not matter. A file with hard links is first handled as a hard link and then takes part as one file. A copy that was partly changed has a clone id of its own: it counts in full and is flagged "may share blocks", as is the counted copy, so where such files exist the totals are an upper bound. The same holds for a copy whose resource fork was written afterwards: it keeps the id but not the size. Copies with the same id and size whose resource forks differ only in content are not told apart. File systems without clones, and files that do not report that they may share blocks, count as before.
+- Clone ids are read with the listing and kept only for files that may share blocks and take space, in a table apart from the nodes (12 bytes each). Grouping them needs one sort.
 - A file that is not on this Mac counts with its local allocated size; its logical size is its full length. It is flagged "not local".
 - A node whose size, or the size of something below it, could not be read is flagged as a lower bound. Mount points do not count towards that; a folder that is not local does.
 - Totals stop at the largest value instead of overflowing.
@@ -82,13 +84,13 @@ A scan uses at most 8 workers on threads of its own, not on Swift's shared pool.
 
 `TreeScanner.start` returns a `Scan` at once: a number, a stream of `ScanProgress` values, `tree()` to await the result and `cancel()`. `TreeScanner.scan` is the same scan for a caller that wants to block.
 
-- Progress carries the scan number, the items and allocated bytes found, one of the folders being read and, for a whole volume, the used space before the scan. An approximate percentage is the found bytes over that space; a folder scan has none. At most 10 values a second are published and only the newest is kept.
+- Progress carries the scan number, the items and allocated bytes found, one of the folders being read, whether the results are being merged and, for a whole volume, the used space before the scan. Pure copies are counted once in the found bytes too. An approximate percentage is the found bytes over that space; a folder scan has none. At most 10 values a second are published and only the newest is kept.
 - `cancel()` waits for nothing: unless the scan had already finished, the result is `.cancelled` when it returns. Workers look at the flag at every folder and every batch. A worker inside a system call frees its memory and leaves when the call returns; whatever it brings is discarded.
 - Workers of cancelled or failed scans that have not left count as stuck. With more than 16 of them a new scan is refused (`.tooManyStuckWorkers`).
 
 ### Benchmark
 
-`scan-bench <path> [--workers 1...8] [--runs N]` prints the median and range of the scan time, the item count, the totals, peak memory and the load. It refuses the start-up disk and the home folder unless `--allow-home-and-root` is given.
+`scan-bench <path> [--workers 1...8] [--runs N] [--progress]` prints the median and range of the scan time, the item count, the totals, peak memory and the load. With `--progress` it scans as the app does, counting progress. It refuses the start-up disk and the home folder unless `--allow-home-and-root` is given.
 
 ```bash
 swift run -c release --package-path Packages/Core scan-bench /Applications
@@ -111,7 +113,9 @@ When a whole volume is scanned, its used space (System and Data together on the 
 | Negative, no larger than those files | Shared blocks explain the excess |
 | Negative and larger | The numbers do not agree |
 
-The result also carries the change during the scan, the purgeable estimate and the other mounted volumes of the same APFS container. Development builds apply a stricter bound when the count exceeds the used space: they read the clone ids and count each once. An excess that this does not explain is logged as a possible double count and reported as numbers that do not agree. Partly changed clones have ids of their own, so they can end up there too.
+The result also carries the change during the scan, the purgeable estimate, the other mounted volumes of the same APFS container and the size and free space of the disk. Pure copies are already counted once in the tree, so an excess can only come from partly changed clones, from changes during the scan or from a fault.
+
+**What the disk holds** is its size minus its free space, the figure of the start card. On APFS that is the whole container, so it is split into three parts that add up to it: what the scan found, what it did not see (the outcomes above) and the rest, which is the volumes that were not measured (Preboot, Recovery, VM) and the structures of the disk. The two are read one right after the other, and the measured volumes are never taken to be larger than what the disk holds, so the parts add up also if the disk changed during the scan. If the size of the disk cannot be read, the used space of the measured volumes stands in and there is no percentage. A percentage is rounded down: 100 % means that nothing is free.
 
 The recorded identity can differ from what `lstat` reports in two places:
 
@@ -122,7 +126,7 @@ The recorded identity can differ from what `lstat` reports in two places:
 
 `ChartLayout` is pure code over `TreeReading`: the same content gives the same result. It uses allocated sizes, returns roles (never colours) and uses coordinates with the origin at the top left.
 
-**Grouping** (`FolderGrouping`), shared by both charts and the list to come:
+**Grouping** (`FolderGrouping`), shared by the list and both charts:
 
 - With 20 items or fewer, all are separate.
 - With more, an item is separate if it is at least 1 % of the folder and at least 1,000,000 bytes; at most 20. If fewer than 5 pass, the 5 largest are separate anyway.
@@ -167,9 +171,41 @@ The path is read back from the open descriptor of the parent folder. To be block
 
 **Access.** `review` and `move` hold the lease while they work. If it is released during a move, the item under way is finished, the rest is not moved, and only then does the access end.
 
-**Overlay** (`TreeOverlay`): wraps a `ScanTree` and implements `TreeReading` without the moved items. Totals and lower-bound marks of the folders above are worked out again, and the size of a removed counted hard link passes to the first link that remains, so the result equals a new scan that does not cover the Trash.
+**Overlay** (`TreeOverlay`): wraps a `ScanTree` and implements `TreeReading` without the moved items. Totals and lower-bound marks of the folders above are worked out again, and the size of a removed counted hard link or copy passes to the first link or copy that remains in path order, so the result equals a new scan that does not cover the Trash.
 
-Tests make real moves only inside disk images they mount themselves, after checking that the Trash of the image is inside the image. Everything else uses a stand-in.
+Tests make real moves only inside disk images they mount themselves, after checking that the Trash of the image is inside the image. Everything else uses a stand-in. No step of a test image can ask for a password: images are made and attached unmounted with `hdiutil`, mounted with `/sbin/mount` and let go with `umount` and `hdiutil detach`, one at a time, and `diskutil` is not used. ExFAT cannot be mounted that way unless its kernel extension is already loaded, so its cases are left out otherwise.
+
+## Screens
+
+The app turns downloading of dataless (iCloud) files off at launch, before anything is read. It does not link `TrashCore`: nothing in it can move or delete a file.
+
+**Session** (`SessionModel`): one window that shows the start screen, a running scan, the result or an error.
+
+- The start screen lists the local disks that are browsable, with size, used space and its percentage, free and purgeable space, and says when a disk is view only (not APFS or HFS+, or read only and not the start-up disk). A folder can be chosen or dropped on the window.
+- A chosen location is looked at off the main thread. A file, a folder that is gone and a folder on a network volume are refused with an explanation, and a result already on screen is kept. While a location is being looked at, the choice can be taken back.
+- The open panel is told neither to download items that are not on this Mac nor to resolve iCloud conflicts.
+- A drop whose address arrives after the user went back or chose again is ignored.
+- A disk listing that takes over ten seconds is no longer waited for, and at most two are under way.
+- A running scan is not given up for another choice or drop; it has to be cancelled first. A choice made on a refusal brings the kept result back while the new location is looked at.
+- Progress and results are applied only if their scan is still the current one, so a cancelled scan cannot write into the window. Cancelling returns to the start screen at once. The percentage is shown for a whole volume only and stops at 99.
+- A result or scan is dropped when its volume is ejected or renamed: the paths of the tree are gone.
+- The figures of the disks are read again on every return to the start screen and when the app becomes active.
+- When the root of a volume is scanned, the volume is measured before the scan and again after it, off the main thread. The list shows at once; the figures follow and belong to that result only, so a rescan or an ejected disk leaves none behind. The header of the result gives them in short, in the longest form that fits, and the detail panel gives them in full while the root is selected. A scan of a folder has none.
+- Every `ScanError`, and a scan that found nothing, has a message that says what to do (`Problem`).
+
+**Sizes in the panel.** The space on disk is shown for everything, the length of a file for files only: the total length of a folder or disk counts sparse files and files that are only in iCloud in full and can be larger than the disk. When a file is at least twice as long as its space on disk, and at least 100 kB longer, the panel says why if the scan knows: it is stored compressed (`UF_COMPRESSED`) or has empty parts (`EF_IS_SPARSE`; the `readdir` fallback does not see this one). For a file that is not local or is counted elsewhere the sentence of that state says it.
+
+**Browsing** (`BrowserModel`): the single owner of the selection and the open folders, shared by the list and the detail panel, and meant for the charts. It reads the tree through `TreeReading` only. The root is the first row, open and selected. Rows are the items of `FolderGrouping`, largest first, with the group row where its total falls. A group that holds an item with a missing size is marked "at least" and "partly read". It can also select an item and open the folders above it, and open a group of a folder and scroll to its largest item; the charts will use these.
+
+**List** (`OutlineList`): an `NSOutlineView`, not a SwiftUI table, because selection is a grey row with an edge and no colour. Cells place their own views instead of using Auto Layout. The number of rows is bounded by the grouping rule, not by the size of a folder. The largest item of the shown folder, and the largest item in that one, have a blue bar. Special states are written in words (a copy counted elsewhere says so, and the panel adds that removing it frees little or nothing); unreadable items are also hatched and items that may share blocks dotted. VoiceOver reads name, size, share of the parent and state; the level and whether a row is open come from the outline view.
+
+**Colours** (`Palette`): fixed tones for light, dark and Increase Contrast, with tests of their contrast. The largest and item bars have at least 3:1 against the background and against a selected row. The group bar is fainter (2.1:1 on the light background, less on a selected row); its row and size say the same in text.
+
+**Text.** `BrowseCore` returns keys of the app's string catalog (the English sentence); a test checks that each has both languages.
+
+### Rendering the screens
+
+`make build`, then `scripts/render_screens.sh <folder>` draws every screen from made-up data into PNG files, in both languages and four appearances. `scripts/render_screens.sh <folder> timing` measures the list on a made-up tree with 100,000 items in one folder. `scripts/render_screens.sh <folder> clicks` clicks a group row with real mouse events: taken from the app's event queue, hit-tested and handed to the view's `mouseDown` (a window that is not shown gets no events of its own), and checks that 100 more items are listed. The tool compiles the app's sources without its entry point, shows no window, reads no files of the user and needs no permission.
 
 ## Planned modules
 
@@ -177,10 +213,9 @@ Each is added to `Packages/Core` when it has real content.
 
 | Module | Planned responsibility |
 |---|---|
-| `VolumeInfo` | Also: volume names and capacity for the start screen |
 | `FileAccess` | Also: permission guidance |
 
-The screens and the two chart views will live in the app target.
+The two chart views will live in the app target.
 
 ## Rules
 
@@ -190,4 +225,4 @@ These hold for all code, existing and planned.
 - **Trash only.** The app only ever moves items to the Trash, after confirmation. It does not delete permanently, and protected locations are blocked.
 - **No network.** No connections, no telemetry, no built-in updater.
 - **No signing secrets in the repository or on GitHub.** Builds here are signed ad hoc; release signing happens on the owner's machine.
-- **Two languages.** User-facing text exists in English and Turkish. The build checks enforce this for localizable strings in the app target only.
+- **Two languages.** User-facing text exists in English and Turkish. The build checks enforce this for localizable strings in the app target; a test covers the keys that `BrowseCore` returns.

@@ -44,6 +44,34 @@ public struct VolumeSpace: Equatable, Sendable {
     /// Aynı APFS kapsayıcısındaki, rakamlara girmeyen bağlı birimler (Preboot, VM gibi)
     /// Mounted volumes of the same APFS container that the figures leave out (Preboot, VM, ...)
     public let otherVolumes: [MountedVolume]
+    /// Diskin boyutu ve boş alanı, taramadan sonra; okunamadıysa `nil`
+    /// Size and free space of the disk, read after the scan; `nil` if unknown
+    public let capacity: VolumeCapacity?
+
+    /// Diskin dolu alanı: toplam eksi boş. O yoksa ölçülen birimlerin kullanımı.
+    /// What the disk holds: total minus free. Without it, what the measured volumes use.
+    public var diskUsed: UInt64 { capacity?.used ?? used }
+    /// Ölçülen birimlerin diskteki payı; disk tarama sırasında değiştiyse dolu alanı aşmaz
+    /// The share of the measured volumes; no more than what the disk holds, if it changed
+    public var measuredShare: UInt64 { min(used, diskUsed) }
+    /// Dolu alanın ölçülmeyen birimlerde ve disk yapılarında olanı
+    /// What the disk holds in volumes that were not measured and in its own structures
+    public var otherBytes: UInt64 { diskUsed - measuredShare }
+
+    package init(
+        used: UInt64, usedChange: Int64, counted: UInt64, mayShareBlocks: UInt64,
+        purgeable: UInt64?, otherVolumes: [MountedVolume], capacity: VolumeCapacity?
+    ) {
+        self.used = used
+        self.usedChange = usedChange
+        self.counted = counted
+        self.purgeable = purgeable
+        self.otherVolumes = otherVolumes
+        self.capacity = capacity
+        unseen = UnseenSpace(
+            used: min(used, capacity?.used ?? used), counted: counted,
+            mayShareBlocks: mayShareBlocks)
+    }
 }
 
 /// Görülemeyen alanın ölçümü: taramadan önce başlatılır, ağaçla bitirilir. Yalnızca bütün bir
@@ -89,10 +117,8 @@ public struct VolumeMeasurement: Sendable {
         usedBefore = used
     }
 
-    /// `tree` aynı konumun taraması olmalıdır. Geliştirme derlemesinde, sayılan kullanımı
-    /// aşıyorsa klon denetimi konumu yeniden okur.
-    /// `tree` must be a scan of the same location. In a development build the clone check reads
-    /// the location again when the count exceeds what is used.
+    /// `tree` aynı konumun taraması olmalıdır.
+    /// `tree` must be a scan of the same location.
     public func finish(_ tree: ScanTree) throws(ScanError) -> VolumeSpace {
         guard !lease.isReleased else {
             throw .accessReleased
@@ -103,25 +129,18 @@ public struct VolumeMeasurement: Sendable {
         guard let used = Self.used(by: measured) else {
             throw .locationUnavailable(code: 0)
         }
-        let counted = tree.sizes(of: tree.root).allocated
-        var unseen = UnseenSpace(
-            used: used, counted: counted, mayShareBlocks: tree.mayShareBlocksSize)
-        #if DEBUG
-            // Kaba sınır zaten tutmasa da çift sayım aranır ve yazılır
-            // A double count is looked for and logged even where the loose bound already fails
-            if try CloneAudit(scanner: scanner).unexplainedExcess(
-                used: used, counted: counted, lease: lease) > 0
-            {
-                unseen = .mismatch(used: used, counted: counted)
-            }
-        #endif
+        // Hemen ardından okunur: arada yazılan, öteki birimlerinmiş gibi görünürdü
+        // Read right after: what is written in between would look like that of other volumes
+        let capacity = Volumes.capacity(at: path)
         let change = Int64(clamping: used) - Int64(clamping: usedBefore)
         let container = measured[0].apfsContainer
         let others = Self.volumes(
             of: container, in: Volumes.mounted(), leftOutOf: measured)
         return VolumeSpace(
-            used: used, usedChange: change, counted: counted, unseen: unseen,
-            purgeable: Volumes.purgeableSpace(at: path), otherVolumes: others)
+            used: used, usedChange: change, counted: tree.sizes(of: tree.root).allocated,
+            mayShareBlocks: tree.mayShareBlocksSize,
+            purgeable: Volumes.purgeableSpace(at: path), otherVolumes: others,
+            capacity: capacity)
     }
 
     /// `container` kapsayıcısında olup ölçülmeyen birimler

@@ -2,95 +2,131 @@ import Darwin
 import Foundation
 
 /// Fixture ağacının içine bağlanan geçici bir disk imajı.
+///
+/// Hiçbir adım yönetici parolası soramaz. macOS, reddedilen bir bağlama ya da ayırmada
+/// `diskutil` adına parola ister; bu yalnızca iç içe bağlamada değil, yük altındaki sıradan bir
+/// bağlamada da olur. O yüzden `diskutil` kullanılmaz: imaj `hdiutil` ile oluşturulur ve
+/// bağlanmadan takılır, `/sbin/mount` ile bağlanır, `umount` ve `hdiutil detach` ile ayrılır.
+/// `mount` sormaz; hakkı yoksa hata verir.
+///
 /// A temporary disk image mounted inside a fixture tree.
+///
+/// No step can ask for an administrator password. macOS asks for one on behalf of `diskutil`
+/// when a mount or unmount is refused, not only for a nested mount but also for an ordinary one
+/// under load. So `diskutil` is not used: the image is made with `hdiutil` and attached
+/// unmounted, mounted with `/sbin/mount`, and let go with `umount` and `hdiutil detach`. `mount`
+/// never asks; it fails when it lacks the right.
 public final class MountedImage {
     private let tree: FixtureTree
     private let mountPoint: String
+    /// İmajın tamamının aygıtı / The device of the whole image
+    private let disk: String
+    private var isMounted = false
+
+    /// İmaj işleri sırayla yapılır: aynı anda onlarcası makineyi ve birbirini yorar
+    /// Images are handled one at a time: dozens at once strain the machine and each other
+    private static let oneAtATime = NSLock()
+
+    /// ExFAT'in FSKit modülü bağlayamaz; çekirdek uzantısı yüklü değilse yüklemek hak ister
+    /// The FSKit module of ExFAT cannot mount; unless the kernel extension is loaded already,
+    /// loading it needs rights
+    public static func canMount(_ fileSystem: String) -> Bool {
+        var found = vfsconf()
+        return fileSystem != "ExFAT" || getvfsbyname("exfat", &found) == 0
+    }
 
     /// `image` ve `mountPoint` ağaca göredir; `mountPoint` boş bir klasör olmalıdır.
-    /// `ignoresOwnership` verilmezse sistemin varsayılanı geçerlidir.
+    /// `ignoresOwnership` verilmezse sahiplik yok sayılır, sistemin imajlarda yaptığı gibi.
+    /// Birimin kökü oluşturanındır, iki durumda da yazılabilir.
     /// `image` and `mountPoint` are relative to the tree; `mountPoint` must be an empty folder.
-    /// Without `ignoresOwnership` the default of the system holds.
-    ///
-    /// Bağlama noktası başka bir imajın içindeyse macOS `diskutil` için yönetici parolası sorar.
-    /// O yüzden orada imaj bağlanmadan takılır ve `mount` ile bağlanır: bu yol sormaz, hakkı
-    /// yoksa hata verir. Yalnızca APFS ve sistemin varsayılan sahipliğiyle; iç birimin köküne
-    /// yazılamaz.
-    /// For a mount point inside another image, macOS asks for an administrator password on
-    /// behalf of `diskutil`. So there the image is attached unmounted and mounted with `mount`,
-    /// which never asks and fails when it lacks the right. Only APFS with the default ownership;
-    /// the root of the inner volume cannot be written to.
+    /// Without `ignoresOwnership` ownership is ignored, as the system does for images. The root
+    /// of the volume belongs to its creator, so it can be written to either way.
     public init(
         in tree: FixtureTree, image: String, mountPoint: String, fileSystem: String = "APFS",
         ignoresOwnership: Bool? = nil
     ) throws {
         self.tree = tree
         self.mountPoint = tree.path(mountPoint)
-        // Başlangıç diskinde olmayan her yer iç içe sayılır; kökün kendisi de örtülmüş olabilir
-        // Any place off the start-up disk counts as nested; the root itself may be covered too
-        let isNested = try Self.device(of: self.mountPoint) != Self.device(of: "/")
-        guard !isNested || (fileSystem == "APFS" && ignoresOwnership == nil) else {
-            throw FixtureError(
-                operation: "refused: \(fileSystem) with these options inside an image would "
-                    + "prompt for rights",
-                code: EPERM)
+        let path = tree.path(image)
+        Self.oneAtATime.lock()
+        defer { Self.oneAtATime.unlock() }
+        try Self.run(
+            "/usr/bin/hdiutil", "create", "-size", "40m", "-fs", fileSystem, "-volname",
+            "Fixture", path)
+        let output = try Self.run("/usr/bin/hdiutil", "attach", "-nomount", "-nobrowse", path)
+        // Aygıt satırları "/dev/… tür" biçimindedir; ötekiler uyarıdır
+        // Device lines read "/dev/… type"; the others are warnings
+        let devices = output.split(separator: "\n")
+            .map { $0.split(whereSeparator: \.isWhitespace).map(String.init) }
+            .filter { $0.count == 2 && $0[0].hasPrefix("/dev/") }
+        guard let whole = devices.first(where: { $0[1].hasSuffix("_partition_scheme") })?[0]
+        else {
+            throw FixtureError(operation: "no device for \(path): \(output)", code: ENXIO)
         }
-        // `diskutil image` HFS+ oluşturamaz; APFS'te de kökü root'un olur ve sahiplik geçerliyse
-        // oraya yazılamaz
-        // `diskutil image` cannot make HFS+, and the root of its APFS volume belongs to root, so
-        // it cannot be written to when ownership counts
-        if fileSystem == "HFS+" || ignoresOwnership != nil {
-            try Self.run(
-                "/usr/bin/hdiutil", "create", "-size", "40m", "-fs", fileSystem, "-volname",
-                "Fixture", tree.path(image))
-            let owners = ignoresOwnership.map { ["-owners", $0 ? "off" : "on"] } ?? []
-            try Self.run(
-                "/usr/bin/hdiutil",
-                ["attach", "-nobrowse"] + owners + [
-                    "-mountpoint", self.mountPoint, tree.path(image),
-                ])
-        } else {
-            try Self.run(
-                "/usr/sbin/diskutil", "image", "create", "blank", "--size", "40m", "--fs",
-                fileSystem, "--volumeName", "Fixture", tree.path(image))
-            if isNested {
-                try Self.attachAndMount(tree.path(image), at: self.mountPoint)
-            } else {
-                try Self.run(
-                    "/usr/sbin/diskutil", "image", "attach", "--nobrowse", "--mountPoint",
-                    self.mountPoint, tree.path(image))
-            }
-        }
-    }
-
-    /// Ağaç silinmeden önce çağrılmalıdır / Must be called before the tree is removed
-    public func eject() throws {
-        try Self.run("/usr/sbin/diskutil", "eject", mountPoint)
-    }
-
-    private static func device(of path: String) throws -> dev_t {
-        var status = stat()
-        try check(stat(path, &status), "stat \(path)")
-        return status.st_dev
-    }
-
-    private static func attachAndMount(_ image: String, at mountPoint: String) throws {
-        let output = try run("/usr/sbin/diskutil", "image", "attach", "--noMount", image)
-        // Her satır bir aygıt ve türüdür; ilki imajın tamamıdır
-        // Each line is a device and its type; the first one is the whole image
-        let devices = output.split(separator: "\n").map { $0.split(whereSeparator: \.isWhitespace) }
-        guard let disk = devices.first?.first.map(String.init) else {
-            throw FixtureError(operation: "no device for \(image)", code: ENXIO)
-        }
+        disk = whole
         do {
-            guard let volume = devices.first(where: { $0.last == "Apple_APFS_Volume" })?.first
-            else {
-                throw FixtureError(operation: "no APFS volume in: \(output)", code: ENXIO)
+            // APFS'te birim, türeyen diskte durur / With APFS the volume is on a derived disk
+            let volume = devices.first {
+                fileSystem == "APFS"
+                    ? $0[1].hasPrefix("41504653-") || $0[1] == "Apple_APFS_Volume"
+                    : !$0[1].hasSuffix("_partition_scheme")
+            }?[0]
+            guard let volume else {
+                throw FixtureError(operation: "no volume in: \(output)", code: ENXIO)
             }
-            try run("/sbin/mount", "-t", "apfs", "-o", "nobrowse", String(volume), mountPoint)
+            try mount(volume, fileSystem: fileSystem, ignoresOwnership: ignoresOwnership ?? true)
         } catch {
-            _ = try? run("/usr/sbin/diskutil", "eject", disk)
+            _ = try? Self.run("/usr/bin/hdiutil", "detach", disk)
             throw error
+        }
+    }
+
+    /// Ağaç silinmeden önce çağrılmalıdır. Birim meşgulse hata verir; yeniden denenebilir.
+    /// Must be called before the tree is removed. Throws while the volume is busy; can be tried
+    /// again.
+    public func eject() throws {
+        Self.oneAtATime.lock()
+        defer { Self.oneAtATime.unlock() }
+        if isMounted {
+            try Self.run("/sbin/umount", mountPoint)
+            isMounted = false
+        }
+        try Self.run("/usr/bin/hdiutil", "detach", disk)
+    }
+
+    /// Yeni takılan aygıt kısa süre reddedilebilir: birkaç saniye yinelenir, sonra hata verilir.
+    /// Parola sorabilecek bir araca hiç dönülmez.
+    ///
+    /// A device attached just now can be refused: tried again for some seconds, then an error.
+    /// No tool that could ask for a password is ever turned to.
+    private func mount(_ volume: String, fileSystem: String, ignoresOwnership: Bool) throws {
+        let types = ["APFS": "apfs", "HFS+": "hfs", "MS-DOS": "msdos", "ExFAT": "exfat"]
+        guard let type = types[fileSystem], Self.canMount(fileSystem) else {
+            throw FixtureError(
+                operation: "\(fileSystem) cannot be mounted without rights", code: ENOTSUP)
+        }
+        // MS-DOS'un çekirdek uzantısını yüklemek hak ister; FSKit modülü istemez
+        // Loading the kernel extension of MS-DOS needs rights; its FSKit module does not
+        let arguments =
+            (type == "msdos" ? ["-F"] : [])
+            + [
+                "-t", type, "-o", "nobrowse," + (ignoresOwnership ? "noowners" : "owners"),
+                volume, mountPoint,
+            ]
+        let deadline = ContinuousClock.now + .seconds(10)
+        while true {
+            do {
+                try Self.run("/sbin/mount", arguments)
+                isMounted = true
+                return
+            } catch {
+                guard ContinuousClock.now < deadline else {
+                    throw FixtureError(
+                        operation: "could not mount \(volume) without rights: \(error)",
+                        code: EPERM)
+                }
+                usleep(500_000)
+            }
         }
     }
 

@@ -4,8 +4,6 @@ import FileAccess
 /// Hangi dosyaların paylaşım bilgisinin okunacağı / Whose sharing information is read
 enum DetailScope {
     case none
-    /// Yalnızca blok paylaşıyor olabilecekler / Only those that may share blocks
-    case sharing
     case all
 }
 
@@ -17,17 +15,12 @@ struct FileDetail {
     /// Silinirse hemen boşalacak bayt: kopya ya da anlık görüntüyle paylaşılmayanlar
     /// Bytes freed at once on deletion: those no clone or snapshot holds
     var privateSize: UInt64
-    var cloneID: UInt64?
 
-    init(
-        file: FileID, linkCount: UInt32 = 1, allocated: UInt64, privateSize: UInt64,
-        cloneID: UInt64? = nil
-    ) {
+    init(file: FileID, linkCount: UInt32 = 1, allocated: UInt64, privateSize: UInt64) {
         self.file = file
         self.linkCount = linkCount
         self.allocated = allocated
         self.privateSize = privateSize
-        self.cloneID = cloneID
     }
 
     /// Özel boyut dönmezse dosyanın tamamı yalnızca klon ve anlık görüntü tutamayan bir dosya
@@ -40,8 +33,7 @@ struct FileDetail {
         self.init(
             file: FileID(device: node.device, inode: node.inode), linkCount: node.linkCount,
             allocated: node.sizes.allocated,
-            privateSize: entry.privateSize.map { UInt64(max($0, 0)) } ?? fallback,
-            cloneID: entry.cloneID)
+            privateSize: entry.privateSize.map { UInt64(max($0, 0)) } ?? fallback)
     }
 
     /// Açık klasörün dosya sistemi klon ve anlık görüntü tutamıyor mu

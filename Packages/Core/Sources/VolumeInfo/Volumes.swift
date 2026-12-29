@@ -144,7 +144,7 @@ public enum Volumes {
     }
 
     /// Sabit boyutlu, NUL ile biten C dizisi / A fixed size, NUL terminated C array
-    private static func string<Characters>(_ characters: Characters) -> String {
+    static func string<Characters>(_ characters: Characters) -> String {
         withUnsafeBytes(of: characters) {
             String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
         }

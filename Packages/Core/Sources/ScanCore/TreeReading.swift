@@ -63,11 +63,11 @@ public struct NodeFlags: OptionSet, Hashable, Sendable {
     /// Birden çok sabit bağı olan dosya ya da (yalnızca HFS+) klasör
     /// A file, or (HFS+ only) a folder, with more than one hard link
     public static let hardLink = NodeFlags(rawValue: 1 << 11)
-    /// Boyutu başka yerde sayılan öğe; burada 0 görünür. `hardLink` ile: ilk sırada olmayan
-    /// sabit bağ. `hardLink` olmayan klasör: başlangıç diskinde firmlink üzerinden sayılmıştır ve
+    /// Boyutu başka yerde sayılan öğe; burada 0 görünür. `countedAsCopy` ile: saf kopya.
+    /// Yoksa `hardLink` ile: ilk sırada olmayan sabit bağ. `hardLink` olmayan klasör: başlangıç diskinde firmlink üzerinden sayılmıştır ve
     /// taşınmaya hiç sunulmamalıdır. İşaretli klasöre girilmez.
-    /// Counted somewhere else and shown as 0 here. With `hardLink`: a link that does not sort
-    /// first. A folder without `hardLink`: counted through its firmlink on the start-up disk; it
+    /// Counted somewhere else and shown as 0 here. With `countedAsCopy`: a pure copy. Else with
+    /// `hardLink`: a link that does not sort first. A folder without `hardLink`: counted through its firmlink on the start-up disk; it
     /// must never be offered for removal. A folder so flagged is not entered.
     public static let countedElsewhere = NodeFlags(rawValue: 1 << 12)
     /// Finder'ın tek öğe gibi gösterdiği klasör / A folder that Finder shows as one item
@@ -77,6 +77,16 @@ public struct NodeFlags: OptionSet, Hashable, Sendable {
     /// The Data volume of the start-up disk: below it only what no firmlink leads to is counted.
     /// It also carries `mountPoint` but has been entered.
     public static let otherSystemData = NodeFlags(rawValue: 1 << 14)
+    /// Bütün bloklarını daha önce sayılan bir dosyayla paylaşan kopya (aynı klon kimliği ve boyut).
+    /// `countedElsewhere` ile birlikte gelir; kaldırmak çok az yer açar ya da hiç açmaz.
+    /// A copy that shares all its blocks with a file counted before (same clone id and size). Comes
+    /// with `countedElsewhere`; removing it frees little or nothing.
+    public static let countedAsCopy = NodeFlags(rawValue: 1 << 15)
+    /// Dosya sıkıştırılmış saklanıyor (`UF_COMPRESSED`) / Stored compressed (`UF_COMPRESSED`)
+    public static let compressed = NodeFlags(rawValue: 1 << 16)
+    /// Dosyanın yer tutmayan boş bölgeleri var (`EF_IS_SPARSE`)
+    /// The file has empty regions that take no space (`EF_IS_SPARSE`)
+    public static let sparse = NodeFlags(rawValue: 1 << 17)
 
     /// Klasörün içeriği eksik olabilir / The contents of a folder may be incomplete
     public static let unreadable: NodeFlags = [.permissionDenied, .privacyDenied, .readFailed]

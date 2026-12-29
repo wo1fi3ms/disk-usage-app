@@ -49,9 +49,6 @@ public struct TreeScanner: Sendable {
     /// Başlangıç diskinde her geçiş bitince numarasıyla çağrılır
     /// Called with its number as each pass over the start-up disk ends
     var didFinishPass: @Sendable (Int) -> Void = { _ in }
-    /// Geliştirme derlemesinde klonların açıklayamadığı fazlalık bulununca
-    /// When a development build finds an excess that clones do not explain
-    var didFindDoubleCount: @Sendable (UInt64) -> Void = { _ in }
 
     public init() {}
 
@@ -220,8 +217,19 @@ public struct TreeScanner: Sendable {
         if bsdFlags & UInt32(SF_DATALESS) != 0 {
             node.flags.insert(.notLocal)
         }
+        if !isDirectory, bsdFlags & UInt32(UF_COMPRESSED) != 0 {
+            node.flags.insert(.compressed)
+        }
+        if !isDirectory, (entry.extendedFlags ?? 0) & UInt64(EF_IS_SPARSE) != 0 {
+            node.flags.insert(.sparse)
+        }
         if (entry.extendedFlags ?? 0) & UInt64(EF_MAY_SHARE_BLOCKS) != 0 {
             node.flags.insert(.mayShareBlocks)
+            // Yer tutmayan dosyada bir kez sayılacak bir şey yoktur
+            // A file that takes no space has nothing to count once
+            if !isDirectory, node.sizes.allocated > 0 {
+                node.cloneID = entry.cloneID ?? 0
+            }
         }
         return node
     }

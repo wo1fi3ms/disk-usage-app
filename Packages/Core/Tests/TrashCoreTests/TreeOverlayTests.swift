@@ -86,7 +86,11 @@ func theOverlayEqualsANewScanOfARandomTree(seed: Int) throws {
     var files: [String] = []
     for number in 0..<60 {
         let path = folders[random(folders.count)] + "/n\(random(1_000))-\(number)"
-        switch random(10) {
+        switch random(12) {
+        // Kopyalar bağlarla karışır / Copies mix with links
+        case 10..<12 where !files.isEmpty:
+            try tree.clone(path, of: files[random(files.count)])
+            files.append(path)
         case 0..<3:
             try tree.directory(path)
             folders.append(path)

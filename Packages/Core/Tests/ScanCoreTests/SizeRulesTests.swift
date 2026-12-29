@@ -68,19 +68,19 @@ private func linkedFixture() throws -> FixtureTree {
     let tree = try scanner().scan(lease(fixture, "scanned"))
 
     let last = try #require(node("z-link", in: tree))
-    let group = try #require(tree.hardLinkGroup(of: last))
+    let group = try #require(tree.namesCountedOnce(with: last))
     #expect(
-        group.links.map { tree.path(of: $0) }
+        group.map { tree.path(of: $0) }
             == ["a/deeper/link", "b/original", "z-link"].map { fixture.path("scanned/" + $0) })
-    #expect(group.sizes == (try sizes("a/deeper/link", in: tree)))
+    #expect(tree.storedSizes(of: last) == (try sizes("a/deeper/link", in: tree)))
 
     // Öteki bağı taramanın dışında olan dosya: burada sayılır, grubu tek üyelidir
     // A file whose other link is outside the scan: counted here, a group of one
     let outside = try #require(node("from-outside", in: tree))
     #expect(tree.flags(of: outside) == .hardLink)
     #expect(tree.sizes(of: outside).logical == 40_000)
-    #expect(tree.hardLinkGroup(of: outside)?.links == [outside])
-    #expect(tree.hardLinkGroup(of: tree.root) == nil)
+    #expect(tree.namesCountedOnce(with: outside) == [outside])
+    #expect(tree.namesCountedOnce(with: tree.root) == nil)
 }
 
 /// Aynı ağaç, girdiler hangi sırayla listelenirse listelensin aynı bağı sayar. `a.b` adı `a`
@@ -172,7 +172,7 @@ private func linkedFolders() throws -> (FixtureTree, TreeScanner) {
         #expect(
             try flags(path, in: tree) == [.directory, .hardLink, .countedElsewhere], "\(path)")
         #expect(node(path + "/inside", in: tree) == nil, "\(path)")
-        #expect(tree.hardLinkGroup(of: try #require(node(path, in: tree))) == nil)
+        #expect(tree.namesCountedOnce(with: try #require(node(path, in: tree))) == nil)
     }
     #expect(tree.sizes(of: tree.root).logical == 120_000)
 
@@ -206,16 +206,6 @@ private func linkedFolders() throws -> (FixtureTree, TreeScanner) {
 }
 
 // MARK: Klonlar ve boşalacak alan / Clones and freed space
-
-@Test func everyCloneIsCountedInFull() throws {
-    let fixture = try FixtureTree.standard()
-    defer { fixture.remove() }
-
-    let tree = try scanner().scan(lease(fixture))
-
-    #expect(try sizes("nested/clone", in: tree) == (try sizes("big", in: tree)))
-    #expect(try flags("nested/clone", in: tree).contains(.mayShareBlocks))
-}
 
 private func cloneFixture() throws -> FixtureTree {
     let fixture = try FixtureTree()
@@ -254,7 +244,8 @@ private func cloneFixture() throws -> FixtureTree {
     // A copy sharing all of its blocks frees nothing
     #expect(try freed("one/copy") == 0)
     #expect(try freed("one") == 0)
-    #expect(try sizes("one", in: tree).allocated >= 1_000_000)
+    #expect(try sizes("one", in: tree).allocated == 0)
+    #expect(try sizes("both", in: tree).allocated >= 1_000_000)
     // Üç kopyadan ikisi birlikte de bir şey garanti etmez
     // Two of three copies together guarantee nothing either
     #expect(try freed("both") == 0)
@@ -458,11 +449,14 @@ private func withoutBulk() -> TreeScanner {
     return scanner
 }
 
-/// Kimlikler ve boyutlar toplu okumayla aynıdır; yalnızca paylaşım bayrağı okunamaz.
-/// Identities and sizes are those of the bulk read; only the sharing flag cannot be read.
+/// Kimlikler ve boyutlar toplu okumayla aynıdır; yalnızca paylaşım bilgisi okunamaz, bu yüzden
+/// kopyasız bir ağaçta.
+/// Identities and sizes are those of the bulk read; only the sharing information cannot be read,
+/// hence a tree without copies.
 @Test func theFallbackGivesTheSameTree() throws {
     let fixture = try FixtureTree.standard()
     defer { fixture.remove() }
+    try #require(unlink(fixture.path("nested/clone")) == 0)
 
     let bulk = try scanner().scan(lease(fixture))
     var scanner = withoutBulk()
@@ -478,7 +472,8 @@ private func withoutBulk() -> TreeScanner {
         #expect(other.identity(of: same) == bulk.identity(of: node), "\(name)")
         #expect(other.sizes(of: same) == bulk.sizes(of: node), "\(name)")
         #expect(
-            other.flags(of: same) == bulk.flags(of: node).subtracting(.mayShareBlocks), "\(name)")
+            other.flags(of: same) == bulk.flags(of: node).subtracting([.mayShareBlocks, .sparse]),
+            "\(name)")
     }
     #expect(try fixture.openDescriptorCount() == 0)
 }
@@ -540,4 +535,20 @@ private func withoutBulk() -> TreeScanner {
         try scanner.scan(lease)
     }
     #expect(try fixture.openDescriptorCount() == 0)
+}
+
+/// Uzunluğun neden büyük olduğunu panel bu işaretlerden söyler
+/// The panel tells from these marks why a length is larger
+@Test func compressedAndSparseFilesAreMarked() throws {
+    let fixture = try FixtureTree()
+    defer { fixture.remove() }
+    try fixture.compressedFile("compressed", length: 50_000)
+    try fixture.sparseFile("sparse", length: 100_000_000)
+    try fixture.file("plain", size: 100_000)
+
+    let tree = try scanner().scan(lease(fixture))
+
+    #expect(try flags("compressed", in: tree).contains(.compressed))
+    #expect(try flags("sparse", in: tree).contains(.sparse))
+    #expect(try flags("plain", in: tree).isDisjoint(with: [.compressed, .sparse]))
 }

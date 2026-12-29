@@ -2,11 +2,13 @@ import Foundation
 import Synchronization
 
 /// Okuma izni verilmiş tek bir konum. Uygulama kodu kirayı yalnızca bir `LocationAccess`'ten
-/// alabilir; çıplak yol ya da URL kiraya çevrilemez. `release()` sonrasında kira üzerinden
+/// alabilir. Bu sınır yanlışlıkla kullanımı önler: bırakılan öğeyi alan yol, bir URL'yi öğe
+/// sağlayıcısına koyan koda da kira verir. `release()` sonrasında kira üzerinden
 /// okunamaz. Doğrudan dağıtımda başlangıç ve bitiş ek bir iş yapmaz.
 ///
-/// A single location the app may read. App code can only get a lease from a `LocationAccess`;
-/// a bare path or URL cannot be turned into one. After `release()` nothing can be read through
+/// A single location the app may read. App code can only get a lease from a `LocationAccess`.
+/// The boundary stops accidental use: the way that takes a dropped item also gives a lease to
+/// code that puts a URL into an item provider. After `release()` nothing can be read through
 /// it. In the direct distribution build, starting and ending access need no extra work.
 ///
 /// Arka planda okuyan kod kirayı `hold()` ile tutar; erişim, bırakıldıktan sonra da son tutan

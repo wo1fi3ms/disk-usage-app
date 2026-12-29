@@ -170,6 +170,7 @@ final class ScanRun: Sendable {
         case .failed(let error):
             return .failure(error)
         case .finished(let outputs):
+            meter?.merging()
             do throws(ScanError) {
                 return .success(
                     try Fragment.merged(

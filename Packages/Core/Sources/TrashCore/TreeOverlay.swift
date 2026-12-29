@@ -4,14 +4,14 @@ import ScanCore
 /// Taşınan öğeler çıkarılmış olarak bir `ScanTree`. Ağaca dokunmaz: çıkarılan düğümleri ve
 /// değişen boyut ve bayrakları ayrıca tutar. Kimlikler ve yollar ağaçtaki gibidir.
 ///
-/// Çıkarılan sayılan bir sabit bağın boyutu kalan ilk bağa geçer. Böylece toplamlar, Çöp
-/// Sepeti'ni kapsamayan yeni bir taramanınkine eşit olur.
+/// Çıkarılan sayılan bir sabit bağın ya da kopyanın boyutu, yol sırasında kalan ilk bağa ya da
+/// kopyaya geçer. Böylece toplamlar, Çöp Sepeti'ni kapsamayan yeni bir taramanınkine eşit olur.
 ///
 /// A `ScanTree` without the items that were moved. It leaves the tree alone and keeps the removed
 /// nodes and the changed sizes and flags itself. Identities and paths are those of the tree.
 ///
-/// The size of a removed counted hard link passes to the first link that remains, so the totals
-/// equal those of a new scan that does not cover the Trash.
+/// The size of a removed counted hard link or copy passes to the first link or copy that remains
+/// in path order, so the totals equal those of a new scan that does not cover the Trash.
 public struct TreeOverlay: TreeReading {
     /// Taranan ağaç; `freedSpaceLowerBound` bunu ister
     /// The scanned tree, which `freedSpaceLowerBound` asks for
@@ -29,20 +29,14 @@ public struct TreeOverlay: TreeReading {
     /// Removes nodes with what is below them. The root and what is already gone are skipped.
     public mutating func remove(_ nodes: [NodeID]) {
         var outdated: Set<NodeID> = []
+        var groups: Set<Int> = []
         for node in nodes where node != base.root && contains(node) {
-            let links = countedLinks(in: node)
+            groups.formUnion(countGroups(in: node))
             removed.insert(node)
             outdated.formUnion(enclosing(node))
-            for link in links {
-                guard let group = base.hardLinkGroup(of: link),
-                    let next = group.links.first(where: contains)
-                else {
-                    continue
-                }
-                changedSizes[next] = group.sizes
-                changedFlags[next] = flags(of: next).subtracting(.countedElsewhere)
-                outdated.formUnion(enclosing(next))
-            }
+        }
+        for group in groups {
+            outdated.formUnion(recount(group))
         }
         // En derindeki klasör önce; üsttekiler onun yeni toplamını kullanır
         // The deepest folder first; those above use its new total
@@ -112,20 +106,73 @@ public struct TreeOverlay: TreeReading {
         return result
     }
 
-    /// Altta boyutu burada sayılan sabit bağlar / The hard links below that are counted here
-    private func countedLinks(in node: NodeID) -> [NodeID] {
-        var result: [NodeID] = []
+    /// Alttaki adlar çıkınca sayımı değişebilecek gruplar: sayılan ad ya da öteki bağı olan
+    /// bir kopyanın temsilcisi gidiyorsa. Sayılmayan bir kopyanın gitmesi ötekileri değiştirmez.
+    /// The groups whose count can change when the names below leave: the counted name goes, or
+    /// the name that stands for a copy with other links. A copy that was not counted leaves
+    /// the others as they are.
+    private func countGroups(in node: NodeID) -> Set<Int> {
+        var result: Set<Int> = []
         var pending = [node]
         while let current = pending.popLast() {
             let flags = flags(of: current)
-            if flags.contains(.hardLink), !flags.contains(.directory),
+            if !flags.contains(.directory), !flags.isDisjoint(with: [.hardLink, .mayShareBlocks]),
                 !flags.contains(.countedElsewhere)
+                    || flags.isSuperset(of: [.countedAsCopy, .hardLink]),
+                let group = base.countGroup(of: current)
             {
-                result.append(current)
+                result.insert(group)
             }
             pending += children(of: current)
         }
         return result
+    }
+
+    /// Grubu kalan adlarıyla yeni bir tarama gibi sayar; boyutu değişenlerin üstündeki klasörleri
+    /// verir.
+    /// Counts the group as a new scan would with the names that are left; gives the folders above
+    /// those whose size changed.
+    private mutating func recount(_ group: Int) -> Set<NodeID> {
+        let left = base.members(ofCountGroup: group).filter(contains)
+        // Her dosyanın kalan ilk adı ve hepsinin ilki / The first name left of each file, of all
+        var first: [UInt64: NodeID] = [:]
+        var counted: NodeID?
+        for node in left {
+            let inode = base.identity(of: node).inode
+            if first[inode].map({ base.precedes(node, $0) }) ?? true {
+                first[inode] = node
+            }
+            if counted.map({ base.precedes(node, $0) }) ?? true {
+                counted = node
+            }
+        }
+        guard let counted else {
+            return []
+        }
+        let countedInode = base.identity(of: counted).inode
+        var outdated: Set<NodeID> = []
+        for node in left {
+            var flags = base.flags(of: node).subtracting([.countedElsewhere, .countedAsCopy])
+            var size = base.storedSizes(of: node)
+            if node != counted {
+                let inode = base.identity(of: node).inode
+                flags.insert(.countedElsewhere)
+                // Bağı olmayan dosya iki adla görüldüyse ikisi de kopyadır, taramadaki gibi
+                // A file without links seen under two names is a copy at both, as in the scan
+                if inode != countedInode, first[inode] == node || !flags.contains(.hardLink) {
+                    flags.insert(.countedAsCopy)
+                }
+                size = NodeSizes(allocated: 0, logical: 0)
+            }
+            if size != sizes(of: node) {
+                outdated.formUnion(enclosing(node))
+                changedSizes[node] = size
+            }
+            if flags != self.flags(of: node) {
+                changedFlags[node] = flags
+            }
+        }
+        return outdated
     }
 
     /// Klasörün toplamını ve "en az" işaretini kalan çocuklarından yeniden hesaplar.

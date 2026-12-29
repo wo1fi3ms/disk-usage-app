@@ -76,7 +76,10 @@ func expectSameAsFts(
         sourceLocation: sourceLocation)
 }
 
-/// Her dosyanın sayılması beklenen bağının yolu / The path of the link of each file to count
+/// Her dosyanın sayılması beklenen bağının yolu. `fts` kopyaları tanımaz: ortak ağaçtaki tek
+/// kopya `nested/clone`'dur ve `big`'den sonra gelir.
+/// The path of the link of each file to count. `fts` knows no copies: the only one of the shared
+/// tree is `nested/clone`, which comes after `big`.
 private func countedLinks(_ entries: [FtsEntry]) -> Set<[UInt8]> {
     struct File: Hashable {
         let device: Int32
@@ -95,7 +98,7 @@ private func countedLinks(_ entries: [FtsEntry]) -> Set<[UInt8]> {
         }
         first[file] = entry.relativePath
     }
-    return Set(first.values)
+    return Set(first.values).subtracting([Array("nested/clone".utf8)])
 }
 
 @Test func matchesFtsByteForByte() throws {
@@ -547,11 +550,19 @@ private func atFirstInner(_ action: @escaping @Sendable (String) -> Void) -> Tre
     #expect(inside.identity(of: file).device != tree.identity(of: tree.root).device)
 }
 
+/// Atlanan ExFAT durumları sınama çıktısında görünsün
+/// Makes the ExFAT cases that are left out show in the test output
+@Test(
+    .enabled(
+        if: MountedImage.canMount("ExFAT"),
+        "ExFAT cannot be mounted here without rights: its cases are left out"))
+func exFATCasesAreRun() {}
+
 /// FAT ayrılmış boyutu toplu çağrıda vermez; exFAT ve FAT klasörlerinin kendi blokları vardır.
 /// HFS+ klasörlerin bağ sayısını da verir.
 /// FAT leaves the allocated size out of the bulk call; exFAT and FAT folders have own blocks.
 /// HFS+ also gives a link count for folders.
-@Test(arguments: ["ExFAT", "MS-DOS", "HFS+"])
+@Test(arguments: ["ExFAT", "MS-DOS", "HFS+"].filter(MountedImage.canMount))
 func matchesFtsSizesOnOtherFileSystems(fileSystem: String) throws {
     let fixture = try FixtureTree()
     defer { fixture.remove() }

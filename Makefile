@@ -1,6 +1,6 @@
 DERIVED_DATA := build/DerivedData
 APP := $(DERIVED_DATA)/Build/Products/Release/DiskUsage.app
-SWIFT_SOURCES := App Packages/Core/Package.swift Packages/Core/Sources Packages/Core/Tests
+SWIFT_SOURCES := App Packages/Core/Package.swift Packages/Core/Sources Packages/Core/Tests scripts/render
 CATALOGS := $(wildcard App/*.xcstrings)
 export PYTHONDONTWRITEBYTECODE := 1
 

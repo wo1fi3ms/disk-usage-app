@@ -58,6 +58,7 @@ struct Walk {
     /// Henüz bildirilmemiş ilerleme / Progress not reported yet
     private var foundItems = 0
     private var foundBytes: UInt64 = 0
+    private var foundClones: [CloneStream] = []
 
     private struct Frame {
         let node: UInt32
@@ -516,17 +517,18 @@ struct Walk {
             if countedElsewhere.contains(FileID(device: node.device, inode: node.inode)) {
                 node.flags.insert(.countedElsewhere)
             }
-        } else if detailScope == .all
-            || (detailScope == .sharing && node.flags.contains(.mayShareBlocks))
-        {
+        } else if detailScope == .all {
             details.append(FileDetail(complete, node: node, ownsItsBlocks: ownsItsBlocks))
         }
         try builder.append(node, name: name, to: parent)
         if crew?.run.meter != nil {
             foundItems += 1
-            // Sabit bağlı dosya her bağında payıyla sayılır
-            // A file with hard links counts by its share at each link
-            if !node.flags.contains(.directory) {
+            // Sabit bağlı dosya her bağında payıyla sayılır; aynı klon yalnızca bir kez
+            // A file with hard links counts by its share at each link; a clone only once
+            if node.cloneID != 0 {
+                foundClones.append(
+                    CloneStream(cloneID: node.cloneID, bytes: node.sizes.allocated))
+            } else if !node.flags.contains(.directory) {
                 foundBytes = saturatingSum(
                     foundBytes, node.sizes.allocated / UInt64(max(node.linkCount, 1)))
             }
@@ -537,10 +539,11 @@ struct Walk {
         guard let crew, let meter = crew.run.meter, foundItems > 0 else {
             return
         }
-        meter.add(items: foundItems, bytes: foundBytes) {
+        meter.add(items: foundItems, bytes: foundBytes, clones: foundClones) {
             String(decoding: path(of: frames.count - 1, in: crew), as: UTF8.self)
         }
         foundItems = 0
         foundBytes = 0
+        foundClones.removeAll(keepingCapacity: true)
     }
 }

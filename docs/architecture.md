@@ -49,7 +49,7 @@ Sizes:
 
 ### Freed space
 
-For a chosen item, a second read from disk gives the least space that removing it would free: the sum of the private sizes of its files, which leaves out blocks held by clones or snapshots. A file with several hard links counts only if all of them are inside the item. The private size covers the data fork only, so compressed files and resource forks are under-counted.
+For a chosen item, a second read from disk gives the least space that removing it would free: the sum of the private sizes of its files, which leaves out blocks held by clones or snapshots. A file with several hard links counts only if all of them are inside the item. The private size covers the data fork only, so compressed files and resource forks are under-counted, and a file without data gives 0 without being read again.
 
 ## Directory reader
 

@@ -94,6 +94,13 @@ extension TreeScanner {
         if flags.contains(.mountPoint) || flags.isSuperset(of: [.directory, .notLocal]) {
             return 0
         }
+        // Verisi olmayan dosyanın özel bloğu yoktur. exFAT ve FAT'te numarası kalıcı olmadığı
+        // için kimlik denetimi onu "değişti" sayardı.
+        // A file without data has no private blocks. On exFAT and FAT its number is not
+        // persistent, so the identity check would take it as changed.
+        if !flags.contains(.directory), tree.identity(of: node).dataLength == 0 {
+            return 0
+        }
 
         var descriptor = Self.retryingInterrupted {
             open(tree.rootPath, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NONBLOCK)

@@ -576,6 +576,12 @@ func matchesFtsSizesOnOtherFileSystems(fileSystem: String) throws {
         }
     }
     #expect(tree.sizes(of: tree.root) == NodeSizes(allocated: allocated, logical: logical))
+    // Boş dosyanın burada kalıcı numarası yoktur; yine de "değişti" sayılmaz
+    // An empty file has no persistent number here; it must still not count as changed
+    let empty = try #require(node("folder/empty-file", in: tree))
+    let freed = try scanner().freedSpaceLowerBound(
+        of: empty, in: tree, lease: lease(fixture, "volume/data"))
+    #expect(freed == 0)
 }
 
 @Test func fixtureRemovesItsOwnFolder() throws {

@@ -33,19 +33,46 @@ enum ChartRenderer {
                     height: 2 * radius),
                 transform: nil)
         case .arc(let start, let end, let inner, let outer):
-            let centre = fan?.centre ?? .zero
-            let path = CGMutablePath()
-            // 0 sol uç, π sağ uç: ekran açısı π fazlasıdır
-            // 0 is the left end and π the right: the angle on screen is π more
-            path.addArc(
-                center: centre, radius: outer, startAngle: start + .pi, endAngle: end + .pi,
-                clockwise: false)
-            path.addArc(
-                center: centre, radius: inner, startAngle: end + .pi, endAngle: start + .pi,
-                clockwise: true)
-            path.closeSubpath()
-            return path
+            return sector(fan?.centre ?? .zero, start, end, inner, outer, gap: 0)
         }
+    }
+
+    /// Yarım halkanın bir dilimi; `gap` her kenardan boş bırakılan puandır
+    /// A sector of the half ring; `gap` is the room in points left free along each edge
+    private static func sector(
+        _ centre: CGPoint, _ start: Double, _ end: Double, _ inner: Double, _ outer: Double,
+        gap: Double
+    ) -> CGPath {
+        let inner = inner + gap
+        let outer = max(outer - gap, inner)
+        // Kenar boyunca eşit boşluk, yarıçapa göre farklı açıdır
+        // An even gap along an edge is a different angle at each radius
+        let half = (end - start) / 2
+        let atOuter = gap == 0 ? 0 : min(gap / outer, half)
+        let atInner = gap == 0 ? 0 : min(gap / inner, half)
+        let path = CGMutablePath()
+        // 0 sol uç, π sağ uç: ekran açısı π fazlasıdır
+        // 0 is the left end and π the right: the angle on screen is π more
+        path.addArc(
+            center: centre, radius: outer, startAngle: start + atOuter + .pi,
+            endAngle: end - atOuter + .pi, clockwise: false)
+        path.addArc(
+            center: centre, radius: inner, startAngle: end - atInner + .pi,
+            endAngle: start + atInner + .pi, clockwise: true)
+        path.closeSubpath()
+        return path
+    }
+
+    /// Dolgunun hattı. Yaylar arasında 1 puanlık zemin görünür; ayrıca çizgi çizilmez, çünkü
+    /// yüzlerce yayın hattını çizmek dolgudan çok daha uzun sürer.
+    ///
+    /// The outline that is filled. A point of the background shows between arcs; no line is
+    /// stroked, as stroking hundreds of outlines takes far longer than filling.
+    private static func body(of element: ChartElement, fan: ChartScene.Fan?) -> CGPath {
+        if case .arc(let start, let end, let inner, let outer) = element.shape {
+            return sector(fan?.centre ?? .zero, start, end, inner, outer, gap: 0.5)
+        }
+        return path(of: element, fan: fan)
     }
 
     /// Dolgunun tonu. Okunamayan, onaylanan çizimdeki gibi açık zeminde taralıdır; en büyük mavi
@@ -94,16 +121,15 @@ enum ChartRenderer {
         context.addPath(paths)
         context.clip()
         let box = paths.boundingBox
-        let lines = CGMutablePath()
+        var lines: [CGPoint] = []
         // 45 derece, 6 puanda bir / 45 degrees, one in 6 points
         for x in stride(from: box.minX - box.height, through: box.maxX, by: 8.5) {
-            lines.move(to: CGPoint(x: x, y: box.maxY))
-            lines.addLine(to: CGPoint(x: x + box.height, y: box.minY))
+            lines.append(CGPoint(x: x, y: box.maxY))
+            lines.append(CGPoint(x: x + box.height, y: box.minY))
         }
-        context.addPath(lines)
         context.setStrokeColor(colour)
         context.setLineWidth(2.5)
-        context.strokePath()
+        context.strokeLineSegments(between: lines)
         context.restoreGState()
     }
 
@@ -115,16 +141,15 @@ enum ChartRenderer {
         context.addPath(paths)
         context.clip()
         let box = paths.boundingBox
-        let dots = CGMutablePath()
+        var dots: [CGRect] = []
         for (row, y) in stride(from: box.minY + 2, through: box.maxY, by: 5).enumerated() {
             let shift = row % 2 == 0 ? 0 : 2.5
             for x in stride(from: box.minX + shift, through: box.maxX, by: 5) {
-                dots.addRect(CGRect(x: x, y: y, width: 1.6, height: 1.6))
+                dots.append(CGRect(x: x, y: y, width: 1.6, height: 1.6))
             }
         }
-        context.addPath(dots)
         context.setFillColor(Palette.chartPattern.nsColor.cgColor)
-        context.fillPath()
+        context.fill(dots)
         context.restoreGState()
     }
 
@@ -135,7 +160,7 @@ enum ChartRenderer {
         let hatchedLargest = CGMutablePath()
         let dotted = CGMutablePath()
         for element in scene.elements {
-            let path = path(of: element, fan: scene.fan)
+            let path = body(of: element, fan: scene.fan)
             let tone = tone(of: element)
             if let paths = tones[tone] {
                 paths.addPath(path)
@@ -244,16 +269,6 @@ enum ChartRenderer {
             return
         }
         fill(scene, context)
-
-        // Yaylar zemin rengi ince çizgilerle ayrılır / Thin lines of the background part the arcs
-        let outlines = CGMutablePath()
-        for element in scene.elements {
-            outlines.addPath(path(of: element, fan: fan))
-        }
-        context.addPath(outlines)
-        context.setStrokeColor(Palette.background.nsColor.cgColor)
-        context.setLineWidth(1)
-        context.strokePath()
 
         // Ortadaki boşlukta klasörün toplamı / The folder's total in the hole
         let font = ChartStyle.totalFont

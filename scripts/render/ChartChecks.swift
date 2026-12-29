@@ -317,7 +317,7 @@ enum ChartChecks {
     ///
     /// 7 folders, 84 inner folders and 1,408 files: 1,499 arcs exactly. Half the files are hatched
     /// and half dotted, the dearest case.
-    private static func dense() -> SampleTree {
+    private static func dense(marked: Bool = true) -> SampleTree {
         SampleTree(
             (0..<7).map { outer in
                 .folder(
@@ -329,7 +329,7 @@ enum ChartChecks {
                             (0..<(number < 64 ? 17 : 16)).map { file in
                                 .file(
                                     "file \(file)", 1_000_000_000,
-                                    file % 2 == 0 ? .mayShareBlocks : .readFailed)
+                                    marked ? file % 2 == 0 ? .mayShareBlocks : .readFailed : [])
                             })
                     })
             })
@@ -351,23 +351,33 @@ enum ChartChecks {
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
         defer { NSGraphicsContext.current = previous }
         var times: [Double] = []
+        // İşlemci süresi, yüklü bir Mac'te bekleme süresini saymaz
+        // Processor time leaves out the waiting on a busy Mac
+        var processor: [Double] = []
         NSAppearance(named: .aqua)!.performAsCurrentDrawingAppearance {
             MainActor.assumeIsolated {
                 for _ in 0..<101 {
+                    let before = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
                     times.append(
                         milliseconds {
                             context.clear(CGRect(origin: .zero, size: scene.size))
                             ChartRenderer.draw(scene, in: context)
                             context.flush()
                         })
+                    processor.append(
+                        Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - before) / 1e6)
                 }
             }
         }
         print(String(format: "%@, first drawing: %.2f ms", name, times[0]))
         report(name, Array(times.dropFirst()))
+        report("    of which processor time", Array(processor.dropFirst()))
     }
 
     static func timing() {
+        // Uygulamada çizim, öndeki uygulamanın ana iş parçacığındadır; bu araç arka plandadır
+        // The app draws on the main thread of a front app; this tool is in the background
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
         var load = [0.0, 0.0, 0.0]
         getloadavg(&load, 3)
         print(
@@ -382,6 +392,12 @@ enum ChartChecks {
             otherDataName: otherData, minimumAngle: 0.001)
         print("arcs: \(ring.elements.count)")
         drawings(ring, "draw \(ring.elements.count) arcs, 752 x 376 at 2x")
+        let plain = BrowserModel(tree: dense(marked: false), rootName: "Timing")
+        drawings(
+            ChartScene.make(
+                .ring, of: plain, size: CGSize(width: 752, height: 376), text: ChartStyle.text,
+                otherDataName: otherData, minimumAngle: 0.001),
+            "draw 1499 arcs without patterns")
         let nodes = ChartScene.make(
             .nodes, of: browser, size: CGSize(width: 752, height: 700), text: ChartStyle.text,
             otherDataName: otherData)

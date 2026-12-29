@@ -19,13 +19,16 @@ struct ChartSplit<Leading: View, Panel: View>: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let width = ChartPanel.width(available: proxy.size.width, chosen: chosen)
+            // Listeye kalan en az genişlik ayırıcıdan sonradır
+            // The least width of the list is what is left after the divider
+            let available = proxy.size.width - ChartDividerView.width
+            let width = ChartPanel.width(available: available, chosen: chosen)
             HStack(spacing: 0) {
                 leading()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 ChartDivider(width: width) { wanted in
                     chosen =
-                        wanted.map { ChartPanel.width(available: proxy.size.width, chosen: $0) }
+                        wanted.map { ChartPanel.width(available: available, chosen: $0) }
                         ?? 0
                 }
                 .frame(width: ChartDividerView.width)

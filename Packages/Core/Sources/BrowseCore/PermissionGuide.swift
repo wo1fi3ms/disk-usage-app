@@ -29,6 +29,10 @@ public struct PermissionGuide: Equatable, Sendable {
         isFolderChoiceSystem ? "Open Privacy & Security" : "Open Full Disk Access"
     }
 
+    /// Bütün erişimin ne demek olduğu; her sürümde yazılır / What full access means, on every version
+    public static let fullAccessKey =
+        "An app with Full Disk Access can read, change and delete all your files."
+
     public var stepKeys: [String] {
         let restart = "macOS may ask for your password, and ask you to quit and reopen the app."
         guard isFolderChoiceSystem else {
@@ -41,9 +45,11 @@ public struct PermissionGuide: Equatable, Sendable {
         return [
             "In Privacy & Security, click Full Disk Access.",
             "Click Add (+), choose this app and click Open. If it is already listed, turn it on.",
+            "If macOS only asks whether to allow access, click Allow.",
             "If macOS offers Choose Folder, pick the protected folders to measure. The rest stays protected.",
-            "To give access to everything instead, click Bypass System Protections and confirm. That also lets an app change and delete all your files.",
+            "If macOS offers Bypass System Protections, use it only to give access to everything.",
             restart,
+            "To change chosen folders later, open Files & Folders and click the Info button next to the app.",
         ]
     }
 }
@@ -51,18 +57,32 @@ public struct PermissionGuide: Equatable, Sendable {
 /// İlk bütün disk taramasından önceki açıklama gösterildi mi
 /// Whether the explanation before the first scan of a whole disk has been shown
 public struct IntroMemory: Sendable {
-    public var wasShown: @Sendable () -> Bool
-    public var markShown: @Sendable () -> Void
+    /// Başlangıç diski ve öteki diskler ayrı sayılır: bir USB belleği taramak, asıl önemli olan
+    /// diskteki açıklamayı tüketmez
+    /// The start-up disk and other disks count apart: scanning a USB stick does not use up the
+    /// explanation for the disk where it matters
+    public var wasShown: @Sendable (_ isStartupDisk: Bool) -> Bool
+    public var markShown: @Sendable (_ isStartupDisk: Bool) -> Void
 
-    public init(wasShown: @escaping @Sendable () -> Bool, markShown: @escaping @Sendable () -> Void)
-    {
+    public init(
+        wasShown: @escaping @Sendable (Bool) -> Bool,
+        markShown: @escaping @Sendable (Bool) -> Void
+    ) {
         self.wasShown = wasShown
         self.markShown = markShown
     }
 
-    private static let key = "permissionIntroShown"
+    private static let startupKey = "permissionIntroShown"
+    private static let otherKey = "permissionIntroShownForOtherDisk"
 
     public static let userDefaults = IntroMemory(
-        wasShown: { UserDefaults.standard.bool(forKey: key) },
-        markShown: { UserDefaults.standard.set(true, forKey: key) })
+        wasShown: { isStartupDisk in
+            // Başlangıç diskinde gören öteki disklerde yeniden görmez
+            // Seen for the start-up disk, it is not shown for other disks again
+            UserDefaults.standard.bool(forKey: startupKey)
+                || !isStartupDisk && UserDefaults.standard.bool(forKey: otherKey)
+        },
+        markShown: { isStartupDisk in
+            UserDefaults.standard.set(true, forKey: isStartupDisk ? startupKey : otherKey)
+        })
 }

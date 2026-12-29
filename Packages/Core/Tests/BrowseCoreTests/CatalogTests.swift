@@ -89,7 +89,7 @@ private func isListed(_ problem: Problem) -> Bool {
             let guide = PermissionGuide(
                 version: OperatingSystemVersion(
                     majorVersion: major, minorVersion: 0, patchVersion: 0))
-            return guide.stepKeys + [guide.openButtonKey]
+            return guide.stepKeys + [guide.openButtonKey, PermissionGuide.fullAccessKey]
         }
     for key in keys {
         #expect(catalog.text(key, "en") == key, "\(key)")

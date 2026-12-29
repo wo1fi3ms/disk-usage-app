@@ -21,6 +21,9 @@ struct UnreadListView: View {
     let reveal: (NodeID) -> Void
     let showGuide: () -> Void
     let close: () -> Void
+    /// Üstteki "İptal" Escape'i kullanırken "Bitti" kullanmaz
+    /// "Done" leaves Escape to the "Cancel" above while that is there
+    var usesEscape = true
     /// Finder'da gösterilemeyen öğe / The item that could not be shown in Finder
     var missing: NodeID?
 
@@ -38,15 +41,27 @@ struct UnreadListView: View {
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
                     Button("Done", action: close)
-                        .keyboardShortcut(.cancelAction)
+                        .keyboardShortcut(usesEscape ? .cancelAction : nil)
                 }
-                Text("Their sizes are not known.")
+                Text("What they hold is not fully known.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
             .padding(12)
             Divider()
             list
+            if browser.unread.otherCount > 0 {
+                Text("Files and other items that could not be read: \(browser.unread.otherCount)")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(12)
+            }
+            if case .group = browser.selection, chosenNode != nil {
+                Text("It is among the smaller items of its folder, which the list does not show.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+            }
             if let node = chosenNode {
                 Divider()
                 VStack(alignment: .leading, spacing: 6) {
@@ -130,12 +145,12 @@ struct UnreadListView: View {
 
     private func row(_ entry: UnreadFolders.Entry) -> some View {
         let path = displayName(entry.path)
-        let url = URL(filePath: path)
+        let parts = path as NSString
         return VStack(alignment: .leading, spacing: 1) {
-            Text(verbatim: url.lastPathComponent)
+            Text(verbatim: parts.lastPathComponent)
                 .lineLimit(1)
                 .truncationMode(.middle)
-            Text(verbatim: url.deletingLastPathComponent().path(percentEncoded: false))
+            Text(verbatim: parts.deletingLastPathComponent)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)

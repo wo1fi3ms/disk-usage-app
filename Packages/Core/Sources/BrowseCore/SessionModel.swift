@@ -298,7 +298,10 @@ public final class SessionModel {
     /// The explanation was seen and is not shown by itself again. Also called when the settings
     /// are opened: macOS can have the app quit and reopened.
     public func markAccessExplained() {
-        environment.introMemory.markShown()
+        guard case .explainingAccess = screen else {
+            return
+        }
+        environment.introMemory.markShown(source?.path == "/")
     }
 
     /// Açıklamadan taramaya geçer / Goes on from the explanation to the scan
@@ -467,18 +470,20 @@ public final class SessionModel {
             screen = .problem(refusal)
             return
         }
-        // Seçim kabul edildi; önceki sonuç artık tutulmaz
-        // The choice is accepted; the earlier result is let go of
-        dropKeptResult()
-        let title = title(of: new, at: target)
         let mountPoint = target.volume?.mountPoint
         source?.mountPoint = mountPoint
         source?.path = target.path
         let rootIsDisk = target.path == mountPoint
-        if rootIsDisk, !environment.introMemory.wasShown() {
+        // Açıklama sırasında önceki sonuç tutulur: geri dönülebilir
+        // The earlier result is kept during the explanation: it can be returned to
+        if rootIsDisk, !environment.introMemory.wasShown(target.path == "/") {
             screen = .explainingAccess
             return
         }
+        // Seçim kabul edildi; önceki sonuç artık tutulmaz
+        // The choice is accepted; the earlier result is let go of
+        dropKeptResult()
+        let title = title(of: new, at: target)
         screen = .scanning(ScanStatus(title: title))
 
         var measurement: (any VolumeMeasuring)?

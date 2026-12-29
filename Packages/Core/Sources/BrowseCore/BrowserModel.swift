@@ -49,6 +49,9 @@ public final class BrowserModel {
     @ObservationIgnored private var groupings: [NodeID: FolderGrouping] = [:]
     @ObservationIgnored private var expandability: [NodeID: Bool] = [:]
     @ObservationIgnored private var partialGroups: [NodeID: Bool] = [:]
+    /// Listelenebilecek öğelerin sırası; klasör başına bir kez hesaplanır
+    /// The rank of the items that can be listed; worked out once for each folder
+    @ObservationIgnored private var ranks: [NodeID: [NodeID: Int]] = [:]
 
     public init(
         tree: any TreeReading, rootName: String, rootIsDisk: Bool = false,
@@ -333,8 +336,12 @@ public final class BrowserModel {
         guard current.canShowMore else {
             return false
         }
-        let everything = FolderGrouping(of: folder, in: tree, pages: .max)
-        guard let index = everything.items.firstIndex(where: { $0.node == node }) else {
+        if ranks[folder] == nil {
+            let everything = FolderGrouping(of: folder, in: tree, pages: .max)
+            ranks[folder] = Dictionary(
+                uniqueKeysWithValues: everything.items.enumerated().map { ($1.node, $0) })
+        }
+        guard let index = ranks[folder]?[node] else {
             return false
         }
         let missing = index + 1 - current.items.count

@@ -110,6 +110,10 @@ public enum Problem: Equatable, Sendable {
             case ENOENT: self = .folderGone
             case ENOTDIR: self = .notAFolder
             case ENXIO, ENODEV: self = .diskEjected
+            // Kök hiç açılamadıysa da neden izindir / The reason is access also if the root
+            // could not even be looked at
+            case EPERM: self = .privacyDenied
+            case EACCES: self = .permissionDenied
             default: self = .cannotOpen(code: code)
             }
         case .systemFailure(let code):

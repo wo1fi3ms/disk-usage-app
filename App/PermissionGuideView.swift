@@ -25,6 +25,8 @@ private struct PermissionSteps: View {
                 }
                 .accessibilityElement(children: .combine)
             }
+            Text(Texts.keyed(PermissionGuide.fullAccessKey))
+                .fixedSize(horizontal: false, vertical: true)
             Text("The app is listed as “\(Self.appName)”.")
                 .foregroundStyle(.secondary)
         }
@@ -42,6 +44,9 @@ private struct PermissionReasons: View {
                 "macOS keeps some folders private from apps. With access this app can measure more of them; some places stay closed to every app."
             )
             Text("Nothing leaves this Mac.")
+            Text(
+                "You can scan without access. macOS may then ask you several questions while it scans, and some sizes may be minimums."
+            )
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -56,6 +61,8 @@ struct PermissionIntroView: View {
     let didOpen: () -> Void
     let scan: () -> Void
     let back: () -> Void
+    /// Ekrandan bırakılmış bir sonuç varsa / If there is a result that was on screen
+    var backToResult: (() -> Void)?
     /// Resimlerde açıldıktan sonraki hali / The state after opening, for the pictures
     @State var opened = false
     @State private var failed = false
@@ -68,11 +75,6 @@ struct PermissionIntroView: View {
                     .accessibilityAddTraits(.isHeader)
                 PermissionReasons()
                 PermissionSteps(guide: guide)
-                Text(
-                    "You can scan without access. macOS may then ask you several questions while it scans, and some sizes will be minimums."
-                )
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
                 if opened {
                     Text(
                         "After changing access, scan. If nothing changes, quit and reopen the app."
@@ -84,8 +86,14 @@ struct PermissionIntroView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 8) {
-                    Button("Back to Start", action: back)
-                        .keyboardShortcut(.cancelAction)
+                    if let backToResult {
+                        Button("Back to Result", action: backToResult)
+                            .keyboardShortcut(.cancelAction)
+                        Button("Back to Start", action: back)
+                    } else {
+                        Button("Back to Start", action: back)
+                            .keyboardShortcut(.cancelAction)
+                    }
                     Spacer()
                     Button(action: scan) {
                         Text(opened ? "Scan Now" : "Scan Without Access")

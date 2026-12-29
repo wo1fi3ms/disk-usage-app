@@ -30,7 +30,7 @@ private func guide(_ major: Int, _ minor: Int, _ patch: Int = 0) -> PermissionGu
             new.settingsURL.absoluteString
                 == "x-apple.systempreferences:com.apple.preference.security")
         #expect(new.openButtonKey == "Open Privacy & Security")
-        #expect(new.stepKeys.count == 5)
+        #expect(new.stepKeys.count == 7)
     }
 }
 
@@ -39,7 +39,7 @@ private func guide(_ major: Int, _ minor: Int, _ patch: Int = 0) -> PermissionGu
     let unread = UnreadFolders(in: MadeUpTree([.folder("a", [], [.file("f", 1)])]))
     #expect(unread.count == 0)
     #expect(unread.reasons.isEmpty)
-    #expect(unread.cloudFolderCount == 0)
+    #expect(unread.otherCount == 0)
     #expect(
         NotSeenReason.likely(unread: unread, usedChange: 0) == [.snapshots, .fileSystemData])
 }
@@ -70,12 +70,13 @@ private func guide(_ major: Int, _ minor: Int, _ patch: Int = 0) -> PermissionGu
         ])
     #expect(unread.entries(of: .filePermission).map(\.path) == ["/made-up/z/closed"])
     #expect(unread.count(of: .readError) == 1)
-    #expect(unread.cloudFolderCount == 1)
     #expect(
-        NotSeenReason.likely(unread: unread, usedChange: -1) == [
-            .privacyFolders, .permissionFolders, .failedFolders, .cloudFolders,
-            .changedDuringScan, .snapshots, .fileSystemData,
+        NotSeenReason.likely(unread: unread, usedChange: 1) == [
+            .privacyFolders, .permissionFolders, .failedFolders, .changedDuringScan,
+            .snapshots, .fileSystemData,
         ])
+    // Azalan kullanım neden değildir / A fall in use is no reason
+    #expect(!NotSeenReason.likely(unread: unread, usedChange: -1).contains(.changedDuringScan))
 }
 
 /// Gizlilik ve dosya izni hiçbir yerde karışmaz / The two kinds are never mixed
@@ -86,6 +87,18 @@ private func guide(_ major: Int, _ minor: Int, _ patch: Int = 0) -> PermissionGu
         NotSeenReason.likely(unread: UnreadFolders(in: tree), usedChange: 0) == [
             .permissionFolders, .snapshots, .fileSystemData,
         ])
+}
+
+/// Yalnızca dosyalar okunamadıysa da neden söylenir / The reason is told for unread files alone too
+@Test func unreadFilesAreCountedAndNamedAsAReason() {
+    let tree = MadeUpTree(
+        [.file("closed", 0, [.privacyDenied, .sizeIsLowerBound])], flags: .sizeIsLowerBound)
+    let unread = UnreadFolders(in: tree)
+
+    #expect(unread.count == 0)
+    #expect(unread.otherCount == 1)
+    #expect(unread.has(.privacy))
+    #expect(NotSeenReason.likely(unread: unread, usedChange: 0).first == .privacyFolders)
 }
 
 @Test func theListIsLimitedForEachReasonAndTheRestCounted() {
@@ -120,7 +133,7 @@ private func guide(_ major: Int, _ minor: Int, _ patch: Int = 0) -> PermissionGu
 private final class Memory: @unchecked Sendable {
     var shown = false
     var memory: IntroMemory {
-        IntroMemory(wasShown: { self.shown }, markShown: { self.shown = true })
+        IntroMemory(wasShown: { _ in self.shown }, markShown: { _ in self.shown = true })
     }
 }
 
@@ -177,4 +190,28 @@ private final class Memory: @unchecked Sendable {
     #expect(chosen.isReleased)
     #expect(session.isAtStart)
     #expect(starter.scans.isEmpty)
+}
+
+@MainActor @Test func anEarlierResultCanBeReturnedToFromTheExplanation() async {
+    let starter = FakeStarter()
+    var environment = fakeEnvironment(starter)
+    environment.introMemory = Memory().memory
+    let session = SessionModel(environment: environment)
+    session.open(lease("/made-up"), title: nil)
+    #expect(await eventually { starter.scans.count == 1 })
+    starter.scans[0].finish(.success(MadeUpTree([.file("f", 1)])))
+    await session.work?.value
+    let shown = session.browser
+
+    await begin(session, starter, "/")
+    #expect(session.keptResult === shown)
+    session.backToResult()
+
+    #expect(session.browser === shown)
+    #expect(starter.scans.count == 1)
+}
+
+@Test func arootThatCannotBeLookedAtNamesAccessAsTheReason() {
+    #expect(Problem(.locationUnavailable(code: EPERM)) == .privacyDenied)
+    #expect(Problem(.locationUnavailable(code: EACCES)) == .permissionDenied)
 }

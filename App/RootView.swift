@@ -92,7 +92,8 @@ struct RootView: View {
                 guide: guide, opener: opener,
                 didOpen: { session.markAccessExplained() },
                 scan: { session.scanAfterExplanation() },
-                back: { session.backToStart() })
+                back: { session.backToStart() },
+                backToResult: session.keptResult == nil ? nil : { session.backToResult() })
         case .scanning(let status):
             ScanningView(status: status) { session.cancel() }
         case .browsing(let browser):

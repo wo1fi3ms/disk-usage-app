@@ -32,7 +32,8 @@ struct BrowseView: View {
                     if browser.isUnreadListShown {
                         UnreadListView(
                             browser: browser, reveal: show, showGuide: showGuide,
-                            close: { browser.isUnreadListShown = false }, missing: missing)
+                            close: { browser.isUnreadListShown = false },
+                            usesEscape: withdrawChoice == nil, missing: missing)
                     } else {
                         DetailPanel(
                             detail: browser.detail, isMissing: missing == browser.detail.node,
@@ -49,7 +50,7 @@ struct BrowseView: View {
                         unread: browser.unread,
                         showList: { browser.isUnreadListShown = true }, showGuide: showGuide))
             }
-            if browser.unreadableFolderCount > 0 {
+            if browser.unreadableFolderCount + browser.unread.otherCount > 0 {
                 Divider()
                 footer
             }
@@ -117,11 +118,17 @@ struct BrowseView: View {
         HStack(spacing: 6) {
             Image(systemName: "lock")
                 .accessibilityHidden(true)
-            Text("\(browser.unreadableFolderCount) folders could not be read; sizes are minimums")
+            if browser.unreadableFolderCount > 0 {
+                Text(
+                    "\(browser.unreadableFolderCount) folders could not be read; sizes are minimums"
+                )
+            } else {
+                Text("Files and other items that could not be read: \(browser.unread.otherCount)")
+            }
             Spacer()
             Button("Show Unread Folders") { browser.isUnreadListShown = true }
                 .disabled(browser.isUnreadListShown)
-            if browser.unread.count(of: .privacy) > 0 {
+            if browser.unread.has(.privacy) {
                 Button("How to Allow Access…", action: showGuide)
             }
         }

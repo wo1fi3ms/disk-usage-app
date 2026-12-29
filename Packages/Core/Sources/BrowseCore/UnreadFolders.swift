@@ -63,8 +63,10 @@ public struct UnreadFolders: Equatable, Sendable {
     public static let listLimit = 1_000
 
     public private(set) var count = 0
-    /// iCloud'da olup listelenmeyen klasörler / Folders in iCloud that were not listed
-    public private(set) var cloudFolderCount = 0
+    /// Okunamayan dosyalar ve türü öğrenilemeyen öğeler; listelenmez, sayılır
+    /// Unread files and items of unknown type; counted, not listed
+    public private(set) var otherCount = 0
+    private var otherReasons: Set<UnreadReason> = []
     private var counts: [UnreadReason: Int] = [:]
     private var listed: [UnreadReason: [Entry]] = [:]
 
@@ -83,12 +85,18 @@ public struct UnreadFolders: Equatable, Sendable {
                     listed[reason, default: []].append(
                         Entry(id: folder, path: tree.path(of: folder)))
                 }
-            } else if flags.contains(.notLocal), tree.children(of: folder).isEmpty {
-                cloudFolderCount += 1
             }
-            let marked = tree.children(of: folder).filter {
-                let flags = tree.flags(of: $0)
-                return flags.contains(.directory) && flags.contains(.sizeIsLowerBound)
+            var marked: [NodeID] = []
+            for child in tree.children(of: folder) {
+                let flags = tree.flags(of: child)
+                if flags.contains(.directory) {
+                    if flags.contains(.sizeIsLowerBound) {
+                        marked.append(child)
+                    }
+                } else if let reason = UnreadReason(flags) {
+                    otherCount += 1
+                    otherReasons.insert(reason)
+                }
             }
             // Yığın sondan alınır: ada göre tersten konur / Taken from the end: pushed reversed
             pending += marked.map { (node: $0, name: tree.name(of: $0)) }
@@ -100,6 +108,11 @@ public struct UnreadFolders: Equatable, Sendable {
     /// Listede klasörü olan nedenler / The reasons that have folders
     public var reasons: [UnreadReason] {
         UnreadReason.allCases.filter { count(of: $0) > 0 }
+    }
+
+    /// Bu nedenle okunamayan bir şey var mı / Whether anything was unread for this reason
+    public func has(_ reason: UnreadReason) -> Bool {
+        count(of: reason) > 0 || otherReasons.contains(reason)
     }
 
     public func count(of reason: UnreadReason) -> Int {
@@ -119,16 +132,15 @@ public struct UnreadFolders: Equatable, Sendable {
 /// "Taramada görülemeyen" alanın bu sonuçta olası nedenleri. Hiçbirinin payı bilinmez.
 /// The likely reasons for the space "not seen by the scan" in this result. No share is known.
 public enum NotSeenReason: Hashable, Sendable, CaseIterable {
-    case privacyFolders, permissionFolders, failedFolders, cloudFolders, changedDuringScan
+    case privacyFolders, permissionFolders, failedFolders, changedDuringScan
     case snapshots, fileSystemData
 
     public var labelKey: String {
         switch self {
-        case .privacyFolders: "folders macOS keeps private"
-        case .permissionFolders: "folders your account may not read"
-        case .failedFolders: "folders that could not be read"
-        case .cloudFolders: "folders in iCloud that were not listed"
-        case .changedDuringScan: "files that changed during the scan"
+        case .privacyFolders: "places macOS keeps private"
+        case .permissionFolders: "places your account may not read"
+        case .failedFolders: "places that gave read errors"
+        case .changedDuringScan: "space that came into use during the scan"
         case .snapshots: "snapshots, if the disk has any"
         case .fileSystemData: "data of the file system itself"
         }
@@ -140,19 +152,18 @@ public enum NotSeenReason: Hashable, Sendable, CaseIterable {
 
     public static func likely(unread: UnreadFolders, usedChange: Int64) -> [NotSeenReason] {
         var result: [NotSeenReason] = []
-        if unread.count(of: .privacy) > 0 {
+        if unread.has(.privacy) {
             result.append(.privacyFolders)
         }
-        if unread.count(of: .filePermission) > 0 {
+        if unread.has(.filePermission) {
             result.append(.permissionFolders)
         }
-        if unread.count(of: .readError) > 0 {
+        if unread.has(.readError) {
             result.append(.failedFolders)
         }
-        if unread.cloudFolderCount > 0 {
-            result.append(.cloudFolders)
-        }
-        if usedChange != 0 {
+        // Azalan kullanım farkı küçültür, neden olamaz
+        // A fall in use makes the difference smaller and cannot be its reason
+        if usedChange > 0 {
             result.append(.changedDuringScan)
         }
         return result + [.snapshots, .fileSystemData]

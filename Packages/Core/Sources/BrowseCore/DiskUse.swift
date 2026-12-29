@@ -94,6 +94,14 @@ public struct DiskUse: Equatable, Sendable {
             other: space.otherBytes, purgeable: space.purgeable, usedChange: space.usedChange)
     }
 
+    /// "Görülemeyen"in nedenleri yazılıyor mu / Whether the reasons of "not seen" are written
+    public var showsNotSeenReasons: Bool {
+        if case .notSeen = unseen {
+            return unseen.explanationKey != nil
+        }
+        return false
+    }
+
     public var usedPercent: Int? {
         capacity.flatMap { Fullness.percent(used: used, total: $0.total) }
     }

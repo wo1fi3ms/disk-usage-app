@@ -137,6 +137,54 @@ private func startupScanner(
     #expect(node("System/Volumes/Data/homes", in: plain) == nil)
 }
 
+/// `/usr/local` gibi derin bir firmlink: `local` sistem tarafında işaretlidir ve birinci geçiş
+/// bitince Data'daki `wrap` altına taşınır.
+/// A deep firmlink such as `/usr/local`: `local` is marked on the system side and is moved under
+/// `wrap` on Data when the first pass ends.
+@Test func freedSpaceBelowDataLeavesOutWhatAFirmlinkCounted() throws {
+    let fixture = try FixtureTree()
+    defer { fixture.remove() }
+    let folders = [
+        "disk", "disk/local", "disk/System", "disk/System/Volumes", "disk/System/Volumes/Data",
+        "disk/System/Volumes/Data/wrap",
+    ]
+    for folder in folders {
+        try fixture.directory(folder)
+    }
+    try fixture.file("disk/local/file", size: 100_000)
+    try fixture.file("disk/System/Volumes/Data/wrap/own", size: 20_000)
+    sync()
+    let rootPath = fixture.path("disk")
+    let isFirstPassOver = Mutex(false)
+    var scanner = scanner()
+    scanner.startupDisk = StartupDiskLayout(root: rootPath, data: dataPath)
+    scanner.adjustEntry = { name, entry in
+        if name == "local", !isFirstPassOver.withLock({ $0 }) {
+            entry.bsdFlags = (entry.bsdFlags ?? 0) | UInt32(SF_FIRMLINK)
+        }
+        if name == "Data" {
+            entry.mountStatus = UInt32(DIR_MNTSTATUS_MNTPOINT)
+        }
+    }
+    scanner.didFinishPass = { pass in
+        if pass == 1 {
+            isFirstPassOver.withLock { $0 = true }
+            rename(rootPath + "/local", rootPath + "/System/Volumes/Data/wrap/local")
+        }
+    }
+    let lease = lease(fixture, "disk")
+
+    let tree = try scanner.scan(lease)
+
+    let wrap = try #require(node("System/Volumes/Data/wrap", in: tree))
+    let own = try #require(node("System/Volumes/Data/wrap/own", in: tree))
+    #expect(tree.sizes(of: wrap).logical == 20_000)
+    #expect(
+        try scanner.freedSpaceLowerBound(of: wrap, in: tree, lease: lease)
+            == tree.sizes(of: own).allocated)
+    #expect(try fixture.openDescriptorCount() == 0)
+}
+
 // MARK: Sistem firmlink'leri / Firmlinks of the system
 
 private struct ListedEntry {

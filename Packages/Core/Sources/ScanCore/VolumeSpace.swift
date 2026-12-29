@@ -59,8 +59,10 @@ public struct VolumeMeasurement: Sendable {
     private let path: String
     private let measured: [MountedVolume]
 
-    /// Kiralanan konum bir birimin kökü değilse ya da kullanım okunamıyorsa `nil`
-    /// `nil` if the leased location is not the root of a volume or its use cannot be read
+    /// Kiralanan konum bir birimin kökü değilse, kullanım okunamıyorsa ya da dataless dosyaların
+    /// indirilmesi kapatılmamışsa `nil`
+    /// `nil` if the leased location is not the root of a volume, its use cannot be read, or
+    /// downloading of dataless files has not been turned off
     public init?(_ lease: AccessLease, scanner: TreeScanner = TreeScanner()) {
         // Yolu çözmek de indirme kapalıyken yapılır / Resolving the path needs the policy too
         guard scanner.downloadsAreDisabled(),

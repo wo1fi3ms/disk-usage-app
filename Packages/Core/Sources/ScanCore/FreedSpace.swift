@@ -142,7 +142,16 @@ extension TreeScanner {
                     O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
             }
             guard next >= 0 else {
-                throw .itemChanged
+                switch errno {
+                // Okunamayan klasör için hiçbir şey söylenemez
+                // Nothing can be promised for a folder that cannot be read
+                case EACCES, EPERM, EDEADLK:
+                    return 0
+                case EMFILE, ENFILE, ENOMEM:
+                    throw .systemFailure(code: errno)
+                default:
+                    throw .itemChanged
+                }
             }
             close(descriptor)
             descriptor = next
@@ -165,6 +174,11 @@ extension TreeScanner {
                 root: Self.rootNode(status)),
             details: .all)
         walk.ownsItsBlocks = FileDetail.ownsItsBlocks(descriptor)
+        // Data altında firmlink ile sayılmış klasör, seçilenin altında da sayılmaz
+        // Below Data, a folder counted through a firmlink does not count inside the chosen one
+        if chain.contains(where: { tree.flags(of: $0).contains(.otherSystemData) }) {
+            walk.countedElsewhere = tree.foldersCountedThroughFirmlinks
+        }
         try walk.run(from: descriptor)
         return FileDetail.freedLowerBound(walk.details)
     }

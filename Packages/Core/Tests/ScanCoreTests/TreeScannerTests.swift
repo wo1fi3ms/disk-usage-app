@@ -544,8 +544,10 @@ private func atFirstInner(_ action: @escaping @Sendable (String) -> Void) -> Tre
 }
 
 /// FAT ayrılmış boyutu toplu çağrıda vermez; exFAT ve FAT klasörlerinin kendi blokları vardır.
+/// HFS+ klasörlerin bağ sayısını da verir.
 /// FAT leaves the allocated size out of the bulk call; exFAT and FAT folders have own blocks.
-@Test(arguments: ["ExFAT", "MS-DOS"])
+/// HFS+ also gives a link count for folders.
+@Test(arguments: ["ExFAT", "MS-DOS", "HFS+"])
 func matchesFtsSizesOnOtherFileSystems(fileSystem: String) throws {
     let fixture = try FixtureTree()
     defer { fixture.remove() }
@@ -568,7 +570,8 @@ func matchesFtsSizesOnOtherFileSystems(fileSystem: String) throws {
     var logical: UInt64 = 0
     for entry in expected {
         let node = try #require(found[entry.relativePath])
-        #expect(tree.flags(of: node).isDisjoint(with: .unreadable))
+        // HFS+'ta sıradan klasörün bağ sayısı 1'dir / An ordinary folder on HFS+ has one link
+        #expect(tree.flags(of: node).isDisjoint(with: [.unreadable, .hardLink]))
         allocated += entry.allocated
         if !entry.isDirectory {
             logical += entry.logical

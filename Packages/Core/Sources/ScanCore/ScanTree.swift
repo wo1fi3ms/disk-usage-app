@@ -73,8 +73,10 @@ public struct ScanTree: TreeReading {
         return NodeSizes(allocated: entry.allocatedSize, logical: entry.logicalSize)
     }
 
-    /// `hardLink` bayraklı bir düğümün taramada görülen bağları; başka düğümde `nil`.
-    /// The links the scan saw of a node flagged `hardLink`; `nil` for any other node.
+    /// `hardLink` bayraklı bir dosyanın taramada görülen bağları; başka düğümde `nil`. Sabit
+    /// bağlı klasörün grubu tutulmaz: boyutu öteki yola aktarılamaz.
+    /// The links the scan saw of a file flagged `hardLink`; `nil` for any other node. A folder
+    /// with hard links has no group: its size cannot be passed on to the other path.
     public func hardLinkGroup(of node: NodeID) -> HardLinkGroup? {
         guard let index = linkGroupOfNode[node.index] else {
             return nil
@@ -84,6 +86,20 @@ public struct ScanTree: TreeReading {
         return HardLinkGroup(
             links: links.map(NodeID.init(index:)),
             sizes: NodeSizes(allocated: counted.allocatedSize, logical: counted.logicalSize))
+    }
+
+    /// Firmlink üzerinden sayıldığı için ağaçta 0 görünen klasörler
+    /// Folders shown as 0 because they were counted through a firmlink
+    var foldersCountedThroughFirmlinks: Set<FileID> {
+        var result: Set<FileID> = []
+        for index in nodes.indices {
+            let flags = NodeFlags(rawValue: nodes[index].flags)
+            if flags.isSuperset(of: [.directory, .countedElsewhere]), !flags.contains(.hardLink) {
+                let identity = identity(of: NodeID(index: UInt32(index)))
+                result.insert(FileID(device: identity.device, inode: identity.inode))
+            }
+        }
+        return result
     }
 
     public func flags(of node: NodeID) -> NodeFlags {

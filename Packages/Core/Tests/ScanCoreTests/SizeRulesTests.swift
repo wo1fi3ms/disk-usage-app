@@ -128,48 +128,80 @@ private func linkedFixture() throws -> FixtureTree {
     #expect(try sizes("nested/hard-link", in: first).logical == 0)
 }
 
-/// Klasör sabit bağını yalnızca HFS+ tutar ve sıradan bir süreç oluşturamaz; iki klasör aynı
-/// kimlik ve iki bağ sayısıyla testte verilir.
+/// Klasör sabit bağını yalnızca HFS+ tutar ve sıradan bir süreç oluşturamaz; klasörler aynı
+/// kimlik ve birden çok bağ sayısıyla testte verilir. Yolu ilk sırada olan `a/inner`'dır ve
+/// ötekilerden bir düzey derindedir.
 /// Only HFS+ holds hard links to folders and an ordinary process cannot make one; the test gives
-/// two folders one identity and a link count of two.
-@Test func aFolderWithHardLinksIsEnteredByItsFirstPathOnly() throws {
+/// folders one identity and a link count above one. `a/inner` sorts first and is one level
+/// deeper than the others.
+private func linkedFolders() throws -> (FixtureTree, TreeScanner) {
     let fixture = try FixtureTree()
-    defer { fixture.remove() }
-    for folder in ["holder", "holder/first", "holder/second"] {
+    let others = ["b", "c", "d", "e"]
+    for folder in ["holder", "holder/a", "holder/a/inner"] + others.map({ "holder/" + $0 }) {
         try fixture.directory(folder)
     }
-    try fixture.file("holder/first/inside", size: 100_000)
-    try fixture.file("holder/second/inside", size: 100_000)
+    for folder in ["a/inner"] + others {
+        try fixture.file("holder/" + folder + "/inside", size: 100_000)
+    }
     try fixture.file("holder/plain", size: 20_000)
     sync()
     var status = stat()
-    #expect(lstat(fixture.path("holder/first"), &status) == 0)
+    #expect(lstat(fixture.path("holder/a/inner"), &status) == 0)
     let firstInode = status.st_ino
     var scanner = scanner()
     scanner.adjustEntry = { name, entry in
-        if name == "first" || name == "second" {
-            entry.folderLinkCount = 2
+        if name == "inner" || others.contains(name) {
+            entry.folderLinkCount = 5
         }
-        if name == "second" {
+        if others.contains(name) {
             entry.inode = firstInode
         }
     }
+    return (fixture, scanner)
+}
+
+@Test func aFolderWithHardLinksIsEnteredByItsFirstPathOnly() throws {
+    let (fixture, scanner) = try linkedFolders()
+    defer { fixture.remove() }
 
     let tree = try scanner.scan(lease(fixture))
 
-    #expect(try flags("holder/first", in: tree) == [.directory, .hardLink])
-    #expect(try flags("holder/second", in: tree) == [.directory, .hardLink, .countedElsewhere])
-    #expect(node("holder/second/inside", in: tree) == nil)
+    #expect(try flags("holder/a/inner", in: tree) == [.directory, .hardLink])
+    for other in ["b", "c", "d", "e"] {
+        let path = "holder/" + other
+        #expect(
+            try flags(path, in: tree) == [.directory, .hardLink, .countedElsewhere], "\(path)")
+        #expect(node(path + "/inside", in: tree) == nil, "\(path)")
+        #expect(tree.hardLinkGroup(of: try #require(node(path, in: tree))) == nil)
+    }
     #expect(tree.sizes(of: tree.root).logical == 120_000)
 
     func freed(_ path: String) throws -> UInt64 {
         let item = try #require(node(path, in: tree), "\(path)")
         return try scanner.freedSpaceLowerBound(of: item, in: tree, lease: lease(fixture))
     }
-    #expect(try freed("holder/first") == 0)
-    #expect(try freed("holder/second") == 0)
+    #expect(try freed("holder/a/inner") == 0)
+    #expect(try freed("holder/b") == 0)
     // Öteki yol içeriği tutar: yalnızca düz dosya / The other path keeps it: the plain file only
     #expect(try freed("holder") == (try sizes("holder/plain", in: tree).allocated))
+    #expect(try fixture.openDescriptorCount() == 0)
+}
+
+/// Açılamayan ilk yol klasörü tutmaz: sıradaki yol denenir
+/// A first path that cannot be opened does not hold the folder: the next one is tried
+@Test func aLinkedFolderThatCannotBeOpenedIsNotCountedElsewhere() throws {
+    let (fixture, scanner) = try linkedFolders()
+    defer { fixture.remove() }
+    try fixture.restrict("holder/a/inner", mode: 0o000)
+
+    let tree = try scanner.scan(lease(fixture))
+
+    #expect(try flags("holder/a/inner", in: tree).contains(.permissionDenied))
+    // Vekilin numarası gerçek klasörünki değil; açılır ve "okunamadı" olur
+    // The stand-in number is not that of the real folder: it is tried and fails as unread
+    let next = try flags("holder/b", in: tree)
+    #expect(next.contains(.readFailed))
+    #expect(next.isDisjoint(with: .countedElsewhere))
     #expect(try fixture.openDescriptorCount() == 0)
 }
 
@@ -243,6 +275,23 @@ private func cloneFixture() throws -> FixtureTree {
     #expect(try freed("half") == 0)
     #expect(try freed("other-half") == 0)
 
+    #expect(try fixture.openDescriptorCount() == 0)
+}
+
+@Test func nothingIsPromisedForAFolderThatCannotBeRead() throws {
+    let fixture = try FixtureTree()
+    defer { fixture.remove() }
+    try fixture.directory("locked")
+    try fixture.directory("locked/inner")
+    try fixture.file("locked/inner/file", size: 100_000)
+    try fixture.restrict("locked", mode: 0o000)
+    let scanner = scanner()
+    let lease = lease(fixture)
+
+    let tree = try scanner.scan(lease)
+
+    let folder = try #require(node("locked", in: tree))
+    #expect(try scanner.freedSpaceLowerBound(of: folder, in: tree, lease: lease) == 0)
     #expect(try fixture.openDescriptorCount() == 0)
 }
 
@@ -368,6 +417,37 @@ private func leaseOfFolder(_ fixture: FixtureTree, _ relative: String) -> Access
 }
 
 // MARK: readdir yedeği / The readdir fallback
+
+/// Aygıt karşılaştırması bağlama noktasını ele vermese de durum `getattrlistat` ile bulunur
+/// The status of a mount point is found with `getattrlistat` even where the device gives no hint
+@Test func theFallbackAsksForTheMountStatusOfAFolder() throws {
+    let fixture = try FixtureTree()
+    defer { fixture.remove() }
+    try fixture.directory("plain")
+    try fixture.directory("volume")
+    let image = try MountedImage(in: fixture, image: "image.dmg", mountPoint: "volume")
+    defer { #expect(throws: Never.self) { try image.eject() } }
+    var status = stat()
+    #expect(lstat(fixture.path("volume"), &status) == 0)
+    let descriptor = open(fixture.root, O_RDONLY | O_DIRECTORY)
+    try #require(descriptor >= 0)
+    defer { close(descriptor) }
+    var stream = try DirectoryStream(descriptor)
+    defer { stream.close() }
+    var found: [String: BulkEntry] = [:]
+
+    // Üst aygıt diye bağlı birimin aygıtı verilir / The mounted device is passed as the parent's
+    while let entry = try stream.next(parentDevice: status.st_dev) {
+        let name = String(decoding: try #require(entry.name), as: UTF8.self)
+        var copy = entry
+        copy.name = nil
+        found[name] = copy
+    }
+
+    let volume = try #require(found["volume"])
+    #expect((volume.mountStatus ?? 0) & UInt32(DIR_MNTSTATUS_MNTPOINT) != 0)
+    #expect(try #require(found["plain"]).folderLinkCount == 1)
+}
 
 private func withoutBulk() -> TreeScanner {
     var scanner = scanner()

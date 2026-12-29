@@ -21,8 +21,9 @@ struct Walk {
     /// Birinci geçişte firmlink üzerinden girilen klasörler
     /// Folders entered through a firmlink in the first pass
     private var firmlinkTargets: Set<FileID> = []
-    /// İkinci geçişte girilmeyen klasörler / Folders not entered in the second pass
-    private var countedElsewhere: Set<FileID> = []
+    /// İkinci geçişte ve Data altında boşalacak alan okunurken girilmeyen klasörler
+    /// Folders not entered in the second pass, or when reading freed space below Data
+    var countedElsewhere: Set<FileID> = []
     /// Sabit bağlı klasörlerden girilenler / Folders with hard links that have been entered
     private var enteredLinks: Set<FileID> = []
     /// Kök birimde klon ve anlık görüntü olamaz / The root volume holds no clones or snapshots
@@ -75,6 +76,8 @@ struct Walk {
             if let descriptor = try openFolder(child, in: frames[top].descriptor, firstVisit: true)
             {
                 try enter(child, descriptor: descriptor)
+            } else {
+                release(child)
             }
         }
     }
@@ -91,7 +94,6 @@ struct Walk {
             return
         }
         countedElsewhere = firmlinkTargets
-        builder.add(flags: .otherSystemData, to: node)
         let relative = path.joined(separator: "/")
         let descriptor = TreeScanner.retryingInterrupted {
             openat(
@@ -116,6 +118,8 @@ struct Walk {
         builder.setIdentity(
             inode: status.st_ino, modificationTime: TreeScanner.modificationTime(status), of: node)
         builder.add(allocatedSize: TreeScanner.allocatedSize(status), to: node)
+        // Ancak açılabilen birim girilmiş sayılır / Only a volume that opened counts as entered
+        builder.add(flags: .otherSystemData, to: node)
         try run(from: descriptor, at: node)
     }
 
@@ -157,12 +161,23 @@ struct Walk {
         if detailScope == .all {
             return false
         }
-        let folder = FileID(device: builder.device(of: node), inode: builder.inode(of: node))
-        if enteredLinks.insert(folder).inserted {
+        if enteredLinks.insert(folderID(of: node)).inserted {
             return true
         }
         builder.add(flags: .countedElsewhere, to: node)
         return false
+    }
+
+    /// Açılamayan yol klasörü tutmaz; sıradaki yol dener
+    /// A path that could not be opened does not hold the folder; the next one may try
+    private mutating func release(_ node: UInt32) {
+        if builder.flags(of: node).contains(.hardLink) {
+            enteredLinks.remove(folderID(of: node))
+        }
+    }
+
+    private func folderID(of node: UInt32) -> FileID {
+        FileID(device: builder.device(of: node), inode: builder.inode(of: node))
     }
 
     private mutating func enter(_ node: UInt32, descriptor: Int32) throws(ScanError) {

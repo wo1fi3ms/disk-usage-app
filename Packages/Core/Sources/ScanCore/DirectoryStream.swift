@@ -99,6 +99,8 @@ struct DirectoryStream {
         var words = [UInt32](repeating: 0, count: 8)
         let size = words.count * MemoryLayout<UInt32>.stride
         guard getattrlistat(folder, name, &request, &words, size, UInt(FSOPT_NOFOLLOW)) == 0 else {
+            // Bağlama durumu bilinmeyen klasör açılmaz / Not opened without its mount status
+            entry.errorCode = errno
             return
         }
         var next = 6

@@ -12,6 +12,7 @@ private struct Entry: Equatable {
     let sizes: NodeSizes
     let flags: NodeFlags
     let identity: NodeIdentity
+    let volumeID: UUID?
 }
 
 /// Yol başına içerik, sabit bağ grupları ve bağlama noktaları
@@ -25,7 +26,7 @@ private struct Content: Equatable {
         for (path, node) in nodes(of: tree) {
             entries[path] = Entry(
                 sizes: tree.sizes(of: node), flags: tree.flags(of: node),
-                identity: tree.identity(of: node))
+                identity: tree.identity(of: node), volumeID: tree.volumeID(of: node))
             if let group = tree.hardLinkGroup(of: node) {
                 linkGroups.insert(group.links.map(tree.path(of:)))
             }
@@ -123,6 +124,9 @@ private func wideFixture() throws -> FixtureTree {
     sync()
     let one = Content(try slowScanner(workers: 1).scan(lease(fixture, "volume/data")))
     #expect(one.mountPoints.count == 1)
+    // İç birime girilmedi / The inner volume was not entered
+    #expect(one.entries[Array("mounted".utf8)]?.volumeID == nil)
+    #expect(one.entries[Array("shared".utf8)]?.volumeID != nil)
 
     for _ in 0..<5 {
         let tree = try slowScanner(workers: 8).scan(lease(fixture, "volume/data"))

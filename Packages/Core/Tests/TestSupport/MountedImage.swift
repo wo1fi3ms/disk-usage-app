@@ -8,34 +8,47 @@ public final class MountedImage {
     private let mountPoint: String
 
     /// `image` ve `mountPoint` ağaca göredir; `mountPoint` boş bir klasör olmalıdır.
+    /// `ignoresOwnership` verilmezse sistemin varsayılanı geçerlidir.
     /// `image` and `mountPoint` are relative to the tree; `mountPoint` must be an empty folder.
+    /// Without `ignoresOwnership` the default of the system holds.
     ///
     /// Bağlama noktası başka bir imajın içindeyse macOS `diskutil` için yönetici parolası sorar.
     /// O yüzden orada imaj bağlanmadan takılır ve `mount` ile bağlanır: bu yol sormaz, hakkı
-    /// yoksa hata verir. Yalnızca APFS; iç birimin köküne yazılamaz.
+    /// yoksa hata verir. Yalnızca APFS ve sistemin varsayılan sahipliğiyle; iç birimin köküne
+    /// yazılamaz.
     /// For a mount point inside another image, macOS asks for an administrator password on
     /// behalf of `diskutil`. So there the image is attached unmounted and mounted with `mount`,
-    /// which never asks and fails when it lacks the right. APFS only; the root of the inner
-    /// volume cannot be written to.
+    /// which never asks and fails when it lacks the right. Only APFS with the default ownership;
+    /// the root of the inner volume cannot be written to.
     public init(
-        in tree: FixtureTree, image: String, mountPoint: String, fileSystem: String = "APFS"
+        in tree: FixtureTree, image: String, mountPoint: String, fileSystem: String = "APFS",
+        ignoresOwnership: Bool? = nil
     ) throws {
         self.tree = tree
         self.mountPoint = tree.path(mountPoint)
-        let isNested = try Self.device(of: self.mountPoint) != Self.device(of: tree.root)
-        guard !isNested || fileSystem == "APFS" else {
+        // Başlangıç diskinde olmayan her yer iç içe sayılır; kökün kendisi de örtülmüş olabilir
+        // Any place off the start-up disk counts as nested; the root itself may be covered too
+        let isNested = try Self.device(of: self.mountPoint) != Self.device(of: "/")
+        guard !isNested || (fileSystem == "APFS" && ignoresOwnership == nil) else {
             throw FixtureError(
-                operation: "refused: \(fileSystem) inside an image would prompt for rights",
+                operation: "refused: \(fileSystem) with these options inside an image would "
+                    + "prompt for rights",
                 code: EPERM)
         }
-        // `diskutil image` HFS+ oluşturamaz / `diskutil image` cannot make HFS+
-        if fileSystem == "HFS+" {
+        // `diskutil image` HFS+ oluşturamaz; APFS'te de kökü root'un olur ve sahiplik geçerliyse
+        // oraya yazılamaz
+        // `diskutil image` cannot make HFS+, and the root of its APFS volume belongs to root, so
+        // it cannot be written to when ownership counts
+        if fileSystem == "HFS+" || ignoresOwnership != nil {
             try Self.run(
                 "/usr/bin/hdiutil", "create", "-size", "40m", "-fs", fileSystem, "-volname",
                 "Fixture", tree.path(image))
+            let owners = ignoresOwnership.map { ["-owners", $0 ? "off" : "on"] } ?? []
             try Self.run(
-                "/usr/bin/hdiutil", "attach", "-nobrowse", "-mountpoint", self.mountPoint,
-                tree.path(image))
+                "/usr/bin/hdiutil",
+                ["attach", "-nobrowse"] + owners + [
+                    "-mountpoint", self.mountPoint, tree.path(image),
+                ])
         } else {
             try Self.run(
                 "/usr/sbin/diskutil", "image", "create", "blank", "--size", "40m", "--fs",
@@ -83,6 +96,11 @@ public final class MountedImage {
 
     @discardableResult
     private static func run(_ tool: String, _ arguments: String...) throws -> String {
+        try run(tool, arguments)
+    }
+
+    @discardableResult
+    private static func run(_ tool: String, _ arguments: [String]) throws -> String {
         let process = Process()
         process.executableURL = URL(filePath: tool)
         process.arguments = arguments

@@ -1,5 +1,7 @@
 import Darwin
 import FileAccess
+import Foundation
+import VolumeInfo
 
 /// Derinlik öncelikli yürüyüş. Özyineleme yoktur ve yol kurulmaz: her klasör üst klasörünün
 /// tanıtıcısından adıyla açılır, böylece `PATH_MAX`'tan derin ağaçlar da okunur. Yalnızca en
@@ -36,6 +38,7 @@ struct Walk {
     /// Birinci geçişte firmlink üzerinden girilen klasörler
     /// Folders entered through a firmlink in the first pass
     private var firmlinkTargets: Set<FileID> = []
+    var firmlinkVolumeIDs: Set<UUID> = []
     /// İkinci geçişte ve Data altında boşalacak alan okunurken girilmeyen klasörler
     /// Folders not entered in the second pass, or when reading freed space below Data
     var countedElsewhere: Set<FileID> = []
@@ -121,6 +124,7 @@ struct Walk {
         fragment.linkVisits = linkVisits
         fragment.linkedContents = linkedContents
         fragment.firmlinkTargets = firmlinkTargets
+        fragment.firmlinkVolumeIDs = firmlinkVolumeIDs
         fragment.details = details
         return fragment
     }
@@ -382,6 +386,9 @@ struct Walk {
         }
         if isNewFirmlink {
             firmlinkTargets.insert(FileID(device: status.st_dev, inode: status.st_ino))
+            if let id = Volumes.id(ofOpenFolder: descriptor) {
+                firmlinkVolumeIDs.insert(id)
+            }
             builder.setIdentity(
                 inode: status.st_ino, modificationTime: TreeScanner.modificationTime(status),
                 of: node)

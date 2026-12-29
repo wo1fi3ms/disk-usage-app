@@ -8,6 +8,7 @@ let package = Package(
         .library(name: "ChartLayout", targets: ["ChartLayout"]),
         .library(name: "FileAccess", targets: ["FileAccess"]),
         .library(name: "ScanCore", targets: ["ScanCore"]),
+        .library(name: "TrashCore", targets: ["TrashCore"]),
         .library(name: "VolumeInfo", targets: ["VolumeInfo"]),
     ],
     targets: [
@@ -15,15 +16,21 @@ let package = Package(
         .target(name: "VolumeInfo"),
         .target(name: "ScanCore", dependencies: ["FileAccess", "VolumeInfo"]),
         .target(name: "ChartLayout", dependencies: ["ScanCore"]),
+        .target(name: "TrashCore", dependencies: ["FileAccess", "ScanCore", "VolumeInfo"]),
         // Yerel ölçüm aracı; ürün değildir / A local measurement tool; not a product
         .executableTarget(name: "scan-bench", dependencies: ["FileAccess", "ScanCore"]),
         // Yalnızca testlerin kullandığı fixture üreteci / The fixture generator, used by tests only
-        .target(name: "TestSupport", path: "Tests/TestSupport"),
+        .target(
+            name: "TestSupport", dependencies: ["FileAccess", "ScanCore", "TrashCore"],
+            path: "Tests/TestSupport"),
         .testTarget(name: "ChartLayoutTests", dependencies: ["ChartLayout", "ScanCore"]),
         .testTarget(name: "FileAccessTests", dependencies: ["FileAccess"]),
         .testTarget(
             name: "ScanCoreTests",
             dependencies: ["FileAccess", "ScanCore", "TestSupport", "VolumeInfo"]),
+        .testTarget(
+            name: "TrashCoreTests",
+            dependencies: ["FileAccess", "ScanCore", "TestSupport", "TrashCore", "VolumeInfo"]),
     ],
     swiftLanguageModes: [.v6]
 )

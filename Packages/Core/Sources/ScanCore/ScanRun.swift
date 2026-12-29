@@ -2,6 +2,7 @@ import Darwin
 import FileAccess
 import Foundation
 import Synchronization
+import VolumeInfo
 
 /// Açık bir klasör tanıtıcısı; son sahibi bırakınca kapanır. Yalnızca `openat` için kullanılır.
 /// An open folder descriptor, closed when its last owner lets go. Used for `openat` only.
@@ -225,6 +226,7 @@ final class ScanRun: Sendable {
         }
 
         var fragment = Fragment(root: try scanner.builder(path: path, name: name, root: root))
+        fragment.volumeID = Volumes.id(ofOpenFolder: descriptor)
         fragment.needsDataPass = path == scanner.startupDisk.root
         // Kendi blokları köke zaten yazıldı / The root already has its own blocks
         var listed = TreeScanner.rootNode(status)
@@ -254,6 +256,11 @@ final class ScanRun: Sendable {
         walk.usesFallback = task.usesFallback
         walk.isPassRoot = task.isPassRoot
         walk.packages = packages
+        if task.node.flags.contains(.otherSystemData),
+            let id = Volumes.id(ofOpenFolder: task.handle.descriptor)
+        {
+            walk.firmlinkVolumeIDs.insert(id)
+        }
         defer { packages = walk.packages }
         // Yürüyüş yalnızca tanıtıcının numarasını alır / The walk is given only the number
         defer { withExtendedLifetime(task.handle) {} }

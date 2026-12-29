@@ -1,3 +1,5 @@
+import Foundation
+
 /// Ağaçtaki bir düğümün kimliği; yalnızca onu veren ağaçta (ve onu saran katmanda) anlamlıdır.
 /// Identifies a node; meaningful only in the tree that returned it (and in a wrapper of it).
 public struct NodeID: Hashable, Sendable {
@@ -159,6 +161,11 @@ public protocol TreeReading: Sendable {
     func sizes(of node: NodeID) -> NodeSizes
     func flags(of node: NodeID) -> NodeFlags
     func identity(of node: NodeID) -> NodeIdentity
+    /// Düğümün tarama anındaki biriminin UUID'si: aynı yere sonradan takılan başka bir diski
+    /// ayırır. Birimin UUID'si yoksa ya da okunamadıysa `nil`.
+    /// The UUID at scan time of the volume the node is on; it tells apart another disk attached
+    /// at the same place later. `nil` if the volume has none or it could not be read.
+    func volumeID(of node: NodeID) -> UUID?
 }
 
 extension TreeReading {

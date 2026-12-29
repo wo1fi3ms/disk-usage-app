@@ -1,3 +1,5 @@
+import Foundation
+
 /// Değişmez tarama sonucu. Düğümler tek dizide, bir klasörün çocukları art arda durur; adlar
 /// tek bir UTF-8 bellektedir.
 ///
@@ -37,6 +39,13 @@ public struct ScanTree: TreeReading {
     /// Mount points inside the scanned location that were not crossed; the Data node of the
     /// start-up disk is counted, so it is not among them.
     public let mountPoints: [NodeID]
+    /// Taranan konumun birimi / The volume of the scanned location
+    let rootVolumeID: UUID?
+    /// Firmlink'lerin götürdüğü birim: Data. Aygıt numarası System'inkiyle aynıdır, o yüzden
+    /// `devices` ikisini ayıramaz.
+    /// The volume firmlinks lead to: Data. Its device number is that of System, so `devices`
+    /// cannot tell the two apart.
+    let firmlinkVolumeID: UUID?
 
     public var root: NodeID { NodeID(index: 0) }
 
@@ -125,6 +134,22 @@ public struct ScanTree: TreeReading {
             modificationTime: FileTime(nanosecondsSince1970: entry.modificationTime),
             kind: kind,
             dataLength: kind == .folder ? 0 : entry.logicalSize)
+    }
+
+    public func volumeID(of node: NodeID) -> UUID? {
+        var current = node
+        while let parent = parent(of: current) {
+            let flags = flags(of: current)
+            if !flags.isDisjoint(with: [.firmlink, .otherSystemData]) {
+                return firmlinkVolumeID
+            }
+            // Girilmeyen birime bakılmadı / A volume that was not entered was not looked at
+            if flags.contains(.mountPoint) {
+                return nil
+            }
+            current = parent
+        }
+        return rootVolumeID
     }
 
     private subscript(node: NodeID) -> Node {
@@ -298,7 +323,9 @@ struct ScanTreeBuilder: Sendable {
     /// Adds up folder sizes, marks incomplete totals upwards and returns the tree. A child
     /// always comes after its parent, so one backwards pass is enough. Totals stick at the
     /// maximum instead of overflowing.
-    consuming func finish() -> ScanTree {
+    consuming func finish(
+        rootVolumeID: UUID? = nil, firmlinkVolumeID: UUID? = nil
+    ) -> ScanTree {
         let linkGroups = countHardLinksOnce()
         var linkGroupOfNode: [UInt32: Int] = [:]
         for (group, links) in linkGroups.enumerated() {
@@ -338,7 +365,8 @@ struct ScanTreeBuilder: Sendable {
         return ScanTree(
             rootPath: rootPath, nodes: nodes, names: names, devices: devices,
             linkGroups: linkGroups, linkGroupOfNode: linkGroupOfNode,
-            mountPoints: mountPoints.reversed())
+            mountPoints: mountPoints.reversed(), rootVolumeID: rootVolumeID,
+            firmlinkVolumeID: firmlinkVolumeID)
     }
 
     /// Her dosyanın bağlarını yol sırasına dizer ve ilki dışındakileri işaretler. Sıra yalnızca

@@ -31,6 +31,7 @@ struct Ranking {
 
     let items: [SizedItem]
     let childCount: Int
+    let nonEmptyCount: Int
     let total: UInt64
 
     init(of folder: NodeID, in tree: some TreeReading, count: Int) {
@@ -38,9 +39,11 @@ struct Ranking {
         var heap: [Entry] = []
         heap.reserveCapacity(min(count, children.count))
         var total: UInt64 = 0
+        var nonEmpty = 0
         for (position, node) in children.enumerated() {
             let size = tree.sizes(of: node).allocated
             total = saturatingSum(total, size)
+            nonEmpty += size > 0 ? 1 : 0
             let isFull = heap.count >= count
             if count <= 0 || (isFull && size < heap[0].size) {
                 continue
@@ -58,6 +61,7 @@ struct Ranking {
         }
         items = heap.sorted { $0.precedes($1) }.map { SizedItem(node: $0.node, size: $0.size) }
         childCount = children.count
+        nonEmptyCount = nonEmpty
         self.total = total
     }
 

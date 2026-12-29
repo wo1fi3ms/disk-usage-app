@@ -16,6 +16,14 @@ private func expectWhole(_ tree: FakeTree, _ result: FolderGrouping) {
     #expect(result.total == tree.sizes(of: tree.root).allocated)
     #expect(result.items.count + (result.group?.count ?? 0) == tree.children(of: tree.root).count)
     #expect(result.group.map { $0.count > 1 } ?? true)
+    if let group = result.group {
+        let listed = Set(result.items.map(\.node))
+        let rest = tree.children(of: tree.root).filter { !listed.contains($0) }
+        #expect(rest.contains(group.largest))
+        #expect(
+            tree.sizes(of: group.largest).allocated
+                == rest.map { tree.sizes(of: $0).allocated }.max())
+    }
 }
 
 @Test func twentyItemsAreAllSeparate() {
@@ -52,7 +60,8 @@ private func expectWhole(_ tree: FakeTree, _ result: FolderGrouping) {
 @Test func moreThanTwentyPassingKeepsTwenty() {
     let (tree, result) = grouping(Array(repeating: 10 * million, count: 40))
     #expect(result.items.count == 20)
-    #expect(result.group == ItemGroup(count: 20, size: 200 * million))
+    #expect(result.group?.count == 20)
+    #expect(result.group?.size == 200 * million)
     #expect(result.canShowMore)
     expectWhole(tree, result)
 }
@@ -84,7 +93,8 @@ private func expectWhole(_ tree: FakeTree, _ result: FolderGrouping) {
 @Test func allZeroSizes() {
     let (tree, result) = grouping(Array(repeating: 0, count: 50))
     #expect(result.items.count == 5)
-    #expect(result.group == ItemGroup(count: 45, size: 0))
+    #expect(result.group?.count == 45)
+    #expect(result.group?.size == 0)
     #expect(result.total == 0)
     expectWhole(tree, result)
 }

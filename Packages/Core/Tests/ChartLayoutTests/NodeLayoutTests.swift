@@ -108,17 +108,27 @@ private func fullTree(size: (Int) -> UInt64, name: (Int) -> String = { "item \($
     #expect(result.nodes[0].role == .centre)
     #expect(result.nodes.filter { $0.depth == 1 }.count == 7)
     #expect(result.nodes.filter { $0.role == .largest }.map(\.depth) == [1, 2])
-    let group = result.nodes.last
-    #expect(group?.content == .group(folder: tree.root, count: 24))
+    // Gruptaki en büyük, 7. sıradaki öğedir / The largest in the group is the 7th item
+    let seventh = tree.children(of: tree.root)[6]
+    let rest = ItemGroup(
+        count: 24,
+        size: tree.sizes(of: tree.root).allocated
+            - result.nodes.filter { $0.depth == 1 && $0.role != .group }.reduce(0) { $0 + $1.size },
+        largest: seventh)
+    #expect(result.nodes.last?.content == .group(folder: tree.root, rest))
     let items = result.nodes.filter { $0.depth == 1 }
     #expect(items.reduce(0) { $0 + $1.size } == result.nodes[0].size)
 }
 
 @Test func sevenItemsNeedNoGroup() {
-    let tree = FakeTree((1...7).map { .file("item \($0)", UInt64($0)) })
+    let tree = FakeTree(
+        (1...7).map { number in
+            .folder("item \(number)", [.file("a", UInt64(number)), .file("b", 1)])
+        })
     let result = layout(tree)
-    #expect(result.nodes.count == 8)
+    #expect(result.nodes.filter { $0.depth == 1 }.count == 7)
     #expect(!result.nodes.contains { $0.role == .group })
+    expectNoOverlap(result)
 }
 
 @Test func areaFollowsSize() {

@@ -33,8 +33,9 @@ private func expectSound(_ tree: FakeTree, _ result: HalfRingLayout) {
                 let outer = result.rings[depth - 1][parent]
                 #expect(arc.start >= outer.start && arc.end <= outer.end)
             }
-            if case .group(_, let count) = arc.content {
-                #expect(count > 1)
+            if case .group(_, let group) = arc.content {
+                #expect(group.count > 1)
+                #expect(group.size == arc.size)
             }
         }
         #expect(edge <= .pi)
@@ -70,7 +71,8 @@ private func expectSound(_ tree: FakeTree, _ result: HalfRingLayout) {
         [.file("big", 1_000_000_000)] + (0..<10).map { .file("small \($0)", 2_000_000) })
     let result = layout(tree)
     #expect(result.rings[0].map(\.role) == [.largest, .group])
-    #expect(result.rings[0][1].content == .group(folder: tree.root, count: 10))
+    let rest = ItemGroup(count: 10, size: 20_000_000, largest: tree.children(of: tree.root)[1])
+    #expect(result.rings[0][1].content == .group(folder: tree.root, rest))
     expectSound(tree, result)
 }
 
@@ -79,6 +81,22 @@ private func expectSound(_ tree: FakeTree, _ result: HalfRingLayout) {
     let result = layout(tree)
     #expect(result.rings[0].map(\.role) == [.largest, .firstLevel])
     expectSound(tree, result)
+}
+
+@Test func emptyItemsDoNotMakeAGroupWithASingleItem() {
+    let few = FakeTree([.file("big", 1_000_000_000), .file("small", 1), .file("none", 0)])
+    // 20'den çok öğede boyutlu tek küçük öğe grubun başında kalır
+    // With more than 20 items the one small item with a size heads the group
+    let many = FakeTree(
+        (0..<5).map { .file("big \($0)", 1_000_000_000) } + [.file("small", 1)]
+            + (0..<20).map { .file("none \($0)", 0) })
+    for (tree, arcs) in [(few, 2), (many, 6)] {
+        let result = layout(tree)
+        #expect(result.rings[0].count == arcs)
+        #expect(!result.rings[0].contains { $0.role == .group })
+        #expect(result.rings[0].last?.size == 1)
+        expectSound(tree, result)
+    }
 }
 
 @Test func largestMarksFollowTheLargestChain() {

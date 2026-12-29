@@ -124,20 +124,28 @@ public struct HalfRingLayout: Sendable {
             $0.size > 0 && sweep * (Double($0.size) / total) >= minimumAngle
         }.count
         let childCount = grouping.items.count + (grouping.group?.count ?? 0)
-        if childCount - wide == 1, wide < grouping.items.count, grouping.items[wide].size > 0 {
+        var shown = Array(grouping.items.prefix(wide))
+        // Sırada bekleyen ilk öğe / The first item still waiting
+        var head = grouping.items.dropFirst(wide).first ?? grouping.groupHead
+        // Grupta boyutlu tek öğe kalacaksa kendisi çizilir; boyutu 0 olanlar sayılmaz
+        // An item that would be alone in the group is drawn itself; empty items do not count
+        if grouping.nonEmptyCount - wide == 1, let single = head {
+            shown.append(single)
             wide += 1
+            head = nil
         }
         var arcs: [(content: ChartContent, role: ChartRole, size: UInt64)] = []
         var listed: UInt64 = 0
-        for (index, item) in grouping.items.prefix(wide).enumerated() {
+        for (index, item) in shown.enumerated() {
             listed = saturatingSum(listed, item.size)
             let role: ChartRole =
                 marksLargest && index == 0 ? .largest : depth == 0 ? .firstLevel : .deeperLevel
             arcs.append((.item(item.node), role, item.size))
         }
-        if childCount > wide, grouping.total > listed {
-            arcs.append(
-                (.group(folder: folder, count: childCount - wide), .group, grouping.total - listed))
+        if childCount > wide, grouping.total > listed, let head {
+            let rest = ItemGroup(
+                count: childCount - wide, size: grouping.total - listed, largest: head.node)
+            arcs.append((.group(folder: folder, rest), .group, rest.size))
         }
         var running: UInt64 = 0
         var edge = start

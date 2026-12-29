@@ -16,10 +16,14 @@ public struct SizedItem: Hashable, Sendable {
 public struct ItemGroup: Hashable, Sendable {
     public let count: Int
     public let size: UInt64
+    /// Gruptaki en büyük öğe; gruba tıklamak listede ona kaydırır
+    /// The largest item of the group; clicking the group scrolls the list to it
+    public let largest: NodeID
 
-    public init(count: Int, size: UInt64) {
+    public init(count: Int, size: UInt64, largest: NodeID) {
         self.count = count
         self.size = size
+        self.largest = largest
     }
 }
 
@@ -55,6 +59,11 @@ public struct FolderGrouping: Hashable, Sendable {
     /// are not part of it.
     public let total: UInt64
 
+    /// Boyutu 0 olmayan çocuk sayısı / How many children have a size above 0
+    let nonEmptyCount: Int
+    /// Grubun ilk öğesi, boyutuyla / The first item of the group, with its size
+    let groupHead: SizedItem?
+
     /// Grup açılınca daha çok öğe gelebilir mi / Whether another page would list more items
     public var canShowMore: Bool {
         group != nil && items.count < Self.listingLimit
@@ -86,9 +95,13 @@ public struct FolderGrouping: Hashable, Sendable {
         }
         items = Array(ranking.items.prefix(shown))
         total = ranking.total
-        if shown < ranking.childCount {
+        nonEmptyCount = ranking.nonEmptyCount
+        // Sıralama gösterilenden en az bir fazlasını tutar / The ranking holds at least one more
+        groupHead = shown < ranking.childCount ? ranking.items[shown] : nil
+        if let head = groupHead {
             let listed = items.reduce(0) { saturatingSum($0, $1.size) }
-            group = ItemGroup(count: ranking.childCount - shown, size: ranking.total - listed)
+            group = ItemGroup(
+                count: ranking.childCount - shown, size: ranking.total - listed, largest: head.node)
         } else {
             group = nil
         }

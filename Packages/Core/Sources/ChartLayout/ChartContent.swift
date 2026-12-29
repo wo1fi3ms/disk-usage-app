@@ -5,7 +5,7 @@ import ScanCore
 public enum ChartContent: Hashable, Sendable {
     case item(NodeID)
     /// Bir klasörün tek tek gösterilmeyen öğeleri / The items of a folder not shown one by one
-    case group(folder: NodeID, count: Int)
+    case group(folder: NodeID, ItemGroup)
 }
 
 /// Çizimin tonu ve deseni buradan seçilir; yerleşim renk bilmez.

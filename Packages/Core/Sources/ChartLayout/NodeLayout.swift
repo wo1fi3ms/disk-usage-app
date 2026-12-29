@@ -160,12 +160,18 @@ public struct NodeLayout: Sendable {
                         slot: Self.secondSlots[index][innerIndex], parent: position))
             }
         }
-        if childCount > shown {
+        if childCount > shown,
+            let head = grouping.items.dropFirst(shown).first ?? grouping.groupHead
+        {
             let listed = grouping.items.prefix(shown).reduce(0) { saturatingSum($0, $1.size) }
             pending.append(
                 Pending(
-                    content: .group(folder: folder, count: childCount - shown), role: .group,
-                    depth: 1, size: grouping.total - listed,
+                    content: .group(
+                        folder: folder,
+                        ItemGroup(
+                            count: childCount - shown, size: grouping.total - listed,
+                            largest: head.node)),
+                    role: .group, depth: 1, size: grouping.total - listed,
                     name: text.groupName(childCount - shown),
                     slot: Self.firstSlots[Self.firstLevelLimit], parent: 0))
         }

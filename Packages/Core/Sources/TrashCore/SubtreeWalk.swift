@@ -13,7 +13,9 @@ import ScanCore
 /// anything deeper than `PATH_MAX` counts as a part that could not be read.
 struct SubtreeWalk {
     let environment: TrashEnvironment
-    let lease: AccessLease
+    /// Bırakılınca yürüyüş durur; taşımadan sonraki denetimde `nil`
+    /// The walk stops once it is released; `nil` for the check after a move
+    let lease: AccessLease?
     let device: Int32
     let places: PlaceFacts
     /// Öğenin görünen yolu / The visible path of the item
@@ -33,7 +35,7 @@ struct SubtreeWalk {
     }
 
     init(
-        environment: TrashEnvironment, lease: AccessLease, device: Int32, places: PlaceFacts,
+        environment: TrashEnvironment, lease: AccessLease?, device: Int32, places: PlaceFacts,
         path: String, sync: SyncState
     ) {
         self.environment = environment
@@ -107,7 +109,7 @@ struct SubtreeWalk {
         }
         var pending = [Folder(path: "", key: key, sync: sync)]
         while let folder = pending.popLast(), facts.block == nil {
-            if lease.isReleased {
+            if lease?.isReleased == true {
                 throw .accessEnded
             }
             do throws(InspectionFailure) {
@@ -163,7 +165,7 @@ struct SubtreeWalk {
             facts.block = .containsProtectedFolder(relative)
             return nil
         }
-        if status.isSyncRoot || places.syncParentKeys.contains(folder.key) {
+        if status.isSyncRoot || places.syncParentKeys.contains(status.key) {
             facts.block = .containsSyncRoot(relative)
             return nil
         }

@@ -66,7 +66,7 @@ private struct HomeFixture {
         "Library/Caches": .libraryFolder, "Library/Keychains": .keychains,
         "Library/Keychains/login": .keychains, ".Trash": .alreadyInTrash,
         ".Trash/old": .alreadyInTrash, "Tool.app/Contents": .insidePackage,
-        "Bundle/part": .insidePackage, "Library/CloudStorage": .libraryFolder,
+        "Bundle/part": .insidePackage, "Library/CloudStorage": .syncRoot,
         "Library/CloudStorage/Provider": .syncRoot,
         "Library/Mobile Documents/com~apple~CloudDocs": .syncRoot,
     ]
@@ -87,13 +87,23 @@ private struct HomeFixture {
 /// Bulut klasörlerinin yeri bir bağla başka yere alınmışsa kimliğinden tanınır
 /// If the place of the cloud folders was moved elsewhere with a link, its identity tells
 @Test func cloudFoldersBehindALinkAreSyncRoots() throws {
-    let home = try HomeFixture(["Library", "clouds", "clouds/Provider", "clouds/Provider/folder"])
+    let home = try HomeFixture([
+        "Library", "outer", "outer/clouds", "outer/clouds/Provider",
+        "outer/clouds/Provider/folder",
+    ])
     defer { home.tree.remove() }
-    #expect(try home.verdict("clouds") == .allowed)
-    try home.tree.symbolicLink("home/Library/CloudStorage", to: "../clouds")
-    #expect(try home.verdict("clouds/Provider") == .blocked(.syncRoot))
-    #expect(try home.verdict("clouds") == .blocked(.containsSyncRoot("Provider")))
-    #expect(try home.verdict("clouds/Provider/folder").concernKinds == [.synced])
+    #expect(try home.verdict("outer/clouds") == .allowed)
+    try home.tree.symbolicLink("home/Library/CloudStorage", to: "../outer/clouds")
+    #expect(try home.verdict("outer/clouds/Provider") == .blocked(.syncRoot))
+    #expect(try home.verdict("outer/clouds/Provider/folder").concernKinds == [.synced])
+    // Klasörleri listelenemese de korunur / Protected even if its folders cannot be listed
+    let clouds = home.tree.path("home/outer/clouds")
+    for mode: mode_t in [0o755, 0] {
+        try #require(chmod(clouds, mode) == 0)
+        #expect(try home.verdict("outer/clouds") == .blocked(.syncRoot))
+        #expect(try home.verdict("outer") == .blocked(.containsSyncRoot("clouds")))
+    }
+    chmod(clouds, 0o755)
 }
 
 @Test func theHomePathMayBeSpelledDifferently() throws {

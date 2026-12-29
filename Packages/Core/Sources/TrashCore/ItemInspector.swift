@@ -64,8 +64,17 @@ struct ItemInspector {
     /// Opens the parent by its path without following links; it, its volume and the item have to
     /// be the ones the scan saw. On another disk mounted at the same place, device number and
     /// inode can be the same too.
-    func open(_ target: TrashTarget) throws(InspectionFailure) -> Opened {
-        try checkAccess(target)
+    ///
+    /// Taşımadan sonra `checksAccess` kapatılır: kira o arada bırakılmış olabilir, ama servis onu
+    /// tuttuğu için erişim sürer.
+    /// After a move `checksAccess` is off: the lease may have been released meanwhile, but the
+    /// service holds it, so access goes on.
+    func open(
+        _ target: TrashTarget, checksAccess: Bool = true
+    ) throws(InspectionFailure) -> Opened {
+        if checksAccess {
+            try checkAccess(target)
+        }
         guard let (folder, name) = splitLast(target.path), let expected = target.parentIdentity
         else {
             throw .unexpectedLocation
@@ -339,6 +348,9 @@ struct ItemInspector {
 
     /// Klasörün altında eşzamanlanan ya da okunamayan bir şey var mı
     /// Whether anything below the folder is synced or cannot be read
+    ///
+    /// Taşımadan sonra sorulur, bu yüzden bırakılmış kiraya bakmaz
+    /// Asked after a move, so a released lease does not count
     func mayHoldSyncedItems(at path: String, key: FileKey) -> Bool {
         guard let (folder, _) = splitLast(path), let parent = try? OpenFolder(folder),
             let places = try? placeFacts()
@@ -346,7 +358,7 @@ struct ItemInspector {
             return true
         }
         var walk = SubtreeWalk(
-            environment: environment, lease: lease, device: key.device, places: places,
+            environment: environment, lease: nil, device: key.device, places: places,
             path: path, sync: SyncState())
         guard (try? walk.run(from: parent, expecting: key)) != nil, walk.facts.block == nil else {
             return true

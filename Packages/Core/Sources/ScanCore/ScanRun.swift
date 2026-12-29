@@ -256,8 +256,10 @@ final class ScanRun: Sendable {
         walk.usesFallback = task.usesFallback
         walk.isPassRoot = task.isPassRoot
         walk.packages = packages
-        if task.node.flags.contains(.otherSystemData) {
-            walk.firmlinkVolumeIDs.insert(Volumes.id(ofOpenFolder: task.handle.descriptor))
+        if task.node.flags.contains(.otherSystemData),
+            let id = Volumes.id(ofOpenFolder: task.handle.descriptor)
+        {
+            walk.firmlinkVolumeIDs.insert(id)
         }
         defer { packages = walk.packages }
         // Yürüyüş yalnızca tanıtıcının numarasını alır / The walk is given only the number

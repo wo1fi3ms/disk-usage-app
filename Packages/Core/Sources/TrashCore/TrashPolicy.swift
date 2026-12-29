@@ -167,7 +167,9 @@ struct TrashPolicy {
             return .systemProtected
         }
         // Kilitten önce: kilidini açmak işe yaramaz / Before the lock: unlocking it is no use
-        if item.isSyncRoot || isInSyncParent(directly: true) {
+        if item.isSyncRoot || places.syncParentKeys.contains(item.key)
+            || isInSyncParent(directly: true)
+        {
             return .syncRoot
         }
         if item.flags & ItemFacts.lockedFlag != 0 {

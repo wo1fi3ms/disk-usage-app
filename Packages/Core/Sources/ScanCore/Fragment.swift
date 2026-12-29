@@ -33,7 +33,7 @@ struct Fragment: Sendable {
     var firmlinkTargets: Set<FileID> = []
     /// Firmlink'lerle ve ikinci geçişte girilen birimler
     /// The volumes entered through firmlinks and in the second pass
-    var firmlinkVolumeIDs: Set<UUID?> = []
+    var firmlinkVolumeIDs: Set<UUID> = []
     var details: [FileDetail] = []
     /// Yalnızca kök parçada / On the root fragment only
     var volumeID: UUID?
@@ -90,12 +90,17 @@ struct Fragment: Sendable {
             }
         }
         let details = fragments.flatMap(\.details)
-        // Hepsi Data'dır; değilse ya da biri okunamadıysa hangisi olduğu söylenmez
-        // All of them are Data; if not, or if one could not be read, none is named
-        let entered = fragments.reduce(into: Set<UUID?>()) { $0.formUnion($1.firmlinkVolumeIDs) }
+        // Data'dır. Kökün biriminde kalan tek tük bir firmlink ötekileri belirsiz kılmaz: UUID
+        // taşımadan önce diskle karşılaştırılır, yani en çok onun altındakiler reddedilir.
+        // This is Data. A stray firmlink that stays on the volume of the root does not make the
+        // others unclear: the UUID is compared with the disk before a move, so at most what is
+        // below that one is refused.
+        let rootVolumeID = fragments.first { $0.id == 0 }?.volumeID
+        let entered = fragments.reduce(into: Set<UUID>()) { $0.formUnion($1.firmlinkVolumeIDs) }
+        let others = entered.filter { $0 != rootVolumeID }
         let finished = tree.finish(
-            rootVolumeID: fragments.first { $0.id == 0 }?.volumeID,
-            firmlinkVolumeID: entered.count == 1 ? entered.first ?? nil : nil)
+            rootVolumeID: rootVolumeID,
+            firmlinkVolumeID: others.count > 1 ? nil : others.first ?? entered.first)
         return (finished, details)
     }
 }

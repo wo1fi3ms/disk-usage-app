@@ -107,8 +107,9 @@ public enum BlockReason: Hashable, Sendable {
     case alreadyInTrash
     case insidePackage
     case thisApplication
-    /// Eşzamanlanan bir alanın kökü: iCloud Drive ya da bir bulut klasörünün kendisi
-    /// The root of a synced area: iCloud Drive, or a cloud folder itself
+    /// Eşzamanlanan bir alanın kökü: iCloud Drive, bir bulut klasörünün kendisi ya da bunların
+    /// durduğu klasör
+    /// The root of a synced area: iCloud Drive, a cloud folder itself, or the folder of these
     case syncRoot
 
     // Birim / Volume

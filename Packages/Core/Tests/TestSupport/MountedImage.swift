@@ -26,7 +26,9 @@ public final class MountedImage {
     ) throws {
         self.tree = tree
         self.mountPoint = tree.path(mountPoint)
-        let isNested = try Self.device(of: self.mountPoint) != Self.device(of: tree.root)
+        // Başlangıç diskinde olmayan her yer iç içe sayılır; kökün kendisi de örtülmüş olabilir
+        // Any place off the start-up disk counts as nested; the root itself may be covered too
+        let isNested = try Self.device(of: self.mountPoint) != Self.device(of: "/")
         guard !isNested || (fileSystem == "APFS" && ignoresOwnership == nil) else {
             throw FixtureError(
                 operation: "refused: \(fileSystem) with these options inside an image would "

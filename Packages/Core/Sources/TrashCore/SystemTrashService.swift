@@ -118,7 +118,9 @@ public struct SystemTrashService: TrashService {
         do {
             destination = try environment.moveToTrash(url)
         } catch {
-            if let now = try? inspector.open(target), now.status.key == opened.status.key {
+            if let now = try? inspector.open(target, checksAccess: false),
+                now.status.key == opened.status.key
+            {
                 return .notMoved(.failed(MoveFailure(error)))
             }
             return .uncertain(lastKnown: tracked.path().map { URL(filePath: $0) })

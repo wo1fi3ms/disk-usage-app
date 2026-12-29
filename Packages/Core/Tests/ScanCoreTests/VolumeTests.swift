@@ -307,9 +307,12 @@ func theSecondPassRecordsItsVolume(hasFirmlinkElsewhere: Bool) throws {
     let homes = try #require(node("System/Volumes/Data/homes", in: tree))
     let linked = try #require(node("linked", in: tree))
     #expect(tree.volumeID(of: tree.root) == root)
-    // İki ayrı birim görülürse hangisi olduğu söylenmez / With two volumes seen, none is named
-    #expect(tree.volumeID(of: homes) == (hasFirmlinkElsewhere ? nil : data))
-    #expect(tree.volumeID(of: linked) == (hasFirmlinkElsewhere ? nil : root))
+    // Tek bir sapkın firmlink Data'dakileri taşınamaz kılmaz; kendi altındakiler diskteki birimle
+    // uyuşmaz ve reddedilir
+    // One stray firmlink does not make what is on Data unmovable; what is below it does not match
+    // the volume on disk and is refused
+    #expect(tree.volumeID(of: homes) == data)
+    #expect(tree.volumeID(of: linked) == (hasFirmlinkElsewhere ? data : root))
 }
 
 // MARK: Birim rakamları / Volume figures

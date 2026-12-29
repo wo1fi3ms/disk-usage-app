@@ -155,6 +155,24 @@ private let systemVolume = MountedVolume(
         #expect(session.lease.hasEnded)
     }
 
+    /// Sonuç, kira taşıma sırasında bırakılınca da doğru bildirilir
+    /// The outcome is reported correctly even if the lease is released during the move
+    @Test func aFailureAfterTheLeaseWasReleasedIsStillAFailure() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        try fixture.file("file", size: 10)
+        let current = Mutex<AccessLease?>(nil)
+        fixture.environment.moveToTrash = { _ in
+            current.withLock { $0?.release() }
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        let session = try fixture.session()
+        let items = try session.confirm("file")
+        current.withLock { $0 = session.lease }
+        #expect(session.move(items) == [.notMoved(.failed(.permissionDenied))])
+        #expect(session.lease.hasEnded)
+    }
+
     @Test func theLeaseHasToBeForTheScannedLocation() throws {
         let fixture = try ImageFixture()
         defer { fixture.remove() }
@@ -768,6 +786,22 @@ private let systemVolume = MountedVolume(
             #expect(exists(fixture.path(folder + "/next")))
             #expect(!exists(fixture.tree.path("volume/.Trashes/\(getuid())/" + name)))
         }
+    }
+
+    @Test func aFolderIsPutBackAfterTheLeaseWasReleased() throws {
+        let fixture = try ImageFixture()
+        defer { fixture.remove() }
+        let name = "item-" + UUID().uuidString
+        try fixture.directory(name)
+        let current = Mutex<AccessLease?>(nil)
+        let environment = intruding(
+            fixture.environment, aside: fixture.path("aside"), isFolder: true
+        ) { _ in current.withLock { $0?.release() } }
+        let session = try fixture.session(environment: environment)
+        let items = try session.confirm(name)
+        current.withLock { $0 = session.lease }
+        #expect(session.move(items) == [.otherItemPutBack])
+        #expect(exists(fixture.path(name + "/below")))
     }
 
     @Test func nothingIsPutBackOverAnotherItem() throws {

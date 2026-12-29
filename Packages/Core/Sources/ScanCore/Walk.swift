@@ -38,7 +38,7 @@ struct Walk {
     /// Birinci geçişte firmlink üzerinden girilen klasörler
     /// Folders entered through a firmlink in the first pass
     private var firmlinkTargets: Set<FileID> = []
-    var firmlinkVolumeIDs: Set<UUID?> = []
+    var firmlinkVolumeIDs: Set<UUID> = []
     /// İkinci geçişte ve Data altında boşalacak alan okunurken girilmeyen klasörler
     /// Folders not entered in the second pass, or when reading freed space below Data
     var countedElsewhere: Set<FileID> = []
@@ -386,7 +386,9 @@ struct Walk {
         }
         if isNewFirmlink {
             firmlinkTargets.insert(FileID(device: status.st_dev, inode: status.st_ino))
-            firmlinkVolumeIDs.insert(Volumes.id(ofOpenFolder: descriptor))
+            if let id = Volumes.id(ofOpenFolder: descriptor) {
+                firmlinkVolumeIDs.insert(id)
+            }
             builder.setIdentity(
                 inode: status.st_ino, modificationTime: TreeScanner.modificationTime(status),
                 of: node)

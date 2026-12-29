@@ -144,8 +144,8 @@ struct NewNode {
 
 /// Ağacı kurar. Bir klasörün çocukları art arda eklenmelidir.
 /// Builds the tree. The children of one folder must be appended back to back.
-struct ScanTreeBuilder {
-    private let rootPath: String
+struct ScanTreeBuilder: Sendable {
+    let rootPath: String
     private var nodes: [ScanTree.Node] = []
     private var names: [UInt8] = []
     private var devices: [Int32] = []
@@ -181,6 +181,30 @@ struct ScanTreeBuilder {
         precondition(nodes[parentIndex].firstChild + nodes[parentIndex].childCount == index)
         nodes[parentIndex].childCount += 1
         return index
+    }
+
+    /// Hiçbir klasörün listesinde olmayan düğüm / A node in no folder's listing
+    mutating func addDetached(
+        _ node: NewNode, name: some Collection<UInt8>
+    ) throws(ScanError) -> UInt32 {
+        try add(node, name: name, parent: 0)
+    }
+
+    var count: Int { nodes.count }
+    var nameStoreCount: Int { names.count }
+
+    mutating func reserve(nodes nodeCount: Int, names nameCount: Int) {
+        nodes.reserveCapacity(min(nodeCount, nodeLimit))
+        names.reserveCapacity(min(nameCount, nameStoreLimit))
+    }
+
+    /// Düğümün yeniden eklenebilecek hâli; çocuksuz / The node ready to be added again, childless
+    func newNode(at index: UInt32) -> NewNode {
+        let node = nodes[Int(index)]
+        return NewNode(
+            sizes: NodeSizes(allocated: node.allocatedSize, logical: node.logicalSize),
+            flags: NodeFlags(rawValue: node.flags), device: device(of: index), inode: node.inode,
+            modificationTime: FileTime(nanosecondsSince1970: node.modificationTime))
     }
 
     @discardableResult
@@ -265,26 +289,6 @@ struct ScanTreeBuilder {
     mutating func setIdentity(inode: UInt64, modificationTime: FileTime, of index: UInt32) {
         nodes[Int(index)].inode = inode
         nodes[Int(index)].modificationTime = modificationTime.nanosecondsSince1970
-    }
-
-    mutating func setDevice(_ device: Int32, of index: UInt32) throws(ScanError) {
-        nodes[Int(index)].volumeIndex = try volumeIndex(of: device)
-    }
-
-    /// Kökün altında verilen adlarla ulaşılan düğüm / The node the names lead to from the root
-    func node(at path: [[UInt8]]) -> UInt32? {
-        var current: UInt32 = 0
-        for name in path {
-            guard
-                let child = children(of: current).first(where: {
-                    nameBytes(of: $0).elementsEqual(name)
-                })
-            else {
-                return nil
-            }
-            current = child
-        }
-        return current
     }
 
     /// Klasör boyutlarını toplar, eksik toplamları yukarı doğru işaretler ve ağacı verir.

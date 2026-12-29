@@ -8,10 +8,11 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 |---|---|
 | `App/` | Thin SwiftUI app target: one window and the string catalog (English and Turkish). It does not scan yet |
 | `Packages/Core`, `FileAccess` | Location selection with the system open panel, and the access lease |
-| `Packages/Core`, `ScanCore` | Scan tree, read-only tree interface, single-threaded directory reader, size rules, the two passes over the start-up disk, volume figures, size formatting |
+| `Packages/Core`, `ScanCore` | Scan tree, read-only tree interface, directory reader and worker pool, progress and cancellation, size rules, the two passes over the start-up disk, volume figures, size formatting |
 | `Packages/Core`, `VolumeInfo` | Mount table, used space and purgeable estimate of a volume |
 | `Packages/Core`, `ChartLayout` | Grouping rule, node and half ring layouts, hit testing. No drawing; the app does not use it yet |
 | `Packages/Core`, `TrashCore` | Trash policy, checks before and after a move, Trash service, overlay for moved items. The app does not use it yet |
+| `Packages/Core`, `scan-bench` | Local command-line tool that times a scan. Not part of the app, not shipped |
 | `Packages/Core/Tests` | Tests and the fixture generator (`TestSupport`, not part of any product) |
 | `Config/App.xcconfig` | Product name, bundle identifier, version and deployment target |
 | `scripts/` | Translation check and personal data check |
@@ -20,7 +21,7 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 
 ## Access boundary
 
-Everything that reads files (scan, freed space, volume measurement) takes an `AccessLease`, never a path or URL. `VolumeInfo` is below that line: it takes mount point paths and reads figures of mounted volumes, and lists no files. Outside the package a lease can only come from a `LocationAccess`, whose implementation today is the system open panel. A released lease is refused, also by a scan that is already running. The package has a `package`-level factory for tests.
+Everything that reads files (scan, freed space, volume measurement) takes an `AccessLease`, never a path or URL. `VolumeInfo` is below that line: it takes mount point paths and reads figures of mounted volumes, and lists no files. Outside the package a lease can only come from a `LocationAccess`, whose implementation today is the system open panel. A released lease is refused, also by a scan that is already running. Every scan worker holds the lease: after a release the access itself ends only when the last holder has left, so it is not withdrawn under a worker that is inside a system call (in the direct build there is nothing to withdraw). The package has a `package`-level factory, used by the tests and by `scan-bench`.
 
 ## Scan tree
 
@@ -44,7 +45,7 @@ Sizes:
 - **Allocated** is the space on disk, all forks. A folder's total includes its own blocks, which are zero on APFS and HFS+ but not on exFAT and FAT.
 - **Logical** is the length of the data fork (`st_size`) of everything that is not a folder.
 - A file with several hard links is counted once. The link whose path sorts first (name by name, as bytes) has the size; the others show 0 and are flagged. The node keeps the real sizes, and the tree gives the links of a file in path order, so that a layer which removes the counted link can move the size to the next one.
-- HFS+ can also hold hard links to folders. Such a folder is entered once, by the path that sorts first; the others are flagged and show 0. Unlike files they form no group, so the size cannot be passed on.
+- HFS+ can also hold hard links to folders. The contents of such a folder are listed once and put under the path that sorts first among those that can be opened; the others are flagged and show 0. Unlike files they form no group, so the size cannot be passed on.
 - Every APFS clone is counted at its full size and flagged "may share blocks".
 - A file that is not on this Mac counts with its local allocated size; its logical size is its full length. It is flagged "not local".
 - A node whose size, or the size of something below it, could not be read is flagged as a lower bound. Mount points do not count towards that; a folder that is not local does.
@@ -56,23 +57,48 @@ For a chosen item, a second read from disk gives the least space that removing i
 
 ## Directory reader
 
-`TreeScanner` lists folders with `getattrlistbulk` on the calling thread.
+`TreeScanner` lists folders with `getattrlistbulk` on the workers described below.
 
 - It does not start unless downloading of dataless (iCloud) files is turned off for the process (`DatalessPolicy`), and it never opens a file. `EDEADLK` and dataless items are marked as not local.
 - Symbolic links are not followed. Mount points and automount triggers are not crossed, except for the Data volume of the start-up disk (below).
-- Each folder is opened by name from its parent's descriptor, without following links, and checked to be the item seen in the listing. There is no recursion and no path is built, so trees deeper than `PATH_MAX` work. Only the deepest few folders stay open.
+- Each folder is opened by name from its parent's descriptor, without following links, and checked to be the item seen in the listing. There is no recursion and no path is used to open anything, so trees deeper than `PATH_MAX` work. Each worker keeps only its deepest few folders open.
 - A folder that cannot be read is marked in the tree (`EACCES` and `EPERM` separately) and the scan goes on, as are folders that can no longer be reached because the tree moved during the scan. Running out of memory or descriptors stops it.
 - The scanned location is resolved to a path free of symbolic links once, before it is opened.
 - Firmlinked folders are entered and take the identity of their target.
 - Where the bulk call returns no allocated size (FAT), it is read per file.
 - On a file system without `getattrlistbulk`, folders are listed with `readdir` and `fstatat` on the same descriptors, under the same rules.
 
+### Workers
+
+A scan uses at most 8 workers on threads of its own, not on Swift's shared pool. Every call into the file system, including resolving and opening the location, is made by a worker.
+
+- A worker walks depth first. When another worker has nothing to do, it hands over subfolders from the top of its walk, each with a duplicate of the parent's descriptor.
+- The folder queue (`FolderQueue`, built on `NSCondition`) is the meeting point: waiting jobs, finished fragments, claimed linked folders and whether the scan is still running. A worker writes only to node and name stores of its own.
+- Each job produces a fragment. When all folders are read, the last worker to leave joins the fragments (a cancel stops this too), laying the nodes out level by level. The content of the tree does not depend on the number of workers or on the order in which folders were read.
+- Every worker checks the no-download policy before it reads.
+
+### Progress and cancellation
+
+`TreeScanner.start` returns a `Scan` at once: a number, a stream of `ScanProgress` values, `tree()` to await the result and `cancel()`. `TreeScanner.scan` is the same scan for a caller that wants to block.
+
+- Progress carries the scan number, the items and allocated bytes found, one of the folders being read and, for a whole volume, the used space before the scan. An approximate percentage is the found bytes over that space; a folder scan has none. At most 10 values a second are published and only the newest is kept.
+- `cancel()` waits for nothing: unless the scan had already finished, the result is `.cancelled` when it returns. Workers look at the flag at every folder and every batch. A worker inside a system call frees its memory and leaves when the call returns; whatever it brings is discarded.
+- Workers of cancelled or failed scans that have not left count as stuck. With more than 16 of them a new scan is refused (`.tooManyStuckWorkers`).
+
+### Benchmark
+
+`scan-bench <path> [--workers 1...8] [--runs N]` prints the median and range of the scan time, the item count, the totals, peak memory and the load. It refuses the start-up disk and the home folder unless `--allow-home-and-root` is given.
+
+```bash
+swift run -c release --package-path Packages/Core scan-bench /Applications
+```
+
 ### Start-up disk
 
 The read-only System volume and the writable Data volume are joined by firmlinks. A scan of `/` reads them in two passes:
 
 1. From `/`, entering firmlinked folders and remembering what they lead to. `/System/Volumes/Data` is a mount point and is not crossed.
-2. After that has ended, the Data volume, below the same node. Folders already entered through a firmlink are not entered again; they stay in the tree with size 0. What is left is the data that no firmlink leads to, and the node is flagged so.
+2. After that has ended altogether, the Data volume, below the same node. Folders already entered through a firmlink are not entered again; they stay in the tree with size 0. What is left is the data that no firmlink leads to, and the node is flagged so.
 
 ### Volume figures
 
@@ -148,7 +174,6 @@ Each is added to `Packages/Core` when it has real content.
 
 | Module | Planned responsibility |
 |---|---|
-| `ScanCore` | Also: workers, progress and cancellation |
 | `VolumeInfo` | Also: volume names and capacity for the start screen |
 | `FileAccess` | Also: permission guidance |
 

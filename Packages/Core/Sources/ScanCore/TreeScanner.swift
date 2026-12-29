@@ -1,19 +1,33 @@
 import Darwin
 import FileAccess
 import Foundation
+import Synchronization
 
-/// Bir konumu `getattrlistbulk` ile tek iş parçacığında tarar. Çağıran iş parçacığını engeller.
+/// Bir konumu `getattrlistbulk` ile en çok 8 işçiyle tarar; işçiler ayrılmış iş parçacıklarıdır.
 /// Yalnızca klasörleri açar, dosya içeriği açmaz; sembolik bağları izlemez ve bağlama
 /// noktalarını geçmez. Konum başlangıç diskinin köküyse Data birimini ikinci geçişte okur.
 ///
-/// Scans a location with `getattrlistbulk` on one thread. It blocks the calling thread. Only
+/// Scans a location with `getattrlistbulk` with at most 8 workers on threads of their own. Only
 /// folders are opened, never file contents; symbolic links are not followed and mount points are
 /// not crossed. If the location is the root of the start-up disk, the Data volume is read in a
-/// second pass.
+/// second pass. The tree does not depend on the number of workers.
 public struct TreeScanner: Sendable {
-    /// Aynı anda açık tutulan alt klasör sayısı; kök buna ek olarak açık kalır
-    /// Subfolders held open at once; the root stays open on top of these
-    var openDirectoryLimit = 32
+    public static let maximumWorkers = 8
+
+    /// 1 ile 8 arasına sıkıştırılır / Clamped to 1...8
+    public var workers = TreeScanner.maximumWorkers
+    var workerCount: Int { min(max(workers, 1), Self.maximumWorkers) }
+    /// Bütün işçilerin aynı anda açık tuttuğu alt klasör sayısı, aralarında bölünür; her işçinin
+    /// kökü ve devredilen işlerin üst klasörleri buna ek olarak açık kalır
+    /// Subfolders all workers hold open at once, shared among them; the root of each worker's
+    /// job and the parents of jobs handed over stay open on top of these
+    var openDirectoryLimit = 64
+    var openDirectoryShare: Int { max(openDirectoryLimit / workerCount, 1) }
+    var progressInterval = Duration.milliseconds(100)
+    var stuckWorkers = StuckWorkers.shared
+    /// Testler bir işçiyi takılmış gösterebilsin diye, her işçinin başında çağrılır
+    /// Called as each worker starts, so tests can make one look stuck
+    var workerDidStart: @Sendable () -> Void = {}
     var bufferSize = 128 * 1024
     var nameStoreLimit = ScanTreeBuilder.maximumNameStore
     var downloadsAreDisabled: @Sendable () -> Bool = { DatalessPolicy.downloadsAreDisabled }
@@ -41,69 +55,46 @@ public struct TreeScanner: Sendable {
 
     public init() {}
 
+    /// Taramayı başlatır ve hemen döner. Bir önceki tarama kendiliğinden iptal edilmez.
+    /// Starts a scan and returns at once. An earlier scan is not cancelled by itself.
+    public func start(_ lease: AccessLease) throws(ScanError) -> Scan {
+        let number = Self.lastNumber.wrappingAdd(1, ordering: .relaxed).newValue
+        let (stream, continuation) = AsyncStream.makeStream(
+            of: ScanProgress.self, bufferingPolicy: .bufferingNewest(1))
+        let meter = ProgressMeter(
+            scan: number, interval: progressInterval, continuation: continuation)
+        let run = try run(lease, details: .none, meter: meter)
+        return Scan(number: number, progress: stream, run: run)
+    }
+
+    /// `start` ile aynı tarama; bütün işçiler çıkana kadar çağıran iş parçacığını engeller
+    /// The scan of `start`; blocks the calling thread until every worker has left
     public func scan(_ lease: AccessLease) throws(ScanError) -> ScanTree {
         try walk(lease, details: .none).tree
     }
+
+    private static let lastNumber = Atomic<Int>(0)
 
     /// `scan` ile aynı kurallar; `details` istenirse dosyaların paylaşım bilgisi de okunur
     /// The rules of `scan`; with `details` the sharing information of files is read too
     func walk(
         _ lease: AccessLease, details: DetailScope
     ) throws(ScanError) -> (tree: ScanTree, details: [FileDetail]) {
+        try run(lease, details: details, meter: nil).completion.wait().get()
+    }
+
+    private func run(
+        _ lease: AccessLease, details: DetailScope, meter: ProgressMeter?
+    ) throws(ScanError) -> ScanRun {
         guard downloadsAreDisabled() else {
             throw .downloadPolicyNotInEffect
         }
-        let path = try Self.path(of: lease)
-        // Bayt üzerinde bölünür: birleştirici işaretle başlayan ad `/` ile tek harf sayılır
-        // Split on bytes: a name starting with a combining mark merges with `/` as a character
-        let name =
-            path.utf8.split(separator: UInt8(ascii: "/")).last.map {
-                String(decoding: $0, as: UTF8.self)
-            } ?? path
-
-        var status = stat()
-        let descriptor = Self.retryingInterrupted {
-            open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NONBLOCK)
+        guard !stuckWorkers.isOverLimit else {
+            throw .tooManyStuckWorkers
         }
-        if descriptor < 0 {
-            // Kök okunamıyorsa sonuç tek düğümlü, işaretli bir ağaçtır
-            // An unreadable root gives a marked tree of one node
-            let code = errno
-            guard code == EACCES || code == EPERM || code == EDEADLK,
-                stat(path, &status) == 0, status.st_mode & S_IFMT == S_IFDIR
-            else {
-                throw .locationUnavailable(code: code)
-            }
-            var root = Self.rootNode(status)
-            root.flags.formUnion(Self.flags(forError: code))
-            return (try builder(path: path, name: name, root: root).finish(), [])
-        }
-        defer { close(descriptor) }
-        guard fstat(descriptor, &status) == 0 else {
-            throw .systemFailure(code: errno)
-        }
-
-        var root = Self.rootNode(status)
-        // Yerelde olmayan klasör listelenmez / A folder that is not local is not listed
-        if status.st_flags & UInt32(SF_DATALESS) != 0 {
-            root.flags.insert(.notLocal)
-            return (try builder(path: path, name: name, root: root).finish(), [])
-        }
-        root.sizes.allocated = Self.allocatedSize(status)
-
-        let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: bufferSize, alignment: 8)
-        defer { buffer.deallocate() }
-        var walk = Walk(
-            scanner: self, lease: lease, buffer: buffer,
-            builder: try builder(path: path, name: name, root: root), details: details)
-        try walk.run(from: descriptor)
-        if path == startupDisk.root {
-            didFinishPass(1)
-            try walk.runDataPass(from: descriptor, path: startupDisk.data)
-            didFinishPass(2)
-        }
-        let found = walk.details
-        return (walk.finish(), found)
+        let run = ScanRun(scanner: self, lease: lease, details: details, meter: meter)
+        try run.start()
+        return run
     }
 
     func builder(

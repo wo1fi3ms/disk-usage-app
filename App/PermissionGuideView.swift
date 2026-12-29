@@ -25,7 +25,7 @@ private struct PermissionSteps: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            Text(Texts.keyed(PermissionGuide.fullAccessKey))
+            Text(Texts.keyed(guide.warningKey))
                 .fixedSize(horizontal: false, vertical: true)
             Text("The app is listed as “\(Self.appName)”.")
                 .foregroundStyle(.secondary)
@@ -95,9 +95,7 @@ struct PermissionIntroView: View {
                             .keyboardShortcut(.cancelAction)
                     }
                     Spacer()
-                    Button(action: scan) {
-                        Text(opened ? "Scan Now" : "Scan Without Access")
-                    }
+                    Button("Scan Now", action: scan)
                     Button(Texts.keyed(guide.openButtonKey), action: openSettings)
                         .buttonStyle(.borderedProminent)
                         .tint(Palette.primaryButton.color)
@@ -142,7 +140,7 @@ struct PermissionGuideSheet: View {
                     PermissionReasons()
                     PermissionSteps(guide: guide)
                     Text(
-                        "The app cannot tell what you allowed. The list of unread folders shows what it could not read."
+                        "The app cannot tell what you allowed. The list of unread folders shows the folders it could not read."
                     )
                     .foregroundStyle(.secondary)
                     Text(

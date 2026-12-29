@@ -69,6 +69,8 @@ public struct UnreadFolders: Equatable, Sendable {
     private var otherReasons: Set<UnreadReason> = []
     private var counts: [UnreadReason: Int] = [:]
     private var listed: [UnreadReason: [Entry]] = [:]
+    /// Listedekiler ve üst klasörleri / Those listed and the folders above them
+    private var listedPaths: Set<String> = []
 
     public init() {}
 
@@ -82,8 +84,9 @@ public struct UnreadFolders: Equatable, Sendable {
                 count += 1
                 counts[reason, default: 0] += 1
                 if listed[reason, default: []].count < limit {
-                    listed[reason, default: []].append(
-                        Entry(id: folder, path: tree.path(of: folder)))
+                    let path = tree.path(of: folder)
+                    listed[reason, default: []].append(Entry(id: folder, path: path))
+                    note(path)
                 }
             }
             var marked: [NodeID] = []
@@ -103,6 +106,22 @@ public struct UnreadFolders: Equatable, Sendable {
                 .sorted { $1.name.utf8.lexicographicallyPrecedes($0.name.utf8) }
                 .map(\.node)
         }
+    }
+
+    private mutating func note(_ path: String) {
+        var path = path[...]
+        // Bilinen bir üst klasörde durulur / Stops at a folder already noted
+        while listedPaths.insert(String(path)).inserted, path != "/",
+            let slash = path.lastIndex(of: "/")
+        {
+            path = slash == path.startIndex ? "/" : path[..<slash]
+        }
+    }
+
+    /// Bu yol ya da altındaki bir klasör listede mi
+    /// Whether this path, or a folder below it, is in the list
+    public func lists(atOrBelow path: String) -> Bool {
+        listedPaths.contains(path)
     }
 
     /// Listede klasörü olan nedenler / The reasons that have folders
@@ -139,7 +158,7 @@ public enum NotSeenReason: Hashable, Sendable, CaseIterable {
         switch self {
         case .privacyFolders: "places macOS keeps private"
         case .permissionFolders: "places your account may not read"
-        case .failedFolders: "places that gave read errors"
+        case .failedFolders: "places that could not be read or changed during the scan"
         case .changedDuringScan: "space that came into use during the scan"
         case .snapshots: "snapshots, if the disk has any"
         case .fileSystemData: "data of the file system itself"

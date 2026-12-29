@@ -29,9 +29,15 @@ public struct PermissionGuide: Equatable, Sendable {
         isFolderChoiceSystem ? "Open Privacy & Security" : "Open Full Disk Access"
     }
 
-    /// Bütün erişimin ne demek olduğu; her sürümde yazılır / What full access means, on every version
-    public static let fullAccessKey =
-        "An app with Full Disk Access can read, change and delete all your files."
+    /// Bütün erişimin ne demek olduğu; her sürümde yazılır. 27.3'ten itibaren klasör seçmek
+    /// bunu vermez
+    /// What full access means, written on every version. From 27.3 on, choosing folders does not
+    /// give it
+    public var warningKey: String {
+        isFolderChoiceSystem
+            ? "With access to everything, an app can read, change and delete your files."
+            : "With Full Disk Access an app can read, change and delete your files."
+    }
 
     public var stepKeys: [String] {
         let restart = "macOS may ask for your password, and ask you to quit and reopen the app."
@@ -75,14 +81,23 @@ public struct IntroMemory: Sendable {
     private static let startupKey = "permissionIntroShown"
     private static let otherKey = "permissionIntroShownForOtherDisk"
 
-    public static let userDefaults = IntroMemory(
-        wasShown: { isStartupDisk in
-            // Başlangıç diskinde gören öteki disklerde yeniden görmez
-            // Seen for the start-up disk, it is not shown for other disks again
-            UserDefaults.standard.bool(forKey: startupKey)
-                || !isStartupDisk && UserDefaults.standard.bool(forKey: otherKey)
-        },
-        markShown: { isStartupDisk in
-            UserDefaults.standard.set(true, forKey: isStartupDisk ? startupKey : otherKey)
-        })
+    public static let userDefaults = IntroMemory.stored(
+        read: { UserDefaults.standard.bool(forKey: $0) },
+        write: { UserDefaults.standard.set(true, forKey: $0) })
+
+    /// Kural, saklanan yerden ayrı / The rule, apart from where it is kept
+    static func stored(
+        read: @escaping @Sendable (String) -> Bool,
+        write: @escaping @Sendable (String) -> Void
+    ) -> IntroMemory {
+        IntroMemory(
+            wasShown: { isStartupDisk in
+                // Başlangıç diskinde gören öteki disklerde yeniden görmez
+                // Seen for the start-up disk, it is not shown for other disks again
+                read(startupKey) || !isStartupDisk && read(otherKey)
+            },
+            markShown: { isStartupDisk in
+                write(isStartupDisk ? startupKey : otherKey)
+            })
+    }
 }

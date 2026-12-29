@@ -57,7 +57,7 @@ struct UnreadListView: View {
                     .padding(12)
             }
             if case .group = browser.selection, chosenNode != nil {
-                Text("It is among the smaller items of its folder, which the list does not show.")
+                Text("It, or a folder above it, is among the smaller items the list does not show.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 12)

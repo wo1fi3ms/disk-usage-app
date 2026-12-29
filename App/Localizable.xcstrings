@@ -424,23 +424,6 @@
         }
       }
     },
-    "An app with Full Disk Access can read, change and delete all your files." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "An app with Full Disk Access can read, change and delete all your files."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tam Disk Erişimi olan bir uygulama bütün dosyalarınızı okuyabilir, değiştirebilir ve silebilir."
-          }
-        }
-      }
-    },
     "Another volume is attached here. It is not part of this scan." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -888,6 +871,22 @@
         }
       }
     },
+    "Files and other items that could not be read: %lld; sizes are minimums" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Files and other items that could not be read: %lld; sizes are minimums"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Okunamayan dosya ve öteki öğe sayısı: %lld; boyutlar en az değerdir"
+          }
+        }
+      }
+    },
     "Folder" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1106,22 +1105,6 @@
         }
       }
     },
-    "It is among the smaller items of its folder, which the list does not show." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It is among the smaller items of its folder, which the list does not show."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Klasörünün listede gösterilmeyen küçük öğeleri arasında."
-          }
-        }
-      }
-    },
     "It is not on this Mac and nothing was downloaded. Download it in Finder to scan it." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1186,6 +1169,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Taşınmış, yeniden adlandırılmış ya da silinmiş. Şimdi durduğu yerden yeniden seçin."
+          }
+        }
+      }
+    },
+    "It, or a folder above it, is among the smaller items the list does not show." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It, or a folder above it, is among the smaller items the list does not show."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kendisi ya da üstündeki bir klasör, listede gösterilmeyen küçük öğeler arasında."
           }
         }
       }
@@ -1621,19 +1620,19 @@
         }
       }
     },
-    "places that gave read errors" : {
+    "places that could not be read or changed during the scan" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "places that gave read errors"
+            "value" : "places that could not be read or changed during the scan"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "okunurken hata veren yerler"
+            "value" : "okunamayan ya da tarama sırasında değişen yerler"
           }
         }
       }
@@ -1864,22 +1863,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Şimdi Tara"
-          }
-        }
-      }
-    },
-    "Scan Without Access" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scan Without Access"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "İzin Vermeden Tara"
           }
         }
       }
@@ -2146,18 +2129,18 @@
         }
       }
     },
-    "The app cannot tell what you allowed. The list of unread folders shows what it could not read." : {
+    "The app cannot tell what you allowed. The list of unread folders shows the folders it could not read." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The app cannot tell what you allowed. The list of unread folders shows what it could not read."
+            "value" : "The app cannot tell what you allowed. The list of unread folders shows the folders it could not read."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uygulama neye izin verdiğinizi bilemez. Neyi okuyamadığını okunamayan klasörler listesi gösterir."
+            "value" : "Uygulama neye izin verdiğinizi bilemez. Okunamayan klasörler listesi, okuyamadığı klasörleri gösterir."
           }
         }
       }
@@ -2524,6 +2507,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "İçlerinde ne olduğu tam olarak bilinmiyor."
+          }
+        }
+      }
+    },
+    "With access to everything, an app can read, change and delete your files." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With access to everything, an app can read, change and delete your files."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her şeye erişimi olan bir uygulama dosyalarınızı okuyabilir, değiştirebilir ve silebilir."
+          }
+        }
+      }
+    },
+    "With Full Disk Access an app can read, change and delete your files." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With Full Disk Access an app can read, change and delete your files."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tam Disk Erişimi olan bir uygulama dosyalarınızı okuyabilir, değiştirebilir ve silebilir."
           }
         }
       }

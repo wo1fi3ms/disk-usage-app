@@ -75,22 +75,19 @@ private func isListed(_ problem: Problem) -> Bool {
 
 @Test func everyStateAndKindIsNamedInBothLanguages() throws {
     let catalog = try Catalog.app()
-    let keys =
-        ItemState.allCases.flatMap { [$0.shortKey, $0.explanationKey] }
-        + ItemKind.allCases.map(\.labelKey)
-        + LengthNote.allCases.map(\.explanationKey)
-        + DiskUse.Part.allCases.map(\.labelKey)
-        + [
-            DiskUse.Unseen.notSeen(bytes: 1, isAtLeast: false), .sharedBlocks,
-        ].compactMap(\.explanationKey)
-        + UnreadReason.allCases.flatMap { [$0.titleKey, $0.explanationKey, $0.helpKey] }
-        + NotSeenReason.allCases.map(\.labelKey) + [NotSeenReason.atLeastKey]
-        + [26, 28].flatMap { major in
-            let guide = PermissionGuide(
-                version: OperatingSystemVersion(
-                    majorVersion: major, minorVersion: 0, patchVersion: 0))
-            return guide.stepKeys + [guide.openButtonKey, PermissionGuide.fullAccessKey]
-        }
+    var keys = ItemState.allCases.flatMap { [$0.shortKey, $0.explanationKey] }
+    keys += ItemKind.allCases.map(\.labelKey)
+    keys += LengthNote.allCases.map(\.explanationKey)
+    keys += DiskUse.Part.allCases.map(\.labelKey)
+    let unseen: [DiskUse.Unseen] = [.notSeen(bytes: 1, isAtLeast: false), .sharedBlocks]
+    keys += unseen.compactMap(\.explanationKey)
+    keys += UnreadReason.allCases.flatMap { [$0.titleKey, $0.explanationKey, $0.helpKey] }
+    keys += NotSeenReason.allCases.map(\.labelKey) + [NotSeenReason.atLeastKey]
+    for major in [26, 28] {
+        let guide = PermissionGuide(
+            version: OperatingSystemVersion(majorVersion: major, minorVersion: 0, patchVersion: 0))
+        keys += guide.stepKeys + [guide.openButtonKey, guide.warningKey]
+    }
     for key in keys {
         #expect(catalog.text(key, "en") == key, "\(key)")
         #expect(catalog.text(key, "tr") != nil, "\(key)")

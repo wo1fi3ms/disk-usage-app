@@ -123,11 +123,17 @@ struct BrowseView: View {
                     "\(browser.unreadableFolderCount) folders could not be read; sizes are minimums"
                 )
             } else {
-                Text("Files and other items that could not be read: \(browser.unread.otherCount)")
+                Text(
+                    "Files and other items that could not be read: \(browser.unread.otherCount); sizes are minimums"
+                )
             }
             Spacer()
-            Button("Show Unread Folders") { browser.isUnreadListShown = true }
-                .disabled(browser.isUnreadListShown)
+            // Yalnızca dosyalar okunamadıysa liste boş olurdu
+            // With unread files alone the list would be empty
+            if browser.unreadableFolderCount > 0 {
+                Button("Show Unread Folders") { browser.isUnreadListShown = true }
+                    .disabled(browser.isUnreadListShown)
+            }
             if browser.unread.has(.privacy) {
                 Button("How to Allow Access…", action: showGuide)
             }

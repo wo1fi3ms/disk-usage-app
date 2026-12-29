@@ -131,10 +131,42 @@ private func guide(_ major: Int, _ minor: Int, _ patch: Int = 0) -> PermissionGu
 }
 
 private final class Memory: @unchecked Sendable {
-    var shown = false
+    var marked: [Bool] = []
+    var keys: Set<String> = []
     var memory: IntroMemory {
-        IntroMemory(wasShown: { _ in self.shown }, markShown: { _ in self.shown = true })
+        IntroMemory(
+            wasShown: { _ in !self.marked.isEmpty }, markShown: { self.marked.append($0) })
     }
+}
+
+/// Öteki diskte görülen açıklama başlangıç diskinde yine çıkar; tersi olmaz
+/// Seen for another disk, it still comes for the start-up disk; not the other way round
+@Test func theExplanationCountsTheStartUpDiskApart() {
+    let store = Memory()
+    let memory = IntroMemory.stored(
+        read: { store.keys.contains($0) }, write: { store.keys.insert($0) })
+
+    memory.markShown(false)
+    #expect(memory.wasShown(false))
+    #expect(!memory.wasShown(true))
+
+    store.keys = []
+    memory.markShown(true)
+    #expect(memory.wasShown(true))
+    #expect(memory.wasShown(false))
+}
+
+@Test func theListKnowsTheFoldersAboveWhatItHolds() {
+    let marked: NodeFlags = .sizeIsLowerBound
+    let tree = MadeUpTree(
+        [.folder("a", [marked], [.folder("closed", [.privacyDenied, marked])]), .folder("b", [])],
+        flags: marked)
+    let unread = UnreadFolders(in: tree)
+
+    for path in ["/", "/made-up", "/made-up/a", "/made-up/a/closed"] {
+        #expect(unread.lists(atOrBelow: path))
+    }
+    #expect(!unread.lists(atOrBelow: "/made-up/b"))
 }
 
 @MainActor @Test func theFirstScanOfAWholeDiskIsExplainedFirstAndLaterOnesAreNot() async {
@@ -151,11 +183,11 @@ private final class Memory: @unchecked Sendable {
     }
     #expect(starter.scans.isEmpty)
     #expect(!session.canRescan)
-    #expect(!memory.shown)
+    #expect(memory.marked.isEmpty)
 
     session.scanAfterExplanation()
     #expect(await eventually { starter.scans.count == 1 })
-    #expect(memory.shown)
+    #expect(memory.marked == [true])
     session.backToStart()
 
     session.open(lease("/"), title: nil)
@@ -172,7 +204,7 @@ private final class Memory: @unchecked Sendable {
 
     session.open(lease("/made-up"), title: nil)
     #expect(await eventually { starter.scans.count == 1 })
-    #expect(!memory.shown)
+    #expect(memory.marked.isEmpty)
     session.backToStart()
 }
 

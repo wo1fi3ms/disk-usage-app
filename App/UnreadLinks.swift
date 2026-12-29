@@ -13,19 +13,8 @@ struct UnreadDetailLinks: View {
         if states.contains(.privacyDenied) {
             Button("How to Allow Access…", action: context.showGuide)
         }
-        if states.contains(where: Self.unread.contains), isListed {
+        if states.contains(where: Self.unread.contains), context.unread.lists(atOrBelow: path) {
             Button("Show Unread Folders", action: context.showList)
-        }
-    }
-
-    /// Bu satır ya da altındaki bir klasör listede mi
-    /// Whether this row, or a folder below it, is in the list
-    private var isListed: Bool {
-        let below = path.hasSuffix("/") ? path : path + "/"
-        return context.unread.reasons.contains { reason in
-            context.unread.entries(of: reason).contains {
-                $0.path == path || $0.path.hasPrefix(below)
-            }
         }
     }
 

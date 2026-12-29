@@ -186,15 +186,20 @@ public final class FixtureTree {
         try check(rename(path(relative), path(destination)), "rename \(relative)")
     }
 
-    /// Bu ağacın içinde açık kalan tanıtıcı sayısı / Descriptors still open inside this tree
-    public func openDescriptorCount() -> Int {
-        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+    /// Bu ağacın içinde açık kalan tanıtıcı sayısı. Yol yerine aygıt ve inode ile eşleştirir:
+    /// `F_GETPATH` `PATH_MAX`'tan derindeki bir tanıtıcıda başarısız olur.
+    ///
+    /// Descriptors still open inside this tree. Matches by device and inode, not by path:
+    /// `F_GETPATH` fails on a descriptor deeper than `PATH_MAX`.
+    public func openDescriptorCount() throws -> Int {
+        let inside = Set(
+            try ftsEntries(of: root).map { [UInt64(bitPattern: Int64($0.device)), $0.inode] })
         return (0..<getdtablesize()).count { descriptor in
-            guard fcntl(descriptor, F_GETPATH, &buffer) == 0 else {
+            var status = stat()
+            guard fstat(descriptor, &status) == 0 else {
                 return false
             }
-            let path = String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init), as: UTF8.self)
-            return path == root || path.hasPrefix(root + "/")
+            return inside.contains([UInt64(bitPattern: Int64(status.st_dev)), status.st_ino])
         }
     }
 

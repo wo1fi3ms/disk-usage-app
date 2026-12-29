@@ -92,7 +92,7 @@ private func expectSameAsFts(
     #expect(tree.rootPath == fixture.root)
     #expect(tree.name(of: tree.root) == (fixture.root as NSString).lastPathComponent)
     try expectSameAsFts(tree, fixture.root)
-    #expect(fixture.openDescriptorCount() == 0)
+    #expect(try fixture.openDescriptorCount() == 0)
 }
 
 @Test func everyHardLinkAndCloneIsCounted() throws {
@@ -184,7 +184,7 @@ private func expectSameAsFts(
         #expect(tree.path(of: file).utf8.count > Int(PATH_MAX))
         #expect(tree.sizes(of: file).logical == 10)
         try expectSameAsFts(tree, fixture.root)
-        #expect(fixture.openDescriptorCount() == 0)
+        #expect(try fixture.openDescriptorCount() == 0)
     }
 }
 
@@ -224,7 +224,7 @@ private func expectSameAsFts(
     #expect(throws: ScanError.accessReleased) {
         try scanner.scan(lease)
     }
-    #expect(fixture.openDescriptorCount() == 0)
+    #expect(try fixture.openDescriptorCount() == 0)
 }
 
 @Test func doesNotStartWhileDownloadsAreAllowed() throws {
@@ -343,7 +343,7 @@ private func movableFixture() throws -> FixtureTree {
     let found = nodes(of: tree)
     #expect(found.count == 5)
     #expect(found.values.allSatisfy { tree.flags(of: $0).isDisjoint(with: .unreadable) })
-    #expect(fixture.openDescriptorCount() == 0)
+    #expect(try fixture.openDescriptorCount() == 0)
 }
 
 @Test func aParentThatCannotBeReopenedIsMarked() throws {
@@ -363,7 +363,7 @@ private func movableFixture() throws -> FixtureTree {
     let outer = try #require(node("outer", in: tree))
     #expect(tree.flags(of: outer) == [.directory, .readFailed])
     #expect(tree.sizes(of: tree.root).logical == 10)
-    #expect(fixture.openDescriptorCount() == 0)
+    #expect(try fixture.openDescriptorCount() == 0)
 }
 
 @Test func mountPointsAreNotCrossed() throws {

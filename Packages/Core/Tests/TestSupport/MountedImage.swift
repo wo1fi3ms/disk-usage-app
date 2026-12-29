@@ -30,6 +30,11 @@ public final class MountedImage {
         let process = Process()
         process.executableURL = URL(filePath: "/usr/sbin/diskutil")
         process.arguments = arguments
+        // `fts` sürecin çalışma klasörünü değiştirir; verilmezse `Process` onu okur ve o arada
+        // silinen bir klasör yüzünden başlatma başarısız olabilir
+        // `fts` changes the working folder of the process; without this `Process` reads it, and
+        // the launch can fail on a folder that was removed meanwhile
+        process.currentDirectoryURL = URL(filePath: "/", directoryHint: .isDirectory)
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         try process.run()

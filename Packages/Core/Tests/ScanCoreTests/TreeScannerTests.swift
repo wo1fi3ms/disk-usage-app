@@ -15,7 +15,7 @@ private typealias Name = FixtureTree.Name
 /// Compares the tree with the `fts` view of the same folder, item by item and in total. Hard
 /// links are reduced on the `fts` side on its own: the link whose path sorts first, name by name
 /// as bytes, is expected at full size and the others at 0.
-private func expectSameAsFts(
+func expectSameAsFts(
     _ tree: some TreeReading, _ root: String, sourceLocation: SourceLocation = #_sourceLocation
 ) throws {
     let found = nodes(of: tree)

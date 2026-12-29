@@ -135,7 +135,11 @@ struct SharedVolumes: SuiteTrait, TestScoping {
         for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void
     ) async throws {
         var volumes: [String: TestVolume] = [:]
-        defer { volumes.values.forEach { $0.remove() } }
+        defer {
+            for volume in volumes.values {
+                volume.remove()
+            }
+        }
         for fileSystem in ["APFS", "HFS+"] {
             volumes[fileSystem] = try TestVolume(fileSystem)
         }
@@ -199,7 +203,9 @@ final class ImageFixture {
     }
 
     func remove() {
-        nested.reversed().forEach(eject)
+        for image in nested.reversed() {
+            eject(image)
+        }
         if ownsVolume {
             volume.remove()
         }

@@ -143,7 +143,8 @@ for _ in 0..<options.runs {
     let elapsed: Duration
     do {
         elapsed = try clock.measure {
-            tree = try options.reportsProgress ? scanAsTheAppDoes(scanner, lease) : scanner.scan(lease)
+            tree =
+                try options.reportsProgress ? scanAsTheAppDoes(scanner, lease) : scanner.scan(lease)
         }
     } catch {
         fail("scan failed: \(error)")

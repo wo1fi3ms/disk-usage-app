@@ -157,7 +157,9 @@ public struct TreeOverlay: TreeReading {
             if node != counted {
                 let inode = base.identity(of: node).inode
                 flags.insert(.countedElsewhere)
-                if inode != countedInode, first[inode] == node {
+                // Bağı olmayan dosya iki adla görüldüyse ikisi de kopyadır, taramadaki gibi
+                // A file without links seen under two names is a copy at both, as in the scan
+                if inode != countedInode, first[inode] == node || !flags.contains(.hardLink) {
                     flags.insert(.countedAsCopy)
                 }
                 size = NodeSizes(allocated: 0, logical: 0)

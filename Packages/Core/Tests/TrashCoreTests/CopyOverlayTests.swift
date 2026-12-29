@@ -5,6 +5,7 @@ import ScanCore
 import TestSupport
 import Testing
 
+@testable import ScanCore
 @testable import TrashCore
 
 private struct Shown: Equatable {
@@ -117,4 +118,32 @@ private func expectLikeANewScan(_ steps: [[String]]) throws {
     overlay.remove([all])
 
     #expect(overlay.sizes(of: overlay.root) == tree.sizes(of: try node("rest", in: tree)))
+}
+
+/// Taramanın ortasında iki adla görülen dosya, kurulmuş düğümlerle: bir kez sayılır ve sayılan
+/// gidince de iki adı kopya kalır
+/// A file seen under two names in the middle of a scan, with made nodes: it counts once, and
+/// both names stay copies when the counted one leaves
+@Test func aFileSeenTwiceStaysACopyInTheOverlay() throws {
+    var builder = try ScanTreeBuilder(
+        rootPath: "/made-up", rootName: Array("made-up".utf8),
+        root: NewNode(flags: .directory, device: 1, inode: 1))
+    var added: [NodeID] = []
+    for (name, inode) in [("a", 11), ("b", 13), ("m", 12), ("z", 12)] {
+        let file = NewNode(
+            sizes: NodeSizes(allocated: 4096, logical: 100), flags: .mayShareBlocks, device: 1,
+            inode: UInt64(inode), cloneID: 7)
+        added.append(NodeID(index: try builder.append(file, name: Array(name.utf8), to: 0)))
+    }
+    var overlay = TreeOverlay(builder.finish())
+
+    overlay.remove([added[0]])
+
+    #expect(overlay.sizes(of: overlay.root).allocated == 4096)
+    for node in [added[2], added[3]] {
+        #expect(overlay.flags(of: node).contains(.countedAsCopy))
+    }
+    overlay.remove([added[2]])
+    #expect(overlay.flags(of: added[3]).contains(.countedAsCopy))
+    #expect(overlay.sizes(of: overlay.root).allocated == 4096)
 }

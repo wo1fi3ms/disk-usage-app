@@ -148,10 +148,10 @@ final class ScanCompletion: Sendable {
     }
 }
 
-/// Ağacın bir kez sayacağı bloklar: aynı klon kimliği ve ayrılmış boyut. Tarama bağlama noktası
-/// geçmediği için aygıt gerekmez.
-/// Blocks the tree will count once: the same clone id and allocated size. A scan crosses no mount
-/// point, so the device is not needed.
+/// Ağacın bir kez sayacağı bloklar: aynı klon kimliği ve ayrılmış boyut. Aygıt gerekmez: taramanın
+/// girdiği tek öteki birim Data'dır ve System ile aynı aygıt numarasını taşır.
+/// Blocks the tree will count once: the same clone id and allocated size. The device is not
+/// needed: the only other volume a scan enters is Data, which has the device number of System.
 struct CloneStream: Hashable, Sendable {
     let cloneID: UInt64
     let bytes: UInt64

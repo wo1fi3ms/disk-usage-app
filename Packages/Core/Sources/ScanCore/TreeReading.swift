@@ -77,9 +77,9 @@ public struct NodeFlags: OptionSet, Hashable, Sendable {
     /// The Data volume of the start-up disk: below it only what no firmlink leads to is counted.
     /// It also carries `mountPoint` but has been entered.
     public static let otherSystemData = NodeFlags(rawValue: 1 << 14)
-    /// Bütün bloklarını daha önce sayılan bir dosyayla paylaşan kopya (aynı klon kimliği).
+    /// Bütün bloklarını daha önce sayılan bir dosyayla paylaşan kopya (aynı klon kimliği ve boyut).
     /// `countedElsewhere` ile birlikte gelir; kaldırmak çok az yer açar ya da hiç açmaz.
-    /// A copy that shares all its blocks with a file counted before (the same clone id). Comes
+    /// A copy that shares all its blocks with a file counted before (same clone id and size). Comes
     /// with `countedElsewhere`; removing it frees little or nothing.
     public static let countedAsCopy = NodeFlags(rawValue: 1 << 15)
 

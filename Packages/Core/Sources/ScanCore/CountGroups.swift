@@ -5,11 +5,11 @@ struct FileID: Hashable, Sendable {
 }
 
 /// Boyutu bir kez sayılan adlar, grup grup: bir dosyanın taramada görülen sabit bağları ya da
-/// saf kopyalar (aynı klon kimliği) ve onların bağları. Boyut yol sırasındaki ilk addadır,
+/// saf kopyalar (aynı klon kimliği ve ayrılmış boyut) ve onların bağları. Boyut yol sırasındaki ilk addadır,
 /// ötekiler 0 görünür. Milyonlarca kopyada da küçük kalsın diye düz dizilerde tutulur.
 ///
 /// The names whose size counts once, group by group: the hard links the scan saw of one file, or
-/// pure copies (the same clone id) and their links. The size is on the first name in path order
+/// pure copies (the same clone id and allocated size) and their links. The size is on the first name in path order
 /// and the others show 0. Kept in flat arrays so that millions of copies stay small.
 struct CountGroups: Sendable {
     private var members: [UInt32] = []

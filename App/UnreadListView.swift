@@ -21,6 +21,8 @@ struct UnreadListView: View {
     let reveal: (NodeID) -> Void
     let showGuide: () -> Void
     let close: () -> Void
+    /// Finder'da gösterilemeyen öğe / The item that could not be shown in Finder
+    var missing: NodeID?
 
     /// Listeden seçilen ve ana listede açtığı satır
     /// The one chosen here and the row it opened in the main list
@@ -47,11 +49,19 @@ struct UnreadListView: View {
             list
             if let node = chosenNode {
                 Divider()
-                Button {
-                    reveal(node)
-                } label: {
-                    Label("Show in Finder", systemImage: "folder")
-                        .frame(maxWidth: .infinity)
+                VStack(alignment: .leading, spacing: 6) {
+                    Button {
+                        reveal(node)
+                    } label: {
+                        Label("Show in Finder", systemImage: "folder")
+                            .frame(maxWidth: .infinity)
+                    }
+                    if missing == node {
+                        Text("This item is no longer there. Scan again to update the list.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .padding(12)
             }

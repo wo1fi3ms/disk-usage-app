@@ -32,7 +32,7 @@ struct BrowseView: View {
                     if browser.isUnreadListShown {
                         UnreadListView(
                             browser: browser, reveal: show, showGuide: showGuide,
-                            close: { browser.isUnreadListShown = false })
+                            close: { browser.isUnreadListShown = false }, missing: missing)
                     } else {
                         DetailPanel(
                             detail: browser.detail, isMissing: missing == browser.detail.node,

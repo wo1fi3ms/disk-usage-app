@@ -1,3 +1,4 @@
+import AppKit
 import BrowseCore
 import ScanCore
 import SwiftUI
@@ -34,7 +35,8 @@ struct ChartSection: View {
                 kind, of: browser, size: fitted.size, text: ChartStyle.text,
                 otherDataName: Texts.keyed(ItemState.otherSystemData.shortKey))
             VStack(spacing: 8) {
-                picker(kind)
+                ChartKindSwitch(kind: kind) { stored = $0.rawValue }
+                    .fixedSize()
                 ChartCanvas(
                     browser: browser, scene: scene, scale: fitted.scale,
                     framed: scene.framedIndex(in: browser), reveal: place.reveal
@@ -48,18 +50,6 @@ struct ChartSection: View {
             .frame(maxWidth: .infinity)
             .padding(.horizontal, -4)
         }
-    }
-
-    private func picker(_ kind: ChartKind) -> some View {
-        Picker("View", selection: Binding(get: { kind }, set: { stored = $0.rawValue })) {
-            Label("Nodes", systemImage: "point.3.connected.trianglepath.dotted")
-                .tag(ChartKind.nodes)
-            Label("Ring", systemImage: "chart.pie").tag(ChartKind.ring)
-        }
-        .pickerStyle(.segmented)
-        .labelStyle(.titleAndIcon)
-        .labelsHidden()
-        .fixedSize()
     }
 
     /// Uzun ad ortadan kısaltılır; tamamı hemen alttaki özettedir
@@ -87,5 +77,57 @@ struct ChartSection: View {
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Görünüm seçici. `AppKit`, çünkü `SwiftUI`'nin parçalı seçicisi macOS'ta simgeyle adı birlikte
+/// göstermez.
+///
+/// The view switch. `AppKit`, as `SwiftUI`'s segmented picker shows no icon beside a title on
+/// macOS.
+private struct ChartKindSwitch: NSViewRepresentable {
+    let kind: ChartKind
+    let choose: (ChartKind) -> Void
+
+    final class Coordinator: NSObject {
+        var choose: (ChartKind) -> Void = { _ in }
+
+        @MainActor @objc func changed(_ control: NSSegmentedControl) {
+            guard ChartKind.allCases.indices.contains(control.selectedSegment) else {
+                return
+            }
+            choose(ChartKind.allCases[control.selectedSegment])
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let control = NSSegmentedControl()
+        control.segmentCount = ChartKind.allCases.count
+        control.trackingMode = .selectOne
+        control.target = context.coordinator
+        control.action = #selector(Coordinator.changed)
+        for (segment, kind) in ChartKind.allCases.enumerated() {
+            let (title, symbol) =
+                switch kind {
+                case .nodes: (String(localized: "Nodes"), "point.3.connected.trianglepath.dotted")
+                case .ring: (String(localized: "Ring"), "chart.pie")
+                }
+            control.setLabel(title, forSegment: segment)
+            control.setImage(
+                NSImage(systemSymbolName: symbol, accessibilityDescription: nil),
+                forSegment: segment)
+            control.setImageScaling(.scaleProportionallyDown, forSegment: segment)
+        }
+        control.setAccessibilityLabel(String(localized: "View"))
+        return control
+    }
+
+    func updateNSView(_ control: NSSegmentedControl, context: Context) {
+        context.coordinator.choose = choose
+        control.selectedSegment = ChartKind.allCases.firstIndex(of: kind) ?? 0
     }
 }

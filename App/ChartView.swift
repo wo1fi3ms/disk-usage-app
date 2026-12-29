@@ -467,7 +467,7 @@ private final class ChartMarksView: NSView {
         }
         // Daire çerçevesi dairenin dışında, yay çerçevesi kenarında
         // Outside a circle, on the edge of an arc
-        let outset = scene.kind == .nodes ? 2.5 : 0
+        let outset = scene.kind == .nodes ? 1.5 : 0
         context.addPath(
             ChartRenderer.path(of: scene.elements[index], fan: scene.fan, outset: outset))
         context.setStrokeColor(colour.cgColor)

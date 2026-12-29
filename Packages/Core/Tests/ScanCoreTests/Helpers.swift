@@ -6,7 +6,11 @@ import TestSupport
 
 func scanner() -> TreeScanner {
     DatalessPolicy.disableDownloads()
-    return TreeScanner()
+    var scanner = TreeScanner()
+    // Testler koşutken birinin hata veren taraması ötekininkini engellemesin
+    // Tests run side by side: the failed scans of one must not refuse those of another
+    scanner.stuckWorkers = StuckWorkers()
+    return scanner
 }
 
 func lease(_ fixture: FixtureTree, _ relative: String = "") -> AccessLease {

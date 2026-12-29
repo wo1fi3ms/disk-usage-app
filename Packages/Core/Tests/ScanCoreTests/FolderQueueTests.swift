@@ -6,6 +6,15 @@ import Testing
 
 private typealias Queue = FolderQueue<Int, Int>
 
+/// Süre yalnızca takılan testi adıyla düşürmek içindir
+/// The deadline is only there to fail a hung test by name
+private func arrive(_ done: DispatchSemaphore, _ count: Int = 1) {
+    for _ in 0..<count where done.wait(timeout: .now() + .seconds(120)) == .timedOut {
+        Issue.record("a worker did not finish")
+        return
+    }
+}
+
 /// `count` iş parçacığında `work` çalıştırır ve hepsi bitince döner
 /// Runs `work` on `count` threads and returns when all have finished
 private func onThreads(_ count: Int, _ work: @escaping @Sendable () -> Void) {
@@ -16,9 +25,7 @@ private func onThreads(_ count: Int, _ work: @escaping @Sendable () -> Void) {
             done.signal()
         }.start()
     }
-    for _ in 0..<count {
-        done.wait()
-    }
+    arrive(done, count)
 }
 
 /// Her iş iki yeni iş doğurur; hiç iş kaybolmaz ve tur sonunu tek bir işçi öğrenir
@@ -80,13 +87,15 @@ private func onThreads(_ count: Int, _ work: @escaping @Sendable () -> Void) {
         }
         done.signal()
     }.start()
-    while !queue.isHungry {
+    let deadline = ContinuousClock.now + .seconds(120)
+    while !queue.isHungry, ContinuousClock.now < deadline {
         usleep(100)
     }
+    #expect(queue.isHungry)
 
     queue.push(7)
 
-    done.wait()
+    arrive(done)
     #expect(got.withLock { $0 } == 7)
     #expect(!queue.isHungry)
 }
@@ -116,9 +125,7 @@ private func onThreads(_ count: Int, _ work: @escaping @Sendable () -> Void) {
     queue.fail(.treeTooLarge)
     queue.fail(.accessReleased)
     queue.finish()
-    for _ in 0..<3 {
-        done.wait()
-    }
+    arrive(done, 3)
     queue.done(nil)
     if case .failed(let error) = queue.leave() {
         outcomes.withLock { $0.append(error) }

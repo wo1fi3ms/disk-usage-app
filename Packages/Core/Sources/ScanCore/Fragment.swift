@@ -57,7 +57,7 @@ struct Fragment: Sendable {
         _ fragments: [Fragment], nameStoreLimit: Int, isCancelled: () -> Bool = { false }
     ) throws(ScanError) -> (tree: ScanTree, details: [FileDetail]) {
         var forest = Forest(fragments)
-        forest.placeLinkedContents()
+        try forest.placeLinkedContents(isCancelled: isCancelled)
         var root = forest.resolve(NodeRef(fragment: 0, index: 0))
         var tree = try ScanTreeBuilder(
             rootPath: forest.rootPath, rootName: forest.name(of: NodeRef(fragment: 0, index: 0)),
@@ -208,13 +208,18 @@ struct Forest {
     /// The contents of a linked folder go under the path that comes first in a depth first walk
     /// in name order and could be opened; the other paths become `countedElsewhere`. The order in
     /// which the workers read does not change the result.
-    mutating func placeLinkedContents() {
+    mutating func placeLinkedContents(isCancelled: () -> Bool) throws(ScanError) {
         guard !visits.isEmpty else {
             return
         }
         var placed: Set<FileID> = []
         var pending = [NodeRef(fragment: 0, index: 0)]
+        var seen = 0
         while let ref = pending.popLast() {
+            seen += 1
+            if seen & 0x3FF == 0, isCancelled() {
+                throw .cancelled
+            }
             let node = newNode(at: ref)
             if node.flags.contains(.directory), node.flags.contains(.hardLink) {
                 // Ziyaret düğümün kendisinde ya da ona eklenen parçanın kökündedir

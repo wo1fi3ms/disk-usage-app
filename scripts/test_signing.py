@@ -87,6 +87,7 @@ case "$1 $2" in
         echo "{\\"id\\": \\"$id\\", \\"status\\": \\"done\\"}" ;;
     "notarytool log")
         if is not-ready; then rm "$state/not-ready"; exit 1; fi
+        if is no-log-file; then rm "$state/no-log-file"; exit 0; fi
         ! is published-meanwhile || echo "false 77" > "$state/releases"
         [ "$3" = "$id" ] || exit 1
         if is invalid; then echo '{"status": "Invalid", "issues": [{"message": "bad"}]}' > "$4"
@@ -243,7 +244,10 @@ class SigningTests(unittest.TestCase):
             output += data.decode("utf-8", "replace")
             while output.count("\r\n> ") > answered:
                 answered += 1
-                os.write(terminal, (answers.pop(0) if answers else "").encode() + b"\n")
+                answer = answers.pop(0) if answers else ""
+                if answer and "type nothing here" in output:
+                    time.sleep(0.5)  # `read -s` yankıyı kapatsın / Let `read -s` turn the echo off
+                os.write(terminal, answer.encode() + b"\n")
         if not closed:
             os.close(terminal)
         while time.monotonic() < deadline:
@@ -301,8 +305,8 @@ class SigningTests(unittest.TestCase):
         # Zincir, Apple beklenirken kapalıdır; günlük okunur okunmaz ve yüklemeden önce yine kapanır
         # The keychain is closed while Apple works, and again right after the log is read, before the upload
         submitted = next(i for i, line in enumerate(calls) if "notarytool submit" in line)
-        self.assertIn("lock-keychain", calls[submitted + 1])
-        last_lock = max(i for i, line in enumerate(calls) if "lock-keychain" in line)
+        self.assertEqual(calls[submitted + 1], f"security lock-keychain {self.keychain}")
+        last_lock = max(i for i, line in enumerate(calls) if line.startswith("security lock-keychain"))
         self.assertLess(next(i for i, line in enumerate(calls) if "notarytool log" in line), last_lock)
         self.assertLess(last_lock, next(i for i, line in enumerate(calls) if "stapler staple" in line))
         # Parola hiçbir çağrıda geçmez; hiçbir çağrı yayınlamaz / No call carries a password; none publishes
@@ -356,10 +360,13 @@ class SigningTests(unittest.TestCase):
         self.assertRegex(self.output, r"does not show; open them one by one:\s+hidden.txt")
 
     def test_apple_can_be_asked_again(self):
-        (self.state / "not-ready").touch()
-        self.assertEqual(self.sign(), 0)
+        for state in ("not-ready", "no-log-file"):
+            (self.state / state).touch()
+        # Bekleme sorusuna yazılan metin ekrana çıkmaz / Text typed at the waiting prompt is not shown
+        self.assertEqual(self.sign(answers=(TAG, "typed by mistake")), 0)
+        self.assertNotIn("typed by mistake", self.output)
         self.assert_locked()
-        self.assertEqual(len(self.calls("security unlock-keychain")), 3)
+        self.assertEqual(len(self.calls("security unlock-keychain")), 4)
 
     def test_stops_before_the_keychain_opens(self):
         def not_draft():

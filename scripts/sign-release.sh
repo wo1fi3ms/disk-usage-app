@@ -284,12 +284,15 @@ submission=$(json_value "$work/submission.json" id 2> /dev/null || true)
 echo "Submission: $submission"
 answered=no
 while [ "$answered" = no ]; do
-    printf 'Apple usually answers within 15 minutes. Press Return to ask; the keychain password is needed again.\n> '
-    IFS= read -r _ || fail "stopped while waiting for Apple"
+    # Buraya yanlışlıkla yazılan parola ekrana çıkmaz, okunup atılır
+    # A password typed here by mistake is not shown, and is thrown away
+    printf 'Apple usually answers within 15 minutes. Press Return to ask, type nothing here.\nThe keychain password is asked for after that.\n> '
+    IFS= read -rs _ || fail "stopped while waiting for Apple"
     # Günlük ancak iş bitince verilir; yanlış parola da yalnızca yeniden sordurur
     # The log exists only once the work is done; a wrong password just asks again, too
     if open_keychain && run_waiting xcrun notarytool log "$submission" "$work/log.json" \
-        --keychain-profile "$notary_profile" --keychain "$keychain" > /dev/null; then
+        --keychain-profile "$notary_profile" --keychain "$keychain" > /dev/null &&
+        [ -s "$work/log.json" ]; then
         answered=yes
     fi
     lock_keychain

@@ -39,13 +39,16 @@ normalise() {
         codesign --force --sign - --options runtime --timestamp=none --preserve-metadata=identifier \
             "$item" 2> /dev/null
     done < "$folder.order"
-    # diff izinlere bakmaz / diff does not look at permissions
-    (cd "$folder" && find . -exec stat -f '%Sp %N' {} + | LC_ALL=C sort) > "$folder.modes"
+    # diff izinlere ve bağların hedefine bakmaz / diff does not look at permissions and targets of links
+    (cd "$folder" && find . -exec stat -f '%Sp %N%SY' {} + | LC_ALL=C sort) > "$folder.modes"
 }
 normalise "$work/signed"
 normalise "$work/unsigned"
 
 cmp -s "$work/signed.entitlements" "$work/unsigned.entitlements" || fail "the entitlements differ"
-cmp -s "$work/signed.modes" "$work/unsigned.modes" || fail "the file list or the permissions differ"
-diff -r --no-dereference "$work/signed" "$work/unsigned" || fail "the contents differ"
+cmp -s "$work/signed.modes" "$work/unsigned.modes" || fail "the file list, links or permissions differ"
+result=0
+diff -r "$work/signed" "$work/unsigned" || result=$?
+[ "$result" -le 1 ] || { echo "Could not compare the archives." >&2; exit 2; }
+[ "$result" -eq 0 ] || fail "the contents differ"
 echo "Same app: apart from the signature and Apple's ticket, both archives hold the same files."

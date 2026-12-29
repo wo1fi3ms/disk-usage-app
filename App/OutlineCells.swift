@@ -121,11 +121,17 @@ final class NameCellView: NSTableCellView {
         let buttonSize = finder?.fittingSize ?? .zero
         let buttonWidth = finder == nil ? 0 : buttonSize.width + Self.spacing
         let available = max(bounds.width - 6 - buttonWidth, 0)
-        let stateWidth =
-            state.isHidden ? 0 : min(state.intrinsicContentSize.width.rounded(.up), available / 2)
+        // Genişlik hücreden alınır: `intrinsicContentSize` hücrenin iç boşluğunu saymaz ve her adı
+        // kısalttırır
+        // The width comes from the cell: `intrinsicContentSize` leaves out the cell's padding,
+        // which shortens every name
+        func fullWidth(_ field: NSTextField) -> CGFloat {
+            (field.cell?.cellSize.width ?? 0).rounded(.up)
+        }
+        let stateWidth = state.isHidden ? 0 : min(fullWidth(state), available / 2)
         let stateSpace = state.isHidden ? 0 : stateWidth + Self.spacing
         let nameSize = name.intrinsicContentSize
-        let nameWidth = min(nameSize.width.rounded(.up), max(available - stateSpace, 0))
+        let nameWidth = min(fullWidth(name), max(available - stateSpace, 0))
         let y = ((bounds.height - nameSize.height) / 2).rounded()
         name.frame = NSRect(x: 2, y: y, width: nameWidth, height: nameSize.height)
 

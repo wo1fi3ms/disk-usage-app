@@ -109,7 +109,8 @@ guard DatalessPolicy.disableDownloads() else {
 
 private let lease = AccessLease.forTesting(
     directory: URL(filePath: options.path, directoryHint: .isDirectory))
-private let scanner = TreeScanner()
+private var scanner = TreeScanner()
+scanner.workers = options.workers
 private let clock = ContinuousClock()
 private var seconds: [Double] = []
 

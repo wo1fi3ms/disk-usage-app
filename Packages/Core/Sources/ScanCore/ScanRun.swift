@@ -99,12 +99,15 @@ final class ScanRun: Sendable {
         }
     }
 
+    /// Önce takılı işçiler sayılır, sonra bekleyen uyandırılır. Sonuç verilmişse bütün işçiler
+    /// çıkmıştır, yani sayılan olmaz.
+    /// The stuck workers are counted before the waiter is woken. If the result has been given,
+    /// every worker has left, so none is counted.
     func cancel() {
-        guard completion.finish(.failure(.cancelled)) else {
-            return
-        }
         queue.cancel()
-        meter?.finish()
+        if completion.finish(.failure(.cancelled)) {
+            meter?.finish()
+        }
     }
 
     private func work() {

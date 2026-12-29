@@ -13,14 +13,17 @@ public struct ChartText: Sendable {
     public var groupName: @Sendable (Int) -> String
     /// Uzunu sığmazsa kullanılır, örneğin "+N" / Used when the long one does not fit, e.g. "+N"
     public var shortGroupName: @Sendable (Int) -> String
-    /// `SizeFormat` için `Int64(clamping:)` kullanın / Use `Int64(clamping:)` for `SizeFormat`
-    public var size: @Sendable (UInt64) -> String
+    /// Boyutun yazılışları, uzundan kısaya; sığan ilki alınır. `SizeFormat` için
+    /// `Int64(clamping:)` kullanın.
+    /// The ways to write a size, longest first; the first that fits is taken. Use
+    /// `Int64(clamping:)` for `SizeFormat`.
+    public var size: @Sendable (UInt64, SizeMark) -> [String]
 
     public init(
         measure: @escaping @Sendable (String) -> CGSize,
         groupName: @escaping @Sendable (Int) -> String,
         shortGroupName: @escaping @Sendable (Int) -> String,
-        size: @escaping @Sendable (UInt64) -> String
+        size: @escaping @Sendable (UInt64, SizeMark) -> [String]
     ) {
         self.measure = measure
         self.groupName = groupName
@@ -44,10 +47,14 @@ public struct ChartNode: Hashable, Sendable {
     /// 0 ortadaki, 1 ve 2 çevresindekiler / 0 is the centre, 1 and 2 are around it
     public let depth: Int
     public let size: UInt64
+    public let mark: SizeMark
     public let centre: CGPoint
     public let radius: Double
     public let name: PlacedText
     public let sizeText: PlacedText
+    /// Boyut dairenin içinde yazılır; yalnızca büyük dairelerde
+    /// The size is written inside the circle; on large circles only
+    public let sizeIsInside: Bool
     /// `nodes` içindeki üst düğüm / The parent's position in `nodes`
     public let parent: Int?
     /// Üst düğüme bağlantının kalınlığı; ortadakinde 0
@@ -90,6 +97,8 @@ public struct NodeLayout: Sendable {
     static let centreRadius = 38.0
     static let itemRadius = 20.0
     static let minimumRadius = 5.0
+    /// Boyutun içine yazılabildiği en küçük yarıçap / The least radius that can hold its size
+    static let insideRadius = 20.0
     static let labelGap = 2.0
 
     public let folder: NodeID
@@ -131,6 +140,7 @@ public struct NodeLayout: Sendable {
         let role: ChartRole
         let depth: Int
         let size: UInt64
+        let mark: SizeMark
         /// Grubunki yerleşimde metinden gelir / A group's comes from the text at placement
         let name: String
         let slot: Slot
@@ -143,14 +153,21 @@ public struct NodeLayout: Sendable {
         let folder: NodeID
         let folderName: String
         let folderSize: UInt64
+        let folderMark: SizeMark
         let total: UInt64
         let pending: [Pending]
     }
 
     private let content: Content
 
-    public init(of folder: NodeID, in tree: some TreeReading, size: CGSize, text: ChartText) {
-        self.init(Self.content(of: folder, in: tree), size: size, text: text)
+    /// `name` verilmezse ağaçtaki ad yazılır / Without `name` the name in the tree is written
+    public init(
+        of folder: NodeID, in tree: some TreeReading, size: CGSize, text: ChartText,
+        name: ((NodeID) -> String)? = nil
+    ) {
+        self.init(
+            Self.content(of: folder, in: tree, name: name ?? { tree.name(of: $0) }),
+            size: size, text: text)
     }
 
     /// Aynı içerik yeni boyutta; ağaç yeniden okunmaz
@@ -168,7 +185,9 @@ public struct NodeLayout: Sendable {
         nodes = Self.place(content, width: width, height: height, text: text)
     }
 
-    private static func content(of folder: NodeID, in tree: some TreeReading) -> Content {
+    private static func content(
+        of folder: NodeID, in tree: some TreeReading, name: (NodeID) -> String
+    ) -> Content {
         let grouping = FolderGrouping(of: folder, in: tree)
         let childCount = grouping.items.count + (grouping.group?.count ?? 0)
         var shown = min(grouping.items.count, Self.firstLevelLimit)
@@ -184,7 +203,8 @@ public struct NodeLayout: Sendable {
             pending.append(
                 Pending(
                     content: .item(item.node), role: isLargest ? .largest : .firstLevel,
-                    depth: 1, size: item.size, name: tree.name(of: item.node),
+                    depth: 1, size: item.size, mark: SizeMark(of: item.node, in: tree),
+                    name: name(item.node),
                     slot: Self.firstSlots[index], parent: 0))
             guard index < Self.firstLevelLimit else {
                 continue
@@ -195,7 +215,8 @@ public struct NodeLayout: Sendable {
                 pending.append(
                     Pending(
                         content: .item(child.node), role: isMarked ? .largest : .deeperLevel,
-                        depth: 2, size: child.size, name: tree.name(of: child.node),
+                        depth: 2, size: child.size, mark: SizeMark(of: child.node, in: tree),
+                        name: name(child.node),
                         slot: Self.secondSlots[index][innerIndex], parent: position))
             }
         }
@@ -203,6 +224,9 @@ public struct NodeLayout: Sendable {
             let head = grouping.items.dropFirst(shown).first ?? grouping.groupHead
         {
             let listed = grouping.items.prefix(shown).reduce(0) { saturatingSum($0, $1.size) }
+            let mark = SizeMark(
+                restOf: folder, drawn: Set(grouping.items.prefix(shown).map(\.node)),
+                size: grouping.total - listed, in: tree)
             pending.append(
                 Pending(
                     content: .group(
@@ -210,13 +234,14 @@ public struct NodeLayout: Sendable {
                         ItemGroup(
                             count: childCount - shown, size: grouping.total - listed,
                             largest: head.node)),
-                    role: .group, depth: 1, size: grouping.total - listed,
+                    role: .group, depth: 1, size: grouping.total - listed, mark: mark,
                     name: "",
                     slot: Self.firstSlots[Self.firstLevelLimit], parent: 0))
         }
         return Content(
-            folder: folder, folderName: tree.name(of: folder),
-            folderSize: tree.sizes(of: folder).allocated, total: grouping.total, pending: pending)
+            folder: folder, folderName: name(folder),
+            folderSize: tree.sizes(of: folder).allocated,
+            folderMark: SizeMark(of: folder, in: tree), total: grouping.total, pending: pending)
     }
 
     private static func place(
@@ -263,14 +288,14 @@ public struct NodeLayout: Sendable {
         var nodes = [
             ChartNode(
                 content: .item(content.folder), role: .centre, depth: 0, size: content.folderSize,
-                centre: centre, radius: centreRadius,
+                mark: content.folderMark, centre: centre, radius: centreRadius,
                 name: placed(
                     LabelFitting.fit(content.folderName, width: chord, measure: text.measure),
                     midX: centre.x, top: centre.y - lineHeight),
                 sizeText: placed(
-                    whole([text.size(content.folderSize)], width: chord), midX: centre.x,
-                    top: centre.y),
-                parent: nil, linkWidth: 0)
+                    whole(text.size(content.folderSize, content.folderMark), width: chord),
+                    midX: centre.x, top: centre.y),
+                sizeIsInside: true, parent: nil, linkWidth: 0)
         ]
         for node in pending {
             let slot = node.slot
@@ -290,14 +315,25 @@ public struct NodeLayout: Sendable {
             } else {
                 name = LabelFitting.fit(node.name, width: slotWidth, measure: text.measure)
             }
+            // Büyük dairede boyut içeri yazılır, sığmazsa adın altına
+            // On a large circle the size goes inside, else below the name
+            let forms = text.size(node.size, node.mark)
+            var inside = ""
+            if radius >= insideRadius {
+                let half = lineHeight / 2
+                let width = 2 * max(0, radius * radius - half * half).squareRoot() - 4
+                inside = whole(forms, width: width)
+            }
+            let sizeText =
+                inside.isEmpty
+                ? placed(whole(forms, width: slotWidth), midX: midX, top: top + lineHeight)
+                : placed(inside, midX: midX, top: circle.y - lineHeight / 2)
             nodes.append(
                 ChartNode(
                     content: node.content, role: node.role, depth: node.depth, size: node.size,
-                    centre: circle, radius: radius,
-                    name: placed(name, midX: midX, top: top),
-                    sizeText: placed(
-                        whole([text.size(node.size)], width: slotWidth), midX: midX,
-                        top: top + lineHeight),
+                    mark: node.mark, centre: circle, radius: radius,
+                    name: placed(name, midX: midX, top: top), sizeText: sizeText,
+                    sizeIsInside: !inside.isEmpty,
                     parent: node.parent, linkWidth: 1.5 + 9 * min(1, share)))
         }
         return nodes

@@ -1,0 +1,523 @@
+import ChartLayout
+import CoreGraphics
+import Foundation
+import ScanCore
+import Synchronization
+import Testing
+
+@testable import BrowseCore
+
+private typealias Item = MadeUpTree.Item
+
+private let panel = CGSize(width: 352, height: 390)
+private let ringPanel = CGSize(width: 352, height: 176)
+
+private var text: ChartText {
+    ChartText(
+        measure: { CGSize(width: Double($0.count) * 7, height: 15) },
+        groupName: { "\($0) smaller items" },
+        shortGroupName: { "+\($0)" },
+        size: { bytes, mark in
+            switch mark {
+            case .exact: ["\(bytes)"]
+            case .atLeast: ["at least \(bytes)", "≥ \(bytes)"]
+            case .unknown: ["—"]
+            }
+        })
+}
+
+@MainActor
+private func model(_ tree: some TreeReading) -> BrowserModel {
+    BrowserModel(tree: tree, rootName: "Made up")
+}
+
+@MainActor
+private func scene(_ kind: ChartKind, _ browser: BrowserModel) -> ChartScene {
+    ChartScene.make(
+        kind, of: browser, size: kind == .nodes ? panel : ringPanel, text: text,
+        otherDataName: "Other data")
+}
+
+/// Öğenin ortasında bir nokta / A point in the middle of an element
+private func point(_ scene: ChartScene, _ index: Int) -> CGPoint {
+    switch scene.elements[index].shape {
+    case .circle(let centre, _):
+        return centre
+    case .arc(let start, let end, let inner, let outer):
+        let angle = (start + end) / 2
+        let radius = (inner + outer) / 2
+        let centre = scene.fan!.centre
+        return CGPoint(x: centre.x - radius * cos(angle), y: centre.y - radius * sin(angle))
+    }
+}
+
+private func element(_ scene: ChartScene, _ node: NodeID) -> Int? {
+    scene.index(of: .item(node))
+}
+
+private func group(_ scene: ChartScene, of folder: NodeID) -> Int? {
+    scene.elements.firstIndex {
+        if case .group(let owner, _) = $0.content {
+            return owner == folder
+        }
+        return false
+    }
+}
+
+/// Bir noktaya tıklamak: isabet, iş ve işin yapılması
+/// A click at a point: the hit, the action and carrying it out
+@MainActor
+private func click(_ scene: ChartScene, at point: CGPoint, _ browser: BrowserModel) {
+    guard let index = scene.index(at: point) else {
+        Issue.record("nothing at \(point)")
+        return
+    }
+    scene.action(for: index, in: browser)?.perform(on: browser)
+}
+
+private let disk = MadeUpTree([
+    .folder(
+        "Films", [],
+        [
+            .folder("Trips", [], [.file("coast.mov", 30_000_000), .file("hill.mov", 9_000_000)]),
+            .file("concert.mp4", 20_000_000),
+        ]),
+    .folder("Music", [], [.file("songs", 25_000_000)]),
+    .file("notes.txt", 5_000_000),
+])
+
+@MainActor @Test(arguments: ChartKind.allCases)
+func aClickSelectsTheItemInTheListAndOpensItsParents(kind: ChartKind) {
+    let browser = model(disk)
+    let chart = scene(kind, browser)
+    let trips = disk.node("Films", "Trips")
+    let index = element(chart, trips)!
+
+    click(chart, at: point(chart, index), browser)
+
+    #expect(browser.selection == .item(trips))
+    #expect(browser.expanded.contains(disk.node("Films")))
+    #expect(browser.scrollRequest?.row == .item(trips))
+    #expect(browser.shownFolder == trips)
+}
+
+@MainActor @Test(arguments: ChartKind.allCases)
+func aSelectionInTheListIsFramedInTheChart(kind: ChartKind) {
+    let browser = model(disk)
+    let notes = disk.node("notes.txt")
+    browser.select(.item(notes))
+    let chart = scene(kind, browser)
+
+    #expect(chart.folder == disk.root)
+    #expect(chart.framedIndex(in: browser) == element(chart, notes))
+    #expect(element(chart, notes) != nil)
+}
+
+@MainActor @Test func aSelectedFolderIsTheCentreAndHasNoArcOfItsOwn() {
+    let browser = model(disk)
+    browser.select(.item(disk.node("Films")))
+
+    let nodes = scene(.nodes, browser)
+    let ring = scene(.ring, browser)
+
+    #expect(nodes.folder == disk.node("Films"))
+    #expect(nodes.framedIndex(in: browser) == 0)
+    #expect(nodes.elements[0].role == .centre)
+    #expect(ring.framedIndex(in: browser) == nil)
+}
+
+@MainActor @Test(arguments: ChartKind.allCases)
+func aSelectedFileShowsItsFolderWithTheFileFramed(kind: ChartKind) {
+    let browser = model(disk)
+    let file = disk.node("Films", "concert.mp4")
+    browser.reveal(file)
+
+    let chart = scene(kind, browser)
+
+    #expect(chart.folder == disk.node("Films"))
+    #expect(chart.framedIndex(in: browser) == element(chart, file))
+}
+
+@MainActor @Test func theCentreLeadsToTheParentFolder() {
+    let browser = model(disk)
+    let trips = disk.node("Films", "Trips")
+    browser.reveal(trips)
+    var chart = scene(.nodes, browser)
+
+    click(chart, at: point(chart, 0), browser)
+    #expect(browser.selection == .item(disk.node("Films")))
+
+    chart = scene(.nodes, browser)
+    click(chart, at: point(chart, 0), browser)
+    #expect(browser.selection == .item(disk.root))
+
+    // Kökün üstü yoktur / The root has no parent
+    chart = scene(.nodes, browser)
+    click(chart, at: point(chart, 0), browser)
+    #expect(browser.selection == .item(disk.root))
+}
+
+private let crowded = MadeUpTree([
+    .folder(
+        "Caches", [],
+        [.file("index", 400_000_000)] + smallFiles(60, size: 900_000, prefix: "clip"))
+])
+
+@MainActor @Test(arguments: ChartKind.allCases)
+func aClickOnAGroupOpensItInTheList(kind: ChartKind) {
+    let browser = model(crowded)
+    let caches = crowded.node("Caches")
+    browser.select(.item(caches))
+    let chart = scene(kind, browser)
+    let index = group(chart, of: caches)!
+    guard case .group(_, let rest) = chart.elements[index].content else {
+        return
+    }
+
+    click(chart, at: point(chart, index), browser)
+
+    #expect(browser.selection == .item(caches))
+    #expect(browser.expanded.contains(caches))
+    #expect(browser.scrollRequest?.row == .item(rest.largest))
+    #expect(browser.rows(of: caches).contains(.item(rest.largest)))
+}
+
+/// Dış halkadaki grup, gösterilen klasörün değil kendi klasörünündür
+/// A group in an outer ring belongs to its own folder, not to the shown one
+@MainActor @Test func aGroupOfAnOuterRingOpensItsOwnFolder() {
+    let browser = model(crowded)
+    let caches = crowded.node("Caches")
+    let chart = scene(.ring, browser)
+    let index = group(chart, of: caches)!
+    #expect(chart.elements[index].level == 2)
+
+    click(chart, at: point(chart, index), browser)
+
+    #expect(browser.selection == .item(caches))
+    #expect(browser.expanded.contains(caches))
+}
+
+@MainActor @Test(arguments: ChartKind.allCases)
+func aFileWithoutAShapeOfItsOwnFramesItsGroup(kind: ChartKind) {
+    let browser = model(crowded)
+    let caches = crowded.node("Caches")
+    browser.reveal(crowded.node("Caches", "clip 00040"))
+
+    let chart = scene(kind, browser)
+
+    #expect(chart.framedIndex(in: browser) == group(chart, of: caches))
+
+    // Listenin grup satırı da grafiğin grubunu seçili gösterir
+    // The list's group row also frames the chart's group
+    browser.select(.group(folder: caches))
+    #expect(chart.framedIndex(in: browser) == group(chart, of: caches))
+}
+
+@MainActor @Test(arguments: ChartKind.allCases)
+func anEmptyFolderSaysSo(kind: ChartKind) {
+    let tree = MadeUpTree([.folder("Empty"), .file("a", 1)])
+    let browser = model(tree)
+    browser.select(.item(tree.node("Empty")))
+
+    let chart = scene(kind, browser)
+
+    #expect(chart.folder == tree.node("Empty"))
+    #expect(chart.note == .empty)
+    #expect(chart.elements.count == (kind == .nodes ? 1 : 0))
+}
+
+@MainActor @Test func aFolderWithOneItemHasOneNodeAndAWholeArc() {
+    let tree = MadeUpTree([.file("only", 7_000_000)])
+    let browser = model(tree)
+
+    #expect(scene(.nodes, browser).elements.count == 2)
+    let ring = scene(.ring, browser)
+    guard case .arc(let start, let end, _, _) = ring.elements.first?.shape else {
+        Issue.record("no arc")
+        return
+    }
+    #expect(ring.elements.count == 1 && start == 0 && end == .pi)
+    #expect(ring.elements[0].share == 1)
+}
+
+@MainActor @Test func sizesOfZeroGiveNodesButNoArcs() {
+    let tree = MadeUpTree([.file("a", 0), .file("b", 0)])
+    let browser = model(tree)
+
+    let nodes = scene(.nodes, browser)
+    #expect(nodes.elements.count == 3)
+    #expect(!nodes.hasLargest)
+    let ring = scene(.ring, browser)
+    #expect(ring.elements.isEmpty)
+    #expect(ring.note == .takesNoSpace)
+    #expect(ring.index(at: CGPoint(x: 100, y: 100)) == nil)
+}
+
+private let states = MadeUpTree(
+    [
+        .folder(
+            "Mail", [.privacyDenied, .sizeIsLowerBound], [.file("index", 30_000_000)]),
+        .folder("Locked", [.permissionDenied, .sizeIsLowerBound]),
+        .folder("Drive", [.mountPoint]),
+        .file("clones", 28_000_000, .mayShareBlocks),
+        .file("copy", 28_000_000, [.countedElsewhere, .countedAsCopy]),
+        .folder("Other", [.mountPoint, .otherSystemData], [.file("swap", 12_000_000)]),
+    ], flags: [.sizeIsLowerBound])
+
+/// Grafikteki her boyut, listenin satırındaki boyutla aynıdır
+/// Every size in a chart is the size of the list's row
+@MainActor @Test(arguments: ChartKind.allCases)
+func aChartNeverDisagreesWithTheList(kind: ChartKind) {
+    for tree in [states, disk, crowded] {
+        let browser = model(tree)
+        let chart = scene(kind, browser)
+        for element in chart.elements {
+            guard case .item(let node) = element.content else {
+                continue
+            }
+            let row = browser.row(.item(node))
+            #expect(element.size == row.size)
+            #expect((element.mark == .unknown) == row.isSizeUnknown)
+            #expect((element.mark != .exact) == row.isLowerBound || row.isSizeUnknown)
+            #expect(element.states == row.states)
+        }
+        let row = browser.row(.item(chart.folder))
+        #expect(chart.folderSize == row.size)
+        #expect((chart.folderMark == .atLeast) == row.isLowerBound)
+    }
+}
+
+@MainActor @Test func unreadAndCopiedItemsAreShownAsTheListShowsThem() {
+    let browser = model(states)
+    let nodes = scene(.nodes, browser)
+    let ring = scene(.ring, browser)
+    func node(_ name: String) -> ChartElement? {
+        element(nodes, states.node(name)).map { nodes.elements[$0] }
+    }
+
+    #expect(node("Mail")?.isHatched == true)
+    #expect(node("Mail")?.role == .largest)
+    // Uzunu sığmazsa kısa biçim / The short form when the long one does not fit
+    #expect(node("Mail")?.sizeText?.text == "≥ 30000000")
+    #expect(node("Locked")?.mark == .unknown)
+    #expect(node("Locked")?.sizeText?.text == "—")
+    #expect(node("clones")?.isDotted == true)
+    #expect(node("Other")?.name == "Other data")
+    #expect(node("Drive")?.mark == .unknown)
+    // Kopyanın boyutu 0'dır, yayı yoktur / A copy has size 0 and no arc
+    #expect(element(ring, states.node("copy")) == nil)
+    #expect(element(ring, states.node("Locked")) == nil)
+    #expect(nodes.folderMark == .atLeast)
+}
+
+@MainActor @Test(arguments: ChartKind.allCases)
+func aGroupThatHoldsAMissingSizeIsAMinimum(kind: ChartKind) {
+    let tree = MadeUpTree(
+        [.file("big", 900_000_000)]
+            + [.folder("private", [.privacyDenied, .sizeIsLowerBound], [.file("x", 100)])]
+            + smallFiles(30), flags: [.sizeIsLowerBound])
+    let browser = model(tree)
+    let chart = scene(kind, browser)
+
+    let rest = chart.elements[group(chart, of: tree.root)!]
+
+    #expect(rest.mark == .atLeast)
+    #expect(rest.states == [.partlyRead])
+}
+
+@MainActor @Test func theNodeOrderIsTheListOrder() {
+    // Grup, toplamı küçük öğeden büyük olduğu için onun önündedir
+    // The group comes before the smaller item, as its total is larger
+    let tree = MadeUpTree(
+        (0..<6).map { .folder("large \($0)", [], [.file("in", 50_000_000 - UInt64($0))]) }
+            + [.file("seventh", 2_000_000)] + smallFiles(30, size: 500_000))
+    let browser = model(tree)
+    let chart = scene(.nodes, browser)
+
+    let order = chart.order.map { chart.elements[$0] }
+    let names = order.map { $0.role == .group ? "group" : $0.name }
+
+    #expect(names[0] == "Made up")
+    #expect(Array(names[1...4]) == ["large 0", "in", "large 1", "in"])
+    #expect(names.last == "group")
+    let firstLevel = order.filter { $0.level == 1 }.map(\.size)
+    #expect(firstLevel == firstLevel.sorted(by: >))
+    #expect(chart.neighbour(of: nil, .right) == 0)
+    #expect(chart.neighbour(of: 0, .left) == 0)
+    #expect(chart.neighbour(of: 0, .down) == chart.order[1])
+}
+
+@MainActor @Test func arrowsMoveAlongAndAcrossTheRings() {
+    let browser = model(disk)
+    let chart = scene(.ring, browser)
+    let films = element(chart, disk.node("Films"))!
+    let trips = element(chart, disk.node("Films", "Trips"))!
+    let coast = element(chart, disk.node("Films", "Trips", "coast.mov"))!
+
+    #expect(chart.neighbour(of: films, .up) == trips)
+    #expect(chart.neighbour(of: trips, .up) == coast)
+    #expect(chart.neighbour(of: coast, .down) == trips)
+    #expect(chart.neighbour(of: films, .down) == films)
+    #expect(chart.neighbour(of: films, .right) == element(chart, disk.node("Music")))
+    #expect(chart.neighbour(of: films, .left) == films)
+}
+
+@MainActor @Test(arguments: ChartKind.allCases)
+func everyElementIsHitInItsMiddle(kind: ChartKind) {
+    for tree in [disk, crowded, states] {
+        let chart = scene(kind, model(tree))
+        for index in chart.elements.indices {
+            #expect(chart.index(at: point(chart, index)) == index)
+        }
+        #expect(chart.index(at: CGPoint(x: -10, y: -10)) == nil)
+    }
+}
+
+@MainActor @Test func aLabelIsATargetToo() {
+    let chart = scene(.nodes, model(disk))
+    let node = element(chart, disk.node("Music"))!
+    let label = chart.elements[node].nameText!.frame
+
+    #expect(chart.index(at: CGPoint(x: label.midX, y: label.midY)) == node)
+}
+
+@MainActor @Test func aShallowFolderCutsTheEmptyRings() {
+    let shallow = scene(.ring, model(MadeUpTree([.file("a", 5_000_000)])))
+    let fan = shallow.fan!
+
+    // 3 halkalık yer: boşluk 0,3R, halka 0,7R/6 / Room for 3 rings: hole 0.3R, ring 0.7R/6
+    #expect(abs(shallow.size.height - ringPanel.height * 0.65) < 0.001)
+    #expect(fan.centre.y == shallow.size.height)
+}
+
+// MARK: Değişen ağaç / A changing tree
+
+/// Öğeleri gizlenebilen ağaç, `TreeOverlay` gibi
+/// A tree whose items can be hidden, like `TreeOverlay`
+private final class ShrinkingTree: TreeReading {
+    let base: MadeUpTree
+    private let hidden = Mutex<Set<NodeID>>([])
+
+    init(_ base: MadeUpTree) {
+        self.base = base
+    }
+
+    func hide(_ node: NodeID) {
+        _ = hidden.withLock { $0.insert(node) }
+    }
+
+    var rootPath: String { base.rootPath }
+    var root: NodeID { base.root }
+    func parent(of node: NodeID) -> NodeID? { base.parent(of: node) }
+    func children(of node: NodeID) -> [NodeID] {
+        let gone = hidden.withLock { $0 }
+        return base.children(of: node).filter { !gone.contains($0) }
+    }
+    func name(of node: NodeID) -> String { base.name(of: node) }
+    func sizes(of node: NodeID) -> NodeSizes {
+        var sizes = base.sizes(of: node)
+        for gone in hidden.withLock({ $0 }) {
+            var above = base.parent(of: gone)
+            while let folder = above {
+                if folder == node {
+                    sizes.allocated -= base.sizes(of: gone).allocated
+                }
+                above = base.parent(of: folder)
+            }
+        }
+        return sizes
+    }
+    func flags(of node: NodeID) -> NodeFlags { base.flags(of: node) }
+    func identity(of node: NodeID) -> NodeIdentity { base.identity(of: node) }
+    func volumeID(of node: NodeID) -> UUID? { nil }
+}
+
+@MainActor @Test(arguments: ChartKind.allCases)
+func aChangedTreeLeavesNothingThatIsGone(kind: ChartKind) {
+    let tree = ShrinkingTree(disk)
+    let browser = model(tree)
+    let cache = ChartSceneCache()
+    func chart() -> ChartScene {
+        cache.scene(kind, of: browser, size: panel, text: text, otherDataName: "Other data")
+    }
+    let films = disk.node("Films")
+    let before = chart()
+    let index = element(before, films)!
+
+    tree.hide(films)
+    // Ağacı değiştiren `revision`'ı artırır; burada bir klasör açmak bunu yapar
+    // Whoever changes the tree raises `revision`; opening a folder does that here
+    browser.setExpanded(disk.node("Music"), true)
+
+    #expect(before.action(for: index, in: browser) == nil)
+    let after = chart()
+    #expect(element(after, films) == nil)
+    #expect(element(after, disk.node("Films", "Trips")) == nil)
+    #expect(after.folderSize == 30_000_000)
+    #expect(!after.isSamePicture(as: before))
+}
+
+@MainActor @Test func aSceneIsMadeAgainOnlyWhenSomethingChanged() {
+    let browser = model(disk)
+    let first = scene(.nodes, browser)
+    browser.setExpanded(disk.node("Films"), true)
+    let second = scene(.nodes, browser)
+
+    // Listede bir klasör açmak resmi değiştirmez / Opening a folder in the list changes nothing
+    #expect(second.isSamePicture(as: first))
+    browser.select(.item(disk.node("Films")))
+    #expect(!scene(.nodes, browser).isSamePicture(as: first))
+}
+
+// MARK: Görünüm seçimi, panel ve renkler / The view choice, the panel and the colours
+
+@Test func theLastViewIsRememberedAndNodesComeFirst() {
+    #expect(ChartKind(stored: nil) == .nodes)
+    #expect(ChartKind(stored: "something else") == .nodes)
+    for kind in ChartKind.allCases {
+        #expect(ChartKind(stored: kind.rawValue) == kind)
+    }
+}
+
+@Test func thePanelGrowsWithTheWindowAndStaysWithinItsLimits() {
+    #expect(ChartPanel.width(available: 900, chosen: nil) == 380)
+    #expect(ChartPanel.width(available: 1200, chosen: nil) == 480)
+    #expect(ChartPanel.width(available: 2000, chosen: 0) == 760)
+    #expect(ChartPanel.width(available: 900, chosen: 2000) == 460)
+    #expect(ChartPanel.width(available: 2000, chosen: 900) == 900)
+    #expect(ChartPanel.width(available: 2000, chosen: 100) == 380)
+}
+
+@Test(arguments: [360.0, 440, 740])
+func theChartHasRoomOrIsScaledDown(width: Double) {
+    for height in [300.0, 445, 700, 1200] {
+        let nodes = ChartPanel.layout(.nodes, width: width, panelHeight: height)
+        #expect(nodes.size.width >= 352 && nodes.size.height >= 390)
+        #expect(nodes.scale >= 0.85 && nodes.scale <= 1)
+        #expect(nodes.size.width * nodes.scale <= width)
+        let ring = ChartPanel.layout(.ring, width: width, panelHeight: height)
+        #expect(ring.size.height <= ring.size.width / 2)
+    }
+    // En küçük pencerede bütün düğüm grafiği görünür / The whole node chart shows at the smallest
+    let smallest = ChartPanel.layout(.nodes, width: 360, panelHeight: 445)
+    #expect(smallest.size.height * smallest.scale <= 445 - 80)
+}
+
+@Test func theChartTonesStandOut() {
+    let backgrounds = [
+        Palette.background.light.rgb, Palette.background.dark.rgb,
+        Palette.background.lightContrast.rgb, Palette.background.darkContrast.rgb,
+    ]
+    func values(_ tone: Tone) -> [UInt32] {
+        [tone.light, tone.dark, tone.lightContrast, tone.darkContrast].map(\.rgb)
+    }
+    for (background, centre) in zip(backgrounds, values(Palette.chartCentre)) {
+        #expect(Palette.contrast(centre, background) >= 2)
+        #expect(Palette.contrast(Palette.text(on: centre), centre) >= 4.5)
+    }
+    for tone in [Palette.item, Palette.largest, Palette.chartDeeper, Palette.chartRest] {
+        for fill in values(tone) {
+            #expect(Palette.contrast(Palette.text(on: fill), fill) >= 3)
+        }
+    }
+}

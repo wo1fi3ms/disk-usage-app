@@ -17,23 +17,19 @@ struct BrowseView: View {
     /// The item that could not be shown in Finder because it is gone
     @State private var missing: NodeID?
 
-    static let panelWidth: CGFloat = 372
-
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
-            HStack(spacing: 0) {
+            ChartSplit(browser: browser, reveal: show) {
                 OutlineList(browser: browser, reveal: show)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                Divider()
+            } panel: {
                 DetailPanel(
                     detail: browser.detail, isMissing: missing == browser.detail.node,
                     reveal: show,
                     diskUse: browser.selection == .item(browser.tree.root) ? browser.diskUse : nil,
                     rescan: rescan
                 )
-                .frame(width: Self.panelWidth)
             }
             if browser.unreadableFolderCount > 0 {
                 Divider()

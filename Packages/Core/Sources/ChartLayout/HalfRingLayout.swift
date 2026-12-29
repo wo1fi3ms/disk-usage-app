@@ -60,7 +60,7 @@ public struct HalfRingLayout: Sendable {
     }
 
     /// Ölçüm ve testler için ayarlanabilir / Tunable for measurements and tests
-    init(
+    package init(
         of folder: NodeID, in tree: some TreeReading, size: CGSize,
         minimumAngle: Double = HalfRingLayout.minimumAngle,
         ringLimit: Int = HalfRingLayout.ringLimit, arcLimit: Int = HalfRingLayout.arcLimit

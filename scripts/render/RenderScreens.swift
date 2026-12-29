@@ -6,7 +6,7 @@ import SwiftUI
 /// Resimlerde Finder'a gidilmez / The pictures never go to Finder
 private let noFinder = Reveal { _ in false }
 
-private struct Picture {
+struct Picture {
     let name: String
     var size = CGSize(width: 980, height: 640)
     let view: @MainActor () -> AnyView
@@ -171,7 +171,7 @@ private func pictures() -> [Picture] {
         problem(.cannotOpen(code: 5)),
         problem(.scanFailed(code: 24)),
         problem(.downloadsNotOff),
-    ]
+    ] + chartPictures()
 }
 
 private let appearances: [(String, NSAppearance.Name)] = [

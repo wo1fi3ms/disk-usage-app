@@ -404,11 +404,14 @@ struct Walk {
         while true {
             try checkStop()
             let count = scanner.bulkList(descriptor, &request, buffer)
+            // Çağrı uzun sürmüş olabilir; iptalden sonra dilim işlenmez
+            // The call may have taken long; after a cancel the batch is not processed
+            let code = errno
+            try checkStop()
             if count == 0 {
                 return
             }
             if count < 0 {
-                let code = errno
                 if code == EINTR {
                     continue
                 }

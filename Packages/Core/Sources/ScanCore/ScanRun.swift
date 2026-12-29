@@ -332,11 +332,10 @@ final class ScanRun: Sendable {
         // girilmiş sayılır.
         // The node now stands for the root of the mounted volume, not the folder it covers. Only
         // a volume that opened counts as entered.
-        var node = NewNode(
+        let node = NewNode(
             sizes: NodeSizes(allocated: TreeScanner.allocatedSize(status), logical: 0),
             flags: [.directory, .otherSystemData], device: status.st_dev, inode: status.st_ino,
             modificationTime: TreeScanner.modificationTime(status))
-        node.linkCount = 1
         var full = forest.rootPath
         if !full.hasSuffix("/") {
             full += "/"

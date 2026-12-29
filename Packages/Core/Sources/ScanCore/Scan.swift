@@ -164,10 +164,16 @@ final class ProgressMeter: Sendable {
         guard let due else {
             return
         }
-        continuation.yield(
-            ScanProgress(
-                scan: scan, items: due.items, allocatedBytes: due.bytes, folder: folder(),
-                volumeUsedBytes: due.volumeUsed))
+        let value = ScanProgress(
+            scan: scan, items: due.items, allocatedBytes: due.bytes, folder: folder(),
+            volumeUsedBytes: due.volumeUsed)
+        // Yol kurulurken daha yenisi yayınlandıysa bu atılır; sayılar geri gitmez
+        // Dropped if a newer one was published while the path was built; numbers never go back
+        state.withLock { state in
+            if state.lastPublished == due.lastPublished {
+                _ = continuation.yield(value)
+            }
+        }
     }
 
     func finish() {

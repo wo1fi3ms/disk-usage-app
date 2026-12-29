@@ -531,6 +531,18 @@ private final class Measures: Sendable {
     #expect(!other.scene.isSamePicture(as: first.scene))
 }
 
+@MainActor @Test func aSceneOfAnotherScanIsNotKept() {
+    let cache = ChartSceneCache()
+    func chart(_ browser: BrowserModel) -> ChartScene {
+        cache.scene(.nodes, of: browser, size: panel, text: text, otherDataName: "Other data")
+    }
+    // Aynı düğüm numarası ve sürüm, başka içerik / Same node number and revision, other content
+    _ = chart(model(disk))
+    let other = chart(model(crowded))
+
+    #expect(other.folderSize == crowded.sizes(of: crowded.root).allocated)
+}
+
 // MARK: Görünüm seçimi, panel ve renkler / The view choice, the panel and the colours
 
 @Test func theLastViewIsRememberedAndNodesComeFirst() {

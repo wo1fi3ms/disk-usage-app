@@ -441,6 +441,12 @@ public final class ChartSceneCache {
         let size: CGSize
     }
 
+    /// Yeni bir tarama yeni bir modeldir, sürümü yine 0'dan başlar. Zayıf başvuru: bırakılan bir
+    /// modelin adresi yenisine verilebilir.
+    ///
+    /// A new scan is a new model, whose revision starts from 0 again. A weak reference: a new one
+    /// may get the address of one that was freed.
+    private weak var model: BrowserModel?
     private var key: Key?
     private var scene: ChartScene?
 
@@ -452,11 +458,12 @@ public final class ChartSceneCache {
     ) -> ChartScene {
         let next = Key(
             kind: kind, folder: browser.shownFolder, revision: browser.revision, size: size)
-        if next == key, let scene {
+        if model === browser, next == key, let scene {
             return scene
         }
         let made = ChartScene.make(
             kind, of: browser, size: size, text: text, otherDataName: otherDataName)
+        model = browser
         key = next
         scene = made
         return made

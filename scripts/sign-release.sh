@@ -186,7 +186,6 @@ distance=""
 if [ -f "$signed_record" ]; then
     while read -r recorded_tag recorded_commit; do
         [[ "$recorded_commit" =~ ^[0-9a-f]{40}$ ]] || continue
-        [ "$recorded_commit" != "$commit" ] || continue
         git merge-base --is-ancestor "$recorded_commit" HEAD 2> /dev/null || continue
         ahead=$(git rev-list --count "$recorded_commit..HEAD")
         if [ -z "$distance" ] || [ "$ahead" -lt "$distance" ]; then
@@ -205,7 +204,9 @@ git diff --no-ext-diff --shortstat "$base" HEAD
 hidden=$(git diff --no-ext-diff --numstat "$base" HEAD | sed -n $'s/^-\t-\t//p')
 [ -z "$hidden" ] || printf 'Files a diff does not show; open them one by one:\n%s\n' "$hidden"
 echo "Read it in another window, from this folder:"
-echo "    git diff --no-ext-diff --no-textconv $base HEAD"
+# `less -+R` kaçış dizilerini gösterir; renkle gizlenen satır kalmaz
+# `less -+R` shows escape sequences, so no line can hide behind a colour
+echo "    git -c color.ui=never -c core.pager='less -+R' diff --no-ext-diff --no-textconv $base HEAD"
 echo "Close every coding agent and every program you do not need before you go on."
 confirm "If you have read ALL of it, type the tag ($tag):" "$tag"
 
@@ -261,6 +262,8 @@ assessment=$(spctl --assess --type execute --verbose=2 "$work/final/$name.app" 2
 printf '%s\n' "$assessment" | grep -Fxq "source=Notarized Developer ID" ||
     fail "Gatekeeper does not see a notarized app"
 echo "Gatekeeper accepts the app."
+# İmzalanan, kanıtı doğrulanan derlemenin kendisi mi / Is what was signed the very build that was attested
+scripts/verify-release.sh "$work/$signed" "$archive"
 
 step "Upload"
 check_draft

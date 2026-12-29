@@ -60,9 +60,12 @@ public final class FixtureTree {
         for path in restricted {
             chmod(path, 0o700)
         }
-        // `removefile` derin ağaçları işler ve sembolik bağları izlemez
-        // `removefile` copes with deep trees and does not follow symbolic links
-        isRemoved = removefile(root, nil, removefile_flags_t(REMOVEFILE_RECURSIVE)) == 0
+        // `removefile` sembolik bağları izlemez ve bağlı birimlere geçmez
+        // `removefile` does not follow symbolic links or cross into mounted volumes
+        let flags = REMOVEFILE_RECURSIVE | REMOVEFILE_ALLOW_LONG_PATHS
+        isRemoved = workingFolderLock.withLock {
+            removefile(root, nil, removefile_flags_t(flags)) == 0
+        }
     }
 
     public func directory(_ relative: String) throws {

@@ -390,3 +390,11 @@ private func movableFixture() throws -> FixtureTree {
     #expect(inside.sizes(of: file).logical == 100_000)
     #expect(inside.identity(of: file).device != tree.identity(of: tree.root).device)
 }
+
+@Test func fixtureRemovesItsOwnFolder() throws {
+    let fixture = try FixtureTree.standard()
+
+    fixture.remove()
+
+    #expect(!FileManager.default.fileExists(atPath: fixture.root))
+}

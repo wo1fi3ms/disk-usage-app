@@ -15,12 +15,12 @@ public struct FtsEntry: Sendable {
     public let logical: UInt64
 }
 
-/// `fts` çalışma klasörünü değiştirir; aynı anda tek yürüyüş yapılır.
-/// `fts` changes the working folder; one walk at a time.
-private let ftsLock = NSLock()
+/// `fts` ve derin ağaç silme çalışma klasörünü değiştirir; aynı anda yalnızca biri yürür.
+/// `fts` and removing deep trees change the working folder; only one of them runs at a time.
+let workingFolderLock = NSLock()
 
 public func ftsEntries(of root: String) throws -> [FtsEntry] {
-    try ftsLock.withLock {
+    try workingFolderLock.withLock {
         var paths: [UnsafeMutablePointer<CChar>?] = [strdup(root), nil]
         defer { free(paths[0]) }
         // `FTS_NOCHDIR` olmadan `PATH_MAX`'tan derine inebilir

@@ -6,7 +6,9 @@ import Foundation
 public struct FtsEntry: Sendable {
     /// Köke göre yolun baytları; kök için boş / Path bytes below the root; empty for the root
     public let relativePath: [UInt8]
-    public let isDirectory: Bool
+    /// `st_mode & S_IFMT`
+    public let type: mode_t
+    public var isDirectory: Bool { type == S_IFDIR }
     public let device: Int32
     public let inode: UInt64
     public let modificationSeconds: Int
@@ -31,7 +33,15 @@ public func ftsEntries(of root: String) throws -> [FtsEntry] {
         defer { fts_close(stream) }
 
         var entries: [FtsEntry] = []
-        while let item = fts_read(stream) {
+        while true {
+            errno = 0
+            guard let item = fts_read(stream) else {
+                // Yarım yürüyüş tamam sayılmasın / A partial walk must not pass as complete
+                guard errno == 0 else {
+                    throw FixtureError(operation: "fts_read", code: errno)
+                }
+                break
+            }
             switch Int32(item.pointee.fts_info) {
             case FTS_DP, FTS_DNR, FTS_NS:
                 // Klasör girişte sayıldı; `stat` edilemeyen öğenin verisi yok
@@ -49,7 +59,7 @@ public func ftsEntries(of root: String) throws -> [FtsEntry] {
             entries.append(
                 FtsEntry(
                     relativePath: Array(path.dropFirst(root.utf8.count + 1)),
-                    isDirectory: status.st_mode & S_IFMT == S_IFDIR,
+                    type: status.st_mode & S_IFMT,
                     device: status.st_dev,
                     inode: status.st_ino,
                     modificationSeconds: status.st_mtimespec.tv_sec,

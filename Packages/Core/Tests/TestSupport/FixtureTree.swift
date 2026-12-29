@@ -27,11 +27,13 @@ public final class FixtureTree {
     private var isRemoved = false
 
     public init() throws {
-        var template = Array(
-            (NSTemporaryDirectory() as NSString)
-                .appendingPathComponent(Self.namePrefix + "XXXXXX").utf8CString)
-        guard let created = template.withUnsafeMutableBufferPointer({ mkdtemp($0.baseAddress!) })
-        else {
+        let pattern = (NSTemporaryDirectory() as NSString)
+            .appendingPathComponent(Self.namePrefix + "XXXXXX")
+        guard let template = strdup(pattern) else {
+            throw FixtureError(operation: "strdup", code: ENOMEM)
+        }
+        defer { free(template) }
+        guard let created = mkdtemp(template) else {
             throw FixtureError(operation: "mkdtemp", code: errno)
         }
         guard let resolved = realpath(created, nil) else {

@@ -266,6 +266,10 @@ private let fileName = Array("a.txt".utf8) + [0]
     #expect(node.sizes == NodeSizes(allocated: 0, logical: 10))
     #expect(node.flags == .mayShareBlocks)
 
+    var pipe = file
+    pipe.objectType = 7
+    #expect(TreeScanner.node(for: pipe, parentDevice: 1).flags.contains(.special))
+
     file.dataLength = nil
     #expect(TreeScanner.node(for: file, parentDevice: 1).flags.contains(.readFailed))
     #expect(TreeScanner.node(for: BulkEntry(), parentDevice: 1).flags.contains(.readFailed))

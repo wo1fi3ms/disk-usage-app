@@ -76,7 +76,46 @@ private func builder(
     }
 }
 
-@Test func offsetsNeverPassTheThirtyTwoBitRange() {
+@Test func incompleteTotalsAreMarkedUpwards() throws {
+    var builder = try builder()
+    let outer = try builder.append(folder(), name: [1], to: 0)
+    let complete = try builder.append(folder(), name: [2], to: 0)
+    let inner = try builder.append(folder(), name: [3], to: outer)
+    var denied = folder()
+    denied.flags.insert(.privacyDenied)
+    try builder.append(denied, name: [4], to: inner)
+    var cloudFile = file(0, 10)
+    cloudFile.flags = .notLocal
+    try builder.append(cloudFile, name: [5], to: complete)
+    let tree = builder.finish()
+
+    let top = tree.children(of: tree.root)
+    #expect(tree.flags(of: tree.root).contains(.sizeIsLowerBound))
+    #expect(tree.flags(of: top[0]).contains(.sizeIsLowerBound))
+    // Yerelde olmayan dosyanın yerel boyutu bilinir
+    // The local size of a file that is not on this Mac is known
+    #expect(tree.flags(of: top[1]) == .directory)
+}
+
+@Test func identityTellsTheKind() throws {
+    var builder = try builder()
+    var link = file(0, 3)
+    link.flags = .symbolicLink
+    var socket = file(0, 0)
+    socket.flags = .special
+    try builder.append(file(4096, 7), name: [1], to: 0)
+    try builder.append(link, name: [2], to: 0)
+    try builder.append(socket, name: [3], to: 0)
+    let tree = builder.finish()
+
+    let kinds = tree.children(of: tree.root).map { tree.identity(of: $0).kind }
+    #expect(kinds == [.file, .symbolicLink, .other])
+    #expect(tree.identity(of: tree.root).kind == .folder)
+    #expect(tree.identity(of: tree.root).dataLength == 0)
+    #expect(tree.identity(of: tree.children(of: tree.root)[0]).dataLength == 7)
+}
+
+@Test func theLimitsAreTheThirtyTwoBitRange() {
     #expect(ScanTreeBuilder.maximumNameStore == Int(UInt32.max))
     #expect(ScanTreeBuilder.maximumNodes == Int(UInt32.max))
 }

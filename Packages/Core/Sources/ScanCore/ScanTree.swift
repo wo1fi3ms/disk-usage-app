@@ -7,6 +7,10 @@ public struct ScanTree: TreeReading {
     /// Sabit 56 bayt / A fixed 56 bytes
     struct Node: Sendable {
         var allocatedSize: UInt64
+        /// Klasör olmayanda `identity.dataLength` de budur; sonraki boyut kuralları üzerine
+        /// yazmamalıdır.
+        /// For a non-folder this is also `identity.dataLength`; later size rules must not
+        /// overwrite it.
         var logicalSize: UInt64
         /// Kökte kendisi / The root points to itself
         var parent: UInt32
@@ -54,10 +58,23 @@ public struct ScanTree: TreeReading {
 
     public func identity(of node: NodeID) -> NodeIdentity {
         let entry = self[node]
+        let flags = NodeFlags(rawValue: entry.flags)
+        let kind: NodeKind =
+            if flags.contains(.directory) {
+                .folder
+            } else if flags.contains(.symbolicLink) {
+                .symbolicLink
+            } else if flags.contains(.special) {
+                .other
+            } else {
+                .file
+            }
         return NodeIdentity(
             device: devices[Int(entry.volumeIndex)],
             inode: entry.inode,
-            modificationTime: FileTime(nanosecondsSince1970: entry.modificationTime))
+            modificationTime: FileTime(nanosecondsSince1970: entry.modificationTime),
+            kind: kind,
+            dataLength: kind == .folder ? 0 : entry.logicalSize)
     }
 
     private subscript(node: NodeID) -> Node {
@@ -188,18 +205,34 @@ struct ScanTreeBuilder {
         nodes[Int(index)].modificationTime = modificationTime.nanosecondsSince1970
     }
 
-    /// Klasör boyutlarını toplar ve ağacı verir. Çocuk her zaman üst düğümden sonra geldiği
-    /// için tek ters geçiş yeter. Toplamlar taşmak yerine en büyük değerde kalır.
+    /// Klasör boyutlarını toplar, eksik toplamları yukarı doğru işaretler ve ağacı verir.
+    /// Çocuk her zaman üst düğümden sonra geldiği için tek ters geçiş yeter. Toplamlar taşmak
+    /// yerine en büyük değerde kalır.
     ///
-    /// Adds up folder sizes and returns the tree. A child always comes after its parent, so one
-    /// backwards pass is enough. Totals stick at the maximum instead of overflowing.
+    /// Adds up folder sizes, marks incomplete totals upwards and returns the tree. A child
+    /// always comes after its parent, so one backwards pass is enough. Totals stick at the
+    /// maximum instead of overflowing.
     consuming func finish() -> ScanTree {
-        for index in nodes.indices.dropFirst().reversed() {
+        for index in nodes.indices.reversed() {
+            let flags = NodeFlags(rawValue: nodes[index].flags)
+            let isUnlisted = flags.isSuperset(of: [.directory, .notLocal])
+            let isIncomplete =
+                isUnlisted || flags.contains(.sizeIsLowerBound)
+                || !flags.isDisjoint(with: .unreadable)
+            if isIncomplete {
+                nodes[index].flags |= NodeFlags.sizeIsLowerBound.rawValue
+            }
+            guard index > 0 else {
+                break
+            }
             let parent = Int(nodes[index].parent)
             nodes[parent].allocatedSize = saturatingSum(
                 nodes[parent].allocatedSize, nodes[index].allocatedSize)
             nodes[parent].logicalSize = saturatingSum(
                 nodes[parent].logicalSize, nodes[index].logicalSize)
+            if isIncomplete {
+                nodes[parent].flags |= NodeFlags.sizeIsLowerBound.rawValue
+            }
         }
         return ScanTree(rootPath: rootPath, nodes: nodes, names: names, devices: devices)
     }

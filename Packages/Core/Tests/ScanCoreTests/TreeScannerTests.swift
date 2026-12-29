@@ -1,6 +1,7 @@
 import Darwin
 import FileAccess
 import Foundation
+import Synchronization
 import TestSupport
 import Testing
 
@@ -57,6 +58,17 @@ private func expectSameAsFts(
         let identity = tree.identity(of: node)
         #expect(identity.inode == entry.inode, "\(path)", sourceLocation: sourceLocation)
         #expect(identity.device == entry.device, "\(path)", sourceLocation: sourceLocation)
+        let kind: NodeKind =
+            switch entry.type {
+            case S_IFDIR: .folder
+            case S_IFREG: .file
+            case S_IFLNK: .symbolicLink
+            default: .other
+            }
+        #expect(identity.kind == kind, "\(path)", sourceLocation: sourceLocation)
+        #expect(
+            identity.dataLength == (entry.isDirectory ? 0 : entry.logical), "\(path)",
+            sourceLocation: sourceLocation)
         #expect(
             identity.modificationTime
                 == FileTime(
@@ -150,9 +162,10 @@ private func expectSameAsFts(
 
     for path in ["locked", "no-search"] {
         let folder = try #require(node(path, in: tree))
-        #expect(tree.flags(of: folder) == [.directory, .permissionDenied])
+        #expect(tree.flags(of: folder) == [.directory, .permissionDenied, .sizeIsLowerBound])
         #expect(tree.children(of: folder).isEmpty)
     }
+    #expect(tree.flags(of: tree.root) == [.directory, .sizeIsLowerBound])
     let empty = try #require(node("empty-folder", in: tree))
     #expect(tree.flags(of: empty) == .directory)
     #expect(tree.sizes(of: empty) == NodeSizes(allocated: 0, logical: 0))
@@ -238,6 +251,84 @@ private func expectSameAsFts(
     }
 }
 
+/// Sahte denetim olmadan: bu iş parçacığında indirme açıkken tarama başlamaz.
+/// Without a stand-in check: with downloads on for this thread, no scan starts.
+@Test func theRealPolicyIsEnforced() throws {
+    let fixture = try FixtureTree()
+    defer { fixture.remove() }
+    let scanner = scanner()
+    let lease = lease(fixture)
+    #expect(
+        setiopolicy_np(
+            IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD,
+            IOPOL_MATERIALIZE_DATALESS_FILES_ON) == 0)
+    defer {
+        setiopolicy_np(
+            IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD,
+            IOPOL_MATERIALIZE_DATALESS_FILES_DEFAULT)
+    }
+
+    #expect(!DatalessPolicy.downloadsAreDisabled)
+    #expect(throws: ScanError.downloadPolicyNotInEffect) {
+        try scanner.scan(lease)
+    }
+}
+
+@Test func aFullNameStoreStopsTheScanAndClosesEverything() throws {
+    let fixture = try FixtureTree.standard()
+    defer { fixture.remove() }
+    var scanner = scanner()
+    scanner.openDirectoryLimit = 2
+    // Derin ağacın ortasında dolar / Fills up in the middle of the deep tree
+    scanner.nameStoreLimit = 1_500
+
+    #expect(throws: ScanError.treeTooLarge) {
+        try scanner.scan(lease(fixture))
+    }
+    #expect(try fixture.openDescriptorCount() == 0)
+}
+
+@Test func aLeasedLinkIsResolvedOnce() throws {
+    let fixture = try FixtureTree()
+    defer { fixture.remove() }
+    try fixture.directory("target")
+    try fixture.file("target/file", size: 10)
+    try fixture.symbolicLink("link", to: "target")
+
+    let tree = try scanner().scan(lease(fixture, "link"))
+
+    #expect(tree.rootPath == fixture.path("target"))
+    #expect(tree.name(of: tree.root) == "target")
+    try expectSameAsFts(tree, fixture.path("target"))
+}
+
+@Test func aRootNameStartingWithACombiningMarkIsKept() throws {
+    let fixture = try FixtureTree()
+    defer { fixture.remove() }
+    let name = "\u{0301}accent"
+    try fixture.directory(name)
+
+    let tree = try scanner().scan(lease(fixture, name))
+
+    #expect(Array(tree.name(of: tree.root).utf8) == Array(name.utf8))
+}
+
+/// Sistemin salt okunur bir firmlink'i; ev klasörüne dokunmaz.
+/// A read-only system firmlink; the home folder is not touched.
+@Test func aFirmlinkTakesTheIdentityOfItsTarget() throws {
+    let tree = try scanner().scan(
+        .forTesting(directory: URL(filePath: "/usr/libexec", directoryHint: .isDirectory)))
+
+    let cups = try #require(tree.children(of: tree.root).first { tree.name(of: $0) == "cups" })
+    var status = stat()
+    #expect(lstat("/usr/libexec/cups", &status) == 0)
+    #expect(tree.flags(of: cups).isSuperset(of: [.directory, .firmlink]))
+    #expect(tree.flags(of: cups).isDisjoint(with: [.mountPoint, .readFailed]))
+    #expect(tree.identity(of: cups).inode == status.st_ino)
+    #expect(tree.identity(of: cups).device == status.st_dev)
+    #expect(!tree.children(of: cups).isEmpty)
+}
+
 @Test func turningDownloadsOffTakesEffect() {
     #expect(DatalessPolicy.disableDownloads())
     #expect(DatalessPolicy.downloadsAreDisabled)
@@ -264,7 +355,7 @@ private func expectSameAsFts(
 
     let tree = try scanner().scan(lease(fixture, "locked"))
 
-    #expect(tree.flags(of: tree.root) == [.directory, .permissionDenied])
+    #expect(tree.flags(of: tree.root) == [.directory, .permissionDenied, .sizeIsLowerBound])
     #expect(tree.children(of: tree.root).isEmpty)
     #expect(tree.name(of: tree.root) == "locked")
 }
@@ -287,7 +378,7 @@ private func expectSameAsFts(
     let tree = try scanner.scan(lease(fixture, "scanned"))
 
     let victim = try #require(node("victim", in: tree))
-    #expect(tree.flags(of: victim) == [.directory, .readFailed])
+    #expect(tree.flags(of: victim) == [.directory, .readFailed, .sizeIsLowerBound])
     #expect(tree.children(of: victim).isEmpty)
 }
 
@@ -309,46 +400,117 @@ private func expectSameAsFts(
     let tree = try scanner.scan(lease(fixture, "scanned"))
 
     let victim = try #require(node("victim", in: tree))
-    #expect(tree.flags(of: victim) == [.directory, .readFailed])
+    #expect(tree.flags(of: victim) == [.directory, .readFailed, .sizeIsLowerBound])
     #expect(tree.children(of: victim).isEmpty)
 }
 
-/// `scanned/outer/middle/inner` ve taramanın dışında bir `elsewhere` klasörü.
-/// `scanned/outer/middle/inner` and a folder `elsewhere` outside the scan.
-private func movableFixture() throws -> FixtureTree {
+/// `scanned/outer` altında üç `middle-x/inner-x/file` dalı ve taramanın dışında `elsewhere`.
+/// Three `middle-x/inner-x/file` branches under `scanned/outer`, and `elsewhere` outside.
+private func branchingFixture() throws -> FixtureTree {
     let fixture = try FixtureTree()
     try fixture.directory("elsewhere")
     try fixture.directory("scanned")
     try fixture.directory("scanned/outer")
-    try fixture.directory("scanned/outer/middle")
-    try fixture.directory("scanned/outer/middle/inner")
-    try fixture.file("scanned/outer/middle/inner/file", size: 10)
+    for branch in ["a", "b", "c"] {
+        try fixture.directory("scanned/outer/middle-\(branch)")
+        try fixture.directory("scanned/outer/middle-\(branch)/inner-\(branch)")
+        try fixture.file("scanned/outer/middle-\(branch)/inner-\(branch)/file", size: 10)
+    }
     return fixture
 }
 
-@Test func aParentThatDotDotMissesIsFoundByName() throws {
-    let fixture = try movableFixture()
-    defer { fixture.remove() }
+/// İlk `inner-x` listelendiğinde, hangisiyse onun `middle-x` klasörüyle çağrılır.
+/// Called once, when the first `inner-x` is listed, with the name of its `middle-x`.
+private func atFirstInner(_ action: @escaping @Sendable (String) -> Void) -> TreeScanner {
+    let done = Mutex(false)
     var scanner = scanner()
     scanner.openDirectoryLimit = 1
-    scanner.didList = { [root = fixture.root] name in
-        // `middle/..` artık `outer` değildir / `middle/..` is no longer `outer`
-        if name == "inner" {
-            rename(root + "/scanned/outer/middle", root + "/elsewhere/middle")
+    scanner.didList = { name in
+        let isFirst = done.withLock { done in
+            guard !done, name.hasPrefix("inner-") else {
+                return false
+            }
+            done = true
+            return true
         }
+        if isFirst {
+            action("middle-" + name.suffix(1))
+        }
+    }
+    return scanner
+}
+
+@Test func closedParentsAreReopenedForTheirOtherFolders() throws {
+    let fixture = try FixtureTree()
+    defer { fixture.remove() }
+    var level = [""]
+    for depth in 0..<3 {
+        level = level.flatMap { parent in
+            (0..<3).map { parent + "f\(depth)\($0)/" }
+        }
+        for folder in level {
+            try fixture.directory(String(folder.dropLast()))
+            try fixture.file(folder + "file", size: 100 * (depth + 1))
+        }
+    }
+
+    for limit in [1, 2] {
+        var scanner = scanner()
+        scanner.openDirectoryLimit = limit
+        let tree = try scanner.scan(lease(fixture))
+
+        try expectSameAsFts(tree, fixture.root)
+        #expect(tree.flags(of: tree.root) == .directory)
+        #expect(try fixture.openDescriptorCount() == 0)
+    }
+}
+
+@Test func aParentThatDotDotMissesIsFoundByName() throws {
+    let fixture = try branchingFixture()
+    defer { fixture.remove() }
+    let scanner = atFirstInner { [root = fixture.root] middle in
+        // `middle-x/..` artık `outer` değildir / `middle-x/..` is no longer `outer`
+        rename(root + "/scanned/outer/" + middle, root + "/elsewhere/" + middle)
     }
 
     let tree = try scanner.scan(lease(fixture, "scanned"))
 
     let found = nodes(of: tree)
-    #expect(found.count == 5)
-    #expect(found.values.allSatisfy { tree.flags(of: $0).isDisjoint(with: .unreadable) })
+    #expect(found.count == 11)
+    #expect(found.values.allSatisfy { !tree.flags(of: $0).contains(.sizeIsLowerBound) })
+    #expect(tree.sizes(of: tree.root).logical == 30)
     #expect(try fixture.openDescriptorCount() == 0)
 }
 
-@Test func aParentThatCannotBeReopenedIsMarked() throws {
-    let fixture = try movableFixture()
+@Test func foldersSkippedUnderALostParentAreMarked() throws {
+    let fixture = try branchingFixture()
     defer { fixture.remove() }
+    let scanner = atFirstInner { [root = fixture.root] middle in
+        rename(root + "/scanned/outer/" + middle, root + "/elsewhere/" + middle)
+        rename(root + "/scanned/outer", root + "/elsewhere/outer")
+    }
+
+    let tree = try scanner.scan(lease(fixture, "scanned"))
+
+    let outer = try #require(node("outer", in: tree))
+    #expect(tree.flags(of: outer) == [.directory, .readFailed, .sizeIsLowerBound])
+    let skipped = tree.children(of: outer).filter { tree.children(of: $0).isEmpty }
+    #expect(skipped.count == 2)
+    for folder in skipped {
+        #expect(tree.flags(of: folder) == [.directory, .readFailed, .sizeIsLowerBound])
+    }
+    #expect(tree.sizes(of: tree.root).logical == 10)
+    #expect(try fixture.openDescriptorCount() == 0)
+}
+
+@Test func aLostParentWithNothingLeftIsNotMarked() throws {
+    let fixture = try FixtureTree()
+    defer { fixture.remove() }
+    for folder in ["elsewhere", "scanned", "scanned/outer", "scanned/outer/middle"] {
+        try fixture.directory(folder)
+    }
+    try fixture.directory("scanned/outer/middle/inner")
+    try fixture.file("scanned/outer/middle/inner/file", size: 10)
     var scanner = scanner()
     scanner.openDirectoryLimit = 1
     scanner.didList = { [root = fixture.root] name in
@@ -360,9 +522,9 @@ private func movableFixture() throws -> FixtureTree {
 
     let tree = try scanner.scan(lease(fixture, "scanned"))
 
-    let outer = try #require(node("outer", in: tree))
-    #expect(tree.flags(of: outer) == [.directory, .readFailed])
-    #expect(tree.sizes(of: tree.root).logical == 10)
+    let found = nodes(of: tree)
+    #expect(found.count == 5)
+    #expect(found.values.allSatisfy { !tree.flags(of: $0).contains(.sizeIsLowerBound) })
     #expect(try fixture.openDescriptorCount() == 0)
 }
 
@@ -380,6 +542,9 @@ private func movableFixture() throws -> FixtureTree {
 
     let volume = try #require(node("volume", in: tree))
     #expect(tree.flags(of: volume) == [.directory, .mountPoint])
+    // Kimlik örtülen klasöründür, bağlı birimin değil
+    // The identity is that of the covered folder, not of the mounted volume
+    #expect(tree.identity(of: volume).device == tree.identity(of: tree.root).device)
     #expect(tree.children(of: volume).isEmpty)
     #expect(tree.sizes(of: tree.root).logical == 10)
 

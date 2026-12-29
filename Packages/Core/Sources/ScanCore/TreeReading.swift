@@ -3,7 +3,9 @@
 public struct NodeID: Hashable, Sendable {
     package let index: UInt32
 
-    package init(index: UInt32) {
+    /// `TreeReading` uygulayan sahte ağaçlar için de açıktır
+    /// Public so that stand-in trees can conform to `TreeReading` too
+    public init(index: UInt32) {
         self.index = index
     }
 }
@@ -46,6 +48,14 @@ public struct NodeFlags: OptionSet, Hashable, Sendable {
     /// Bu Mac'te değil (iCloud); indirilmedi / Not on this Mac (iCloud); nothing was downloaded
     public static let notLocal = NodeFlags(rawValue: 1 << 7)
     public static let mayShareBlocks = NodeFlags(rawValue: 1 << 8)
+    /// Klasör, dosya ya da sembolik bağ değil (FIFO, soket, aygıt) ya da türü bilinmiyor
+    /// Not a folder, file or symbolic link (FIFO, socket, device), or of unknown type
+    public static let special = NodeFlags(rawValue: 1 << 9)
+    /// Öğenin ya da altındaki bir şeyin boyutu eksik: toplam bir alt sınırdır. Bağlama
+    /// noktaları sayılmaz. Ağacı saran katman düğüm çıkarırsa kendisi yeniden hesaplar.
+    /// The size of the item or of something below it is missing: the total is a lower bound.
+    /// Mount points do not count. A wrapper that removes nodes has to work it out again.
+    public static let sizeIsLowerBound = NodeFlags(rawValue: 1 << 10)
 
     /// Klasörün içeriği eksik olabilir / The contents of a folder may be incomplete
     public static let unreadable: NodeFlags = [.permissionDenied, .privacyDenied, .readFailed]
@@ -71,20 +81,42 @@ public struct FileTime: Hashable, Sendable {
     }
 }
 
-/// Bir öğenin daha sonra aynı öğe olup olmadığını denetlemeye yeten alanlar. exFAT ve FAT'te
-/// kalıcı kimlik yoktur: boş dosyanın inode'u ve klasörün zamanı `lstat`'tan farklı olabilir.
-/// What is needed to later check that an item is still the same one. exFAT and FAT have no
-/// persistent ids: an empty file's inode and a folder's time may differ from `lstat`.
+public enum NodeKind: Hashable, Sendable {
+    case folder, file, symbolicLink
+    /// Başka bir tür ya da bilinmiyor / Another type, or unknown
+    case other
+}
+
+/// Bir öğenin daha sonra aynı öğe olup olmadığını denetlemeye yeten alanlar. Ağacı saran
+/// katman boyutları değiştirse de bunu olduğu gibi aktarır.
+///
+/// `lstat`'tan farklı olabileceği iki yer: bağlama noktası, örttüğü klasörün kimliğini taşır;
+/// exFAT ve FAT'te kalıcı kimlik yoktur, boş dosyanın inode'u ve klasörün zamanı değişebilir.
+///
+/// What is needed to later check that an item is still the same one. A wrapper passes it on
+/// unchanged, even where it changes sizes.
+///
+/// It can differ from `lstat` in two places: a mount point carries the identity of the folder it
+/// covers; exFAT and FAT have no persistent ids, so an empty file's inode and a folder's time
+/// may differ.
 public struct NodeIdentity: Hashable, Sendable {
     /// `st_dev`
     public let device: Int32
     public let inode: UInt64
     public let modificationTime: FileTime
+    public let kind: NodeKind
+    /// Tarama anındaki `st_size`; klasörde sıfır / `st_size` at scan time; zero for a folder
+    public let dataLength: UInt64
 
-    public init(device: Int32, inode: UInt64, modificationTime: FileTime) {
+    public init(
+        device: Int32, inode: UInt64, modificationTime: FileTime, kind: NodeKind,
+        dataLength: UInt64
+    ) {
         self.device = device
         self.inode = inode
         self.modificationTime = modificationTime
+        self.kind = kind
+        self.dataLength = dataLength
     }
 }
 

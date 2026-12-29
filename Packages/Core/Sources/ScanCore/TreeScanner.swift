@@ -28,10 +28,17 @@ public struct TreeScanner: Sendable {
             throw .downloadPolicyNotInEffect
         }
         let path = try Self.path(of: lease)
-        let name = path == "/" ? path : String(path.split(separator: "/").last ?? "/")
+        // Bayt üzerinde bölünür: birleştirici işaretle başlayan ad `/` ile tek harf sayılır
+        // Split on bytes: a name starting with a combining mark merges with `/` as a character
+        let name =
+            path.utf8.split(separator: UInt8(ascii: "/")).last.map {
+                String(decoding: $0, as: UTF8.self)
+            } ?? path
 
         var status = stat()
-        let descriptor = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NONBLOCK)
+        let descriptor = Self.retryingInterrupted {
+            open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NONBLOCK)
+        }
         if descriptor < 0 {
             // Kök okunamıyorsa sonuç tek düğümlü, işaretli bir ağaçtır
             // An unreadable root gives a marked tree of one node
@@ -63,9 +70,20 @@ public struct TreeScanner: Sendable {
                 rootPath: path, rootName: Array(name.utf8), root: root,
                 nameStoreLimit: nameStoreLimit))
         try walk.run(from: descriptor)
-        return walk.builder.finish()
+        return walk.finish()
     }
 
+    fileprivate static func retryingInterrupted(_ call: () -> Int32) -> Int32 {
+        while true {
+            let result = call()
+            if result >= 0 || errno != EINTR {
+                return result
+            }
+        }
+    }
+
+    /// Kiralanan konumun sembolik bağsız yolu; ağacın kimlikleri bu yolla uyuşur.
+    /// The path of the leased location free of symbolic links, so the identities match it.
     private static func path(of lease: AccessLease) throws(ScanError) -> String {
         let url: URL
         do {
@@ -74,6 +92,11 @@ public struct TreeScanner: Sendable {
             throw .accessReleased
         }
         var path = url.path(percentEncoded: false)
+        // Başarısızsa hatayı `open` bildirir / If it fails, `open` reports the error
+        if let resolved = realpath(path, nil) {
+            defer { free(resolved) }
+            return String(cString: resolved)
+        }
         while path.count > 1, path.hasSuffix("/") {
             path.removeLast()
         }
@@ -110,12 +133,14 @@ public struct TreeScanner: Sendable {
         var node = NewNode(device: entry.device ?? parentDevice)
         node.inode = entry.inode ?? 0
         node.modificationTime = entry.modificationTime ?? node.modificationTime
-        // `sys/vnode.h` içindeki `VDIR` ve `VLNK` / `VDIR` and `VLNK` of `sys/vnode.h`
+        // `sys/vnode.h`: `VREG` 1, `VDIR` 2, `VLNK` 5
         let isDirectory = entry.objectType == 2
         if isDirectory {
             node.flags.insert(.directory)
         } else if entry.objectType == 5 {
             node.flags.insert(.symbolicLink)
+        } else if entry.objectType != 1 {
+            node.flags.insert(.special)
         }
         if entry.errorCode != 0 {
             node.flags.formUnion(flags(forError: entry.errorCode))
@@ -215,12 +240,20 @@ private struct Walk {
         }
     }
 
+    consuming func finish() -> ScanTree {
+        builder.finish()
+    }
+
+    private func isFolderToRead(_ node: UInt32) -> Bool {
+        let flags = builder.flags(of: node)
+        return flags.contains(.directory)
+            && flags.isDisjoint(with: [.mountPoint, .notLocal, .symbolicLink, .unreadable])
+    }
+
     private mutating func nextFolder(in index: Int) -> UInt32? {
-        let skipped: NodeFlags = [.mountPoint, .notLocal, .symbolicLink, .unreadable]
         while let child = frames[index].pending.first {
             frames[index].pending.removeFirst()
-            let flags = builder.flags(of: child)
-            if flags.contains(.directory), flags.isDisjoint(with: skipped) {
+            if isFolderToRead(child) {
                 return child
             }
         }
@@ -254,22 +287,37 @@ private struct Walk {
             return
         }
         firstOpen = parent
-        if let descriptor = try reopen(parent, child: finished.descriptor) {
+        let unvisited = frames[parent].pending.filter(isFolderToRead)
+        if let descriptor = try reopen(
+            parent, child: finished.descriptor, fromRoot: !unvisited.isEmpty)
+        {
             frames[parent].descriptor = descriptor
-        } else {
+        } else if !unvisited.isEmpty {
+            // Girilemeyen alt klasörler boş görünmesin
+            // The folders that will not be entered must not look empty
             builder.add(flags: .readFailed, to: frames[parent].node)
+            for folder in unvisited {
+                builder.add(flags: .readFailed, to: folder)
+            }
             frames[parent].pending = 0..<0
         }
     }
 
-    /// Önce `..`; tutmazsa (klasör taşınmışsa) kökten adlarla yeniden yürünür.
-    /// `..` first; if that does not match (the folder moved), walk down again from the root.
-    private mutating func reopen(_ depth: Int, child: Int32) throws(ScanError) -> Int32? {
+    /// Önce `..`; tutmazsa (klasör taşınmışsa) ve okunacak klasör kaldıysa kökten adlarla
+    /// yeniden yürünür.
+    /// `..` first; if that does not match (the folder moved) and folders are left to read, walk
+    /// down again from the root.
+    private mutating func reopen(
+        _ depth: Int, child: Int32, fromRoot: Bool
+    ) throws(ScanError) -> Int32? {
         if child >= 0,
             let descriptor = try openFolder(
                 frames[depth].node, in: child, name: [UInt8(ascii: "."), UInt8(ascii: ".")])
         {
             return descriptor
+        }
+        guard fromRoot else {
+            return nil
         }
         var current = frames[0].descriptor
         for level in 1...depth {
@@ -302,8 +350,9 @@ private struct Walk {
         _ node: UInt32, in parent: Int32, name: [UInt8], firstVisit: Bool = false
     ) throws(ScanError) -> Int32? {
         let terminated = name.map { CChar(bitPattern: $0) } + [0]
-        let descriptor = openat(
-            parent, terminated, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+        let descriptor = TreeScanner.retryingInterrupted {
+            openat(parent, terminated, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+        }
         guard descriptor >= 0 else {
             let code = errno
             try checkResources(code)

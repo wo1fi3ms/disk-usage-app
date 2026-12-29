@@ -31,11 +31,14 @@ The children of a folder are adjacent in the node array. Full paths are not stor
 
 Code outside the tree's construction reads it through `TreeReading` (children, parent, name, sizes, flags, identity, path), so that a later layer can wrap a tree and change what is seen.
 
+A node's identity is its device, inode, modification time, kind (folder, file, symbolic link or other) and data length at scan time. A wrapper passes it on unchanged even where it changes sizes.
+
 Sizes:
 
 - **Allocated** is the space on disk, all forks. A folder's total includes its own blocks, which are zero on APFS and HFS+ but not on exFAT and FAT.
 - **Logical** is the length of the data fork (`st_size`) of everything that is not a folder.
 - Every hard link and every APFS clone is counted at its full size for now.
+- A node whose size, or the size of something below it, could not be read is flagged as a lower bound. Mount points do not count towards that.
 - Totals stop at the largest value instead of overflowing.
 
 ## Directory reader
@@ -45,12 +48,16 @@ Sizes:
 - It does not start unless downloading of dataless (iCloud) files is turned off for the process (`DatalessPolicy`), and it never opens a file. `EDEADLK` and dataless items are marked as not local.
 - Symbolic links are not followed. Mount points and automount triggers are not crossed.
 - Each folder is opened by name from its parent's descriptor, without following links, and checked to be the item seen in the listing. There is no recursion and no path is built, so trees deeper than `PATH_MAX` work. Only the deepest few folders stay open.
-- A folder that cannot be read is marked in the tree (`EACCES` and `EPERM` separately) and the scan goes on. Running out of memory or descriptors stops it.
+- A folder that cannot be read is marked in the tree (`EACCES` and `EPERM` separately) and the scan goes on, as are folders that can no longer be reached because the tree moved during the scan. Running out of memory or descriptors stops it.
+- The scanned location is resolved to a path free of symbolic links once, before it is opened.
 - Firmlinked folders are entered and take the identity of their target.
 - Where the bulk call returns no allocated size (FAT), it is read per file.
 - A file system without `getattrlistbulk` gives an "unsupported" error.
 
-exFAT and FAT have no persistent ids, so there the recorded inode of an empty file and the modification time of a folder can differ from what `lstat` reports later.
+The recorded identity can differ from what `lstat` reports in two places:
+
+- A mount point carries the identity of the folder it covers, not of the mounted volume.
+- exFAT and FAT have no persistent ids, so there the inode of an empty file and the modification time of a folder can differ.
 
 ## Planned modules
 

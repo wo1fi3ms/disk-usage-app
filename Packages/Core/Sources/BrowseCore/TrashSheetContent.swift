@@ -47,8 +47,18 @@ public struct TrashConfirmation: Sendable {
     public struct Blocked: Identifiable, Sendable {
         public let item: TrashItem
         public let reason: BlockReason
+        /// İçindeki seçili ve engelli öğenin adı; klasör bu yüzden yerinde bırakılır. `reason`
+        /// o öğenin nedenidir.
+        /// The name of a selected item inside it that is blocked; the folder is left in place for
+        /// that. `reason` is the reason of that item.
+        public var holding: String?
 
         public var id: NodeID { item.node }
+
+        /// Gösterilecek neden / The reason to show
+        public var phrase: Phrase {
+            holding.map(Phrase.leftForWhatItHolds) ?? reason.phrase
+        }
     }
 
     public let movable: [Movable]
@@ -73,8 +83,15 @@ public struct TrashResult: Sendable {
     public struct Entry: Identifiable, Sendable {
         public let item: TrashItem
         public let outcome: TrashOutcome
+        /// `TrashConfirmation.Blocked.holding` gibi / As `TrashConfirmation.Blocked.holding`
+        public var holding: String?
 
         public var id: NodeID { item.node }
+
+        /// Sonuca yazılacak nedenler / The reasons to write into the result
+        public var phrases: [Phrase] {
+            holding.map { [.leftForWhatItHolds($0)] } ?? outcome.phrases
+        }
 
         public enum Status: Sendable {
             case moved, notMoved

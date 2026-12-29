@@ -51,6 +51,16 @@ public final class TrashFlow {
         if case .moving = phase { true } else { false }
     }
 
+    /// Taşıma sürerken ve belirsiz bir sonuç henüz kapatılmamışken uygulamadan çıkılmaz
+    /// The app is not quit while a move runs, nor with an unclear result still open
+    public var blocksQuit: Bool {
+        switch phase {
+        case .moving: true
+        case .finished(let result): !result.entries(.unclear).isEmpty
+        case .idle, .reviewing, .confirming: false
+        }
+    }
+
     /// Öğeleri inceler ve onaya sunar; hiçbir şey taşımaz
     /// Reviews the items and puts them up for confirmation; moves nothing
     package func review(_ nodes: [NodeID], of browser: BrowserModel, lease: AccessLease) {
@@ -80,11 +90,35 @@ public final class TrashFlow {
                 }
                 folders.insert(review.node)
             }
+            // Engellenen seçili bir öğe, klasörüyle birlikte de taşınmaz. Bir paketin içi
+            // olmak bunun dışındadır: yapılacak iş zaten paketin tamamını taşımaktır.
+            // A selected item that is blocked does not go with its folder either. Being inside a
+            // package is the exception: moving the whole package is what is advised for it.
+            var holding: [NodeID: (name: String, reason: BlockReason)] = [:]
+            for review in reviews {
+                guard case .blocked(let reason) = review.verdict, reason != .insidePackage,
+                    let item = items[review.node]
+                else {
+                    continue
+                }
+                var current = review.node
+                while let parent = tree.parent(of: current) {
+                    if folders.contains(parent), holding[parent] == nil {
+                        holding[parent] = (item.name, reason)
+                    }
+                    current = parent
+                }
+            }
+            folders.subtract(holding.keys)
             var movable: [TrashConfirmation.Movable] = []
             var blocked: [TrashConfirmation.Blocked] = []
             var enclosed: [TrashItem] = []
             for review in reviews {
                 guard let item = items[review.node] else {
+                    continue
+                }
+                if let held = holding[review.node] {
+                    blocked.append(.init(item: item, reason: held.reason, holding: held.name))
                     continue
                 }
                 if tree.isEnclosed(review.node, in: folders) {
@@ -154,7 +188,11 @@ public final class TrashFlow {
         // The task holds the flow and nothing cancels it, so the result is not lost
         work = Task {
             let report = await offMain { service.move(items, lease: lease) }
-            browser.remove(report.movedNodes)
+            let moved = report.movedNodes
+            let tree = browser.tree
+            if let removal = await offMain({ BrowserModel.removal(of: moved, from: tree) }) {
+                browser.apply(removal)
+            }
             phase = .finished(Self.result(of: report, confirmation))
             self.context = nil
             ProcessInfo.processInfo.enableSuddenTermination()
@@ -174,7 +212,8 @@ public final class TrashFlow {
                 outcome: outcomes[entry.item.node] ?? .uncertain(lastKnown: nil))
         }
         let refused = confirmation.blocked.map {
-            TrashResult.Entry(item: $0.item, outcome: .notMoved(.blocked($0.reason)))
+            TrashResult.Entry(
+                item: $0.item, outcome: .notMoved(.blocked($0.reason)), holding: $0.holding)
         }
         // Ne olduğu bilinmeyenler başta: uzun listede gözden kaçmasın
         // What is unclear comes first, so that a long list cannot hide it

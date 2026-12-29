@@ -25,8 +25,9 @@ struct RootView: View {
                 }
             }
             .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
-                // Tarama sürerken bırakılan alınmaz / Nothing is taken while a scan runs
-                guard !session.isScanning else {
+                // Tarama ya da taşıma sürerken bırakılan alınmaz
+                // Nothing is taken while a scan or a move is on
+                guard session.canChooseLocation else {
                     return false
                 }
                 // Okuma bırakma sürerken başlar / Loading starts while the drop is still there
@@ -82,7 +83,7 @@ struct RootView: View {
                 rescan: session.canRescan ? { session.rescan() } : nil,
                 withdrawChoice: session.isLookingAtChoice ? { session.cancel() } : nil,
                 trash: TrashCommand(
-                    refusal: session.trashRefusal, ask: { session.requestTrash() }),
+                    refusal: { session.trashRefusal }, ask: { session.requestTrash() }),
                 openTrash: openTrash
             )
             // Yeni sonuç yeni bir liste ister / A new result needs a new list

@@ -49,18 +49,18 @@
         }
       }
     },
-    "%@ moved to the Trash, not emptied yet: no space has been freed" : {
+    "%@ moved to the Trash since this scan. Space is freed only when the Trash is emptied." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ moved to the Trash, not emptied yet: no space has been freed"
+            "value" : "%@ moved to the Trash since this scan. Space is freed only when the Trash is emptied."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ Çöp Sepeti'ne taşındı, sepet boşaltılmadı: henüz yer açılmadı"
+            "value" : "Bu taramadan beri %@ Çöp Sepeti'ne taşındı. Yer yalnızca Çöp Sepeti boşaltılınca açılır."
           }
         }
       }
@@ -1442,19 +1442,18 @@
         }
       }
     },
-    "It holds a protected folder of the system: %@" : {
-      "extractionState" : "manual",
+    "It holds a protected folder: %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It holds a protected folder of the system: %@"
+            "value" : "It holds a protected folder: %@"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sistemin korunan bir klasörünü içeriyor: %@"
+            "value" : "Korunan bir klasör içeriyor: %@"
           }
         }
       }
@@ -1697,6 +1696,22 @@
         }
       }
     },
+    "It is left in place because a selected item inside it cannot be moved: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is left in place because a selected item inside it cannot be moved: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçindeki seçili bir öğe taşınamadığı için yerinde bırakılıyor: %@"
+          }
+        }
+      }
+    },
     "It is locked. Unlock it in Finder first." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1867,36 +1882,34 @@
         }
       }
     },
-    "It is shared with other people." : {
-      "extractionState" : "manual",
+    "It, or something in it, is shared with other people." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It is shared with other people."
+            "value" : "It, or something in it, is shared with other people."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Başka kişilerle paylaşılıyor."
+            "value" : "Kendisi ya da içindeki bir şey başka kişilerle paylaşılıyor."
           }
         }
       }
     },
-    "It is synced: it is also removed from your other devices and from people you share it with." : {
-      "extractionState" : "manual",
+    "It, or something in it, is synced or may be: moving it can also remove it from your other devices and from people you share it with." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It is synced: it is also removed from your other devices and from people you share it with."
+            "value" : "It, or something in it, is synced or may be: moving it can also remove it from your other devices and from people you share it with."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eşzamanlanıyor: diğer aygıtlarınızdan ve paylaştığınız kişilerden de kaldırılır."
+            "value" : "Kendisi ya da içindeki bir şey eşzamanlanıyor olabilir: taşımak onu diğer aygıtlarınızdan ve paylaştığınız kişilerden de kaldırabilir."
           }
         }
       }

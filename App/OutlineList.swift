@@ -312,6 +312,10 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
     }
 
     private func rebuild() {
+        // Tablo öğeleri tutmaz; yeniden yüklenene dek eskiler yaşamalı
+        // The table does not retain its items; the old ones must live until it has reloaded
+        let old = items
+        defer { withExtendedLifetime(old) {} }
         items = [:]
         children = [:]
         pages = [:]
@@ -418,7 +422,7 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
             keyEquivalent: "\u{8}")
         move.keyEquivalentModifierMask = .command
         move.target = self
-        let refusal = trash.refusal
+        let refusal = trash.refusal()
         move.isEnabled = refusal == nil
         move.subtitle = refusal?.phrase.map(Texts.phrase)
         menu.addItem(move)

@@ -44,7 +44,7 @@ extension BlockReason {
         case .containsMountPoint(let path):
             Phrase("Another volume is attached inside it: %@", displayName(path))
         case .containsProtectedFolder(let path):
-            Phrase("It holds a protected folder of the system: %@", displayName(path))
+            Phrase("It holds a protected folder: %@", displayName(path))
         case .containsThisApplication: Phrase("It holds this application.")
         case .containsLinkedFolder(let path):
             Phrase("It holds a folder that has more than one path: %@", displayName(path))
@@ -90,9 +90,9 @@ extension Concern.Kind {
         switch self {
         case .synced:
             Phrase(
-                "It is synced: it is also removed from your other devices and from people you share it with."
+                "It, or something in it, is synced or may be: moving it can also remove it from your other devices and from people you share it with."
             )
-        case .sharedWithOthers: Phrase("It is shared with other people.")
+        case .sharedWithOthers: Phrase("It, or something in it, is shared with other people.")
         case .photoLibrary: Phrase("It may hold all your photos and videos.")
         case .runningApplication: Phrase("An application in it is running.")
         case .backup: Phrase("It is a backup, or part of one.")
@@ -177,5 +177,13 @@ extension TrashOutcome {
                     [Phrase("Last known place: %@", $0.path(percentEncoded: false))]
                 } ?? [])
         }
+    }
+}
+
+extension Phrase {
+    /// İçindeki engelli öğe yüzünden yerinde bırakılan klasör
+    /// A folder left in place because of a blocked item inside it
+    static func leftForWhatItHolds(_ name: String) -> Phrase {
+        Phrase("It is left in place because a selected item inside it cannot be moved: %@", name)
     }
 }

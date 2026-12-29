@@ -442,8 +442,64 @@ func anUnclearOrChangedItemAsksForANewScan(_ outcome: TrashOutcome) async throws
     gate.open()
     await harness.session.trash.work?.value
     #expect(harness.result?.entries(.notMoved).count == 1)
+    // Yeni tarama sunulamaz; istense de sonuç kapanmaz
+    // No new scan can be offered; asked for all the same, the result does not close
+    #expect(!harness.session.canFollowUpTrash)
+    harness.session.rescanAfterTrash()
+    harness.session.reviewTrashAgain()
+    #expect(harness.result != nil)
     harness.session.trash.dismiss()
     #expect(harness.isIdle)
+}
+
+// MARK: Engellenen öğe ve çıkış / Blocked items and quitting
+
+@MainActor
+@Test func aFolderHoldingABlockedSelectedItemStays() async throws {
+    let harness = try await Harness(verdict: { path in
+        path.hasSuffix("orchard.mov") ? .blocked(.notOwned) : .allowed
+    })
+    try harness.select("Projects", "Projects/orchard.mov", "notes.txt")
+    let confirmation = try await harness.review()
+    #expect(confirmation.movable.map(\.item.name) == ["notes.txt"])
+    #expect(confirmation.enclosed.isEmpty)
+    #expect(Set(confirmation.blocked.map(\.item.name)) == ["Projects", "orchard.mov"])
+    #expect(
+        confirmation.blocked.first { $0.item.name == "Projects" }?.holding == "orchard.mov")
+    let result = try await harness.confirmAndWait()
+    #expect(harness.service.requestedPaths == [harness.path("notes.txt")])
+    #expect(result.entries(.notMoved).count == 2)
+}
+
+@MainActor
+@Test func beingInsideAPackageDoesNotHoldTheFolderBack() async throws {
+    let harness = try await Harness(verdict: { path in
+        path.hasSuffix("orchard.mov") ? .blocked(.insidePackage) : .allowed
+    })
+    try harness.select("Projects", "Projects/orchard.mov")
+    let confirmation = try await harness.review()
+    #expect(confirmation.movable.map(\.item.name) == ["Projects"])
+    #expect(confirmation.blocked.isEmpty)
+}
+
+@MainActor
+@Test func theAppIsNotQuitDuringAMoveOrOverAnUnclearResult() async throws {
+    let gate = Gate()
+    let harness = try await Harness(outcome: { _ in
+        gate.wait()
+        return .uncertain(lastKnown: nil)
+    })
+    try harness.select("notes.txt")
+    _ = try await harness.review()
+    #expect(!harness.session.trash.blocksQuit)
+    harness.session.trash.confirm()
+    #expect(await eventually { gate.isEntered })
+    #expect(harness.session.trash.blocksQuit)
+    gate.open()
+    await harness.session.trash.work?.value
+    #expect(harness.session.trash.blocksQuit)
+    harness.session.trash.dismiss()
+    #expect(!harness.session.trash.blocksQuit)
 }
 
 // MARK: Seçim / Selection
@@ -610,4 +666,11 @@ func anUnclearOrChangedItemAsksForANewScan(_ outcome: TrashOutcome) async throws
     // Öteki adlar diskte durur (gerçek taşımada Çöp Sepeti'nde), yani yine bir şey vaat edilmez
     // The other names are still on disk (in the Trash after a real move): still no promise
     #expect(second.freedAtLeast == 0)
+
+    // Elden ele geçen boyut taşınan toplamda bir kez sayılır
+    // A size handed from name to name is counted once in the moved total
+    _ = try await harness.confirmAndWait()
+    #expect(harness.browser.movedCount == 2)
+    #expect(harness.browser.movedSize == total - harness.rootSize)
+    #expect(harness.browser.movedSize == before.a)
 }

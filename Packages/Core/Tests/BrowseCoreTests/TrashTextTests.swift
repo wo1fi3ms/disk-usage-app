@@ -94,7 +94,7 @@ private let refusals: [TrashRefusal] = [
         blockReasons.map(\.phrase) + failures.map(\.phrase) + moveFailures.map(\.phrase)
         + obstacles.map(\.phrase) + notMovedReasons.map(\.phrase)
         + Concern.Kind.allCases.map(\.phrase) + outcomes.flatMap(\.phrases)
-        + refusals.compactMap(\.phrase)
+        + refusals.compactMap(\.phrase) + [.leftForWhatItHolds("a")]
     #expect(Concern.Kind.allCases.count == 12)
     for phrase in phrases {
         #expect(catalog.text(phrase.key, "en") != nil, "\(phrase.key)")

@@ -222,8 +222,19 @@ public final class SessionModel {
         trash.review(nodes, of: browser, lease: source.lease)
     }
 
+    /// Penceredeki "yeniden tara" ve "yeniden incele" iş görebilir mi: taranan konum hâlâ
+    /// ekrandaysa. Disk çıkarıldıysa sonuç kapatılmadan durur.
+    /// Whether "scan again" and "review again" in the sheet can do anything: with the scanned
+    /// location still on screen. With the disk ejected, the result stays until it is closed.
+    public var canFollowUpTrash: Bool {
+        if case .browsing = screen, source != nil, keptResult == nil { true } else { false }
+    }
+
     /// Onay ya da sonuç penceresinden yeni bir tarama / A new scan asked for from a sheet
     public func rescanAfterTrash() {
+        guard canFollowUpTrash, !trash.isMoving else {
+            return
+        }
         trash.cancel()
         trash.dismiss()
         rescan()

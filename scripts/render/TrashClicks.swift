@@ -15,10 +15,25 @@ extension Clicks {
             (0..<outline.numberOfRows).first { (outline.item(atRow: $0) as? OutlineItem)?.id == id }
                 ?? -1
         }
-        let listed = Array(browser.rows(of: folder).prefix(3))
+        // Grup satırı büyük öğelerin arasına düşebilir; yalnızca öğeler alınır
+        // The group row can fall between large items; only items are taken
+        let listed = Array(
+            browser.rows(of: folder).filter { if case .item = $0 { true } else { false } }
+                .prefix(3))
         let (first, second, third) = (listed[0], listed[1], listed[2])
         var asked = 0
-        coordinator.trash = TrashCommand(refusal: nil) { asked += 1 }
+        // Komut, uygulamadaki gibi seçimden canlı okunur
+        // The command reads the selection live, as in the app
+        coordinator.trash = TrashCommand(
+            refusal: { browser.selectionRefusal }, ask: { asked += 1 })
+
+        // Kök seçiliyken başka bir satıra sağ tık: komut o satıra göre açıktır
+        // A right click elsewhere with the root selected: the command is on for that row
+        browser.select(.item(browser.tree.root))
+        sync()
+        expect(
+            coordinator.menu(for: row(first))?.items.last?.isEnabled == true,
+            "the menu kept the refusal of the root")
 
         outline.selectRowIndexes([row(first), row(second)], byExtendingSelection: false)
         expect(browser.selectedRows == [first, second], "two rows are not selected in the model")
@@ -37,7 +52,7 @@ extension Clicks {
         expect(browser.selectedRows == [third], "a right click outside did not select the row")
         expect(menu?.items.count == 2, "the menu for one row lacks Show in Finder")
 
-        coordinator.trash = TrashCommand(refusal: .mountPoint)
+        coordinator.trash = TrashCommand(refusal: { .mountPoint })
         let refused = coordinator.menu(for: row(third))?.items.last
         expect(refused?.isEnabled == false, "a refused move is on in the menu")
         expect(refused?.subtitle?.isEmpty == false, "a refused move gives no reason")

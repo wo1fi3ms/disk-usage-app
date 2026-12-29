@@ -58,6 +58,9 @@ public final class BrowserModel {
     public private(set) var movedCount = 0
     public private(set) var movedSize: UInt64 = 0
     public private(set) var movedSizeIsLowerBound = false
+    /// Taranan ağacın toplamı; taşınan boyut bundan düşülerek bulunur
+    /// The total of the tree as scanned; what was moved is what is missing from it
+    @ObservationIgnored private let scannedSize: UInt64
     public private(set) var expanded: Set<NodeID>
     /// Açık klasörler ya da sayfalar değişince artar / Rises when open folders or pages change
     public private(set) var revision = 0
@@ -76,6 +79,7 @@ public final class BrowserModel {
         self.diskUse = diskUse
         self.viewOnly = viewOnly
         self.tree = tree
+        scannedSize = tree.sizes(of: tree.root).allocated
         self.rootName = rootName
         self.rootIsDisk = rootIsDisk
         self.unreadableFolderCount = unreadableFolderCount
@@ -533,23 +537,44 @@ public final class BrowserModel {
             isSizeUnknown: isSizeUnknown(flags: flags, size: size))
     }
 
+    /// Taşınanlar çıkmış ağaç ve ondan hesaplananlar
+    /// The tree without what was moved, and what is worked out from it
+    struct Removal: Sendable {
+        fileprivate let nodes: [NodeID]
+        fileprivate let tree: any RemovableTree
+        fileprivate let unreadableFolderCount: Int
+    }
+
+    /// Ağacı ana iş parçacığının dışında hazırlar: büyük bir klasörde uzun sürebilir
+    /// Makes the tree off the main thread: with a large folder it can take a while
+    nonisolated static func removal(of nodes: [NodeID], from tree: any TreeReading) -> Removal? {
+        guard !nodes.isEmpty, let removable = tree as? any RemovableTree else {
+            return nil
+        }
+        let after = removable.removing(nodes)
+        return Removal(
+            nodes: nodes, tree: after, unreadableFolderCount: unreadableFolders(in: after))
+    }
+
     /// Taşınanları ağaçtan çıkarır. Toplamlar ve seçim izler; disk rakamları taramanınki kalır.
     /// Takes what was moved out of the tree. Totals and selection follow; the disk figures stay
     /// those of the scan.
-    func remove(_ nodes: [NodeID]) {
-        guard !nodes.isEmpty, let removable = tree as? any RemovableTree else {
+    func apply(_ removal: Removal) {
+        guard let removable = tree as? any RemovableTree else {
             return
         }
-        let asked = Set(nodes)
+        let asked = Set(removal.nodes)
         let tops = asked.filter { removable.contains($0) && !tree.isEnclosed($0, in: asked) }
         for node in tops where node != tree.root {
             movedCount += 1
-            let (sum, overflow) = movedSize.addingReportingOverflow(tree.sizes(of: node).allocated)
-            movedSize = overflow ? .max : sum
             movedSizeIsLowerBound =
                 movedSizeIsLowerBound || tree.flags(of: node).contains(.sizeIsLowerBound)
         }
-        let after = removable.removing(nodes)
+        let after = removal.tree
+        // Sabit bağın ya da kopyanın boyutu kalana geçtiyse bir kez sayılır
+        // A size that passed on to a remaining hard link or copy is counted once
+        let remaining = after.sizes(of: after.root).allocated
+        movedSize = scannedSize > remaining ? scannedSize - remaining : 0
         // Seçim gittiyse ilk duran üst klasöre çıkar; ağaç değişmeden bulunur
         // A selection that went moves up to the first folder that stays
         var lead = selection
@@ -575,7 +600,16 @@ public final class BrowserModel {
         if !stays(lead), case .group(let folder) = lead {
             lead = .item(after.contains(folder) ? folder : after.root)
         }
-        let rows = selectedRows.filter(stays)
+        // Gruba düşüp görünmez olan satır seçili kalmaz; panelin izlediği satır kalır
+        // A row that fell into the group and is not seen does not stay selected; the one the
+        // panel follows does
+        func isListed(_ row: RowID) -> Bool {
+            guard case .item(let node) = row, let parent = after.parent(of: node) else {
+                return true
+            }
+            return self.rows(of: parent).contains(row)
+        }
+        let rows = selectedRows.filter { stays($0) && ($0 == lead || isListed($0)) }
         // Seçili satırlardan biri gittiyse seçim tek satıra iner
         // With a selected row gone, the selection becomes a single row
         if rows.count == selectedRows.count, rows.contains(lead) {
@@ -583,7 +617,7 @@ public final class BrowserModel {
         } else {
             select(lead)
         }
-        unreadableFolderCount = Self.unreadableFolders(in: after)
+        unreadableFolderCount = removal.unreadableFolderCount
         revision += 1
         treeRevision += 1
     }

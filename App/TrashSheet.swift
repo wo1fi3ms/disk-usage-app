@@ -10,8 +10,10 @@ struct TrashSheetActions {
     var cancel: () -> Void = {}
     var done: () -> Void = {}
     var openTrash: () -> Void = {}
-    var scanAgain: () -> Void = {}
-    var reviewAgain: () -> Void = {}
+    /// `nil` ise şimdi yapılamaz ve düğmesi gösterilmez / `nil` if it cannot be done now; the
+    /// button is then not shown
+    var scanAgain: (() -> Void)? = {}
+    var reviewAgain: (() -> Void)? = {}
 }
 
 /// Pencereye taşıma penceresini bağlar. Ekranların üstündedir: disk çıkarılsa da sonuç kalır.
@@ -49,8 +51,8 @@ struct TrashSheetPresentation: ViewModifier {
             cancel: { session.trash.cancel() },
             done: { session.trash.dismiss() },
             openTrash: openTrash,
-            scanAgain: { session.rescanAfterTrash() },
-            reviewAgain: { session.reviewTrashAgain() })
+            scanAgain: session.canFollowUpTrash ? { session.rescanAfterTrash() } : nil,
+            reviewAgain: session.canFollowUpTrash ? { session.reviewTrashAgain() } : nil)
     }
 }
 
@@ -59,6 +61,11 @@ struct TrashSheetPresentation: ViewModifier {
 struct TrashSheet: View {
     let phase: TrashFlow.Phase
     let actions: TrashSheetActions
+    /// Taşı düğmesi, onay görünür görünmez basılamaz: biraz önceki düğmeye yapılan ikinci bir
+    /// tıklama ya da basılan bir boşluk tuşu onay sayılmasın
+    /// The move button cannot be pressed the moment the confirmation appears: a second click
+    /// meant for the button that was there, or a Space, is not to count as a confirmation
+    var armDelay: Duration = .seconds(1)
 
     static let width: CGFloat = 440
 
@@ -76,7 +83,8 @@ struct TrashSheet: View {
                 }
                 .background { escape(actions.cancel) }
             case .confirming(let confirmation):
-                ConfirmationContent(confirmation: confirmation, actions: actions)
+                ConfirmationContent(
+                    confirmation: confirmation, actions: actions, armDelay: armDelay)
             case .moving(let count):
                 progress(Text("Moving \(count) items to the Trash…"))
                 Text("The app cannot be quit until this ends.")
@@ -106,6 +114,7 @@ struct TrashSheet: View {
 private func escape(_ action: @escaping () -> Void) -> some View {
     Button("Cancel", action: action)
         .keyboardShortcut(.cancelAction)
+        .focusable(false)
         .opacity(0)
         .accessibilityHidden(true)
 }
@@ -197,9 +206,18 @@ private func words(for concern: Concern, about item: TrashItem) -> String {
 private struct ConfirmationContent: View {
     let confirmation: TrashConfirmation
     let actions: TrashSheetActions
+    let armDelay: Duration
 
     private enum Focus { case cancel }
     @FocusState private var focus: Focus?
+    @State private var isArmed: Bool
+
+    init(confirmation: TrashConfirmation, actions: TrashSheetActions, armDelay: Duration) {
+        self.confirmation = confirmation
+        self.actions = actions
+        self.armDelay = armDelay
+        _isArmed = State(initialValue: armDelay == .zero)
+    }
 
     var body: some View {
         title
@@ -225,7 +243,7 @@ private struct ConfirmationContent: View {
                             symbol: "xmark", symbolLabel: String(localized: "not moved"),
                             item: entry.item, trailing: size(of: entry.item)
                         ) {
-                            Text(verbatim: Texts.phrase(entry.reason.phrase))
+                            Text(verbatim: Texts.phrase(entry.phrase))
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -301,8 +319,8 @@ private struct ConfirmationContent: View {
     private var buttons: some View {
         HStack {
             Spacer()
-            if confirmation.needsRescan {
-                Button("Scan Again", action: actions.scanAgain)
+            if confirmation.needsRescan, let scanAgain = actions.scanAgain {
+                Button("Scan Again", action: scanAgain)
             }
             if confirmation.movable.isEmpty {
                 Button("Close", action: actions.cancel)
@@ -316,6 +334,7 @@ private struct ConfirmationContent: View {
                         actions.confirm()
                     }
                 }
+                .disabled(!isArmed)
                 Button("Cancel", action: actions.cancel)
                     .keyboardShortcut(.defaultAction)
                     .focused($focus, equals: .cancel)
@@ -324,6 +343,13 @@ private struct ConfirmationContent: View {
         .padding(.top, 4)
         .background { escape(actions.cancel) }
         .defaultFocus($focus, .cancel)
+        // İçerik açık bir pencerede değişince varsayılan odak uygulanmayabilir
+        // The default focus may not be applied when the content changes in an open sheet
+        .onAppear { focus = .cancel }
+        .task {
+            try? await Task.sleep(for: armDelay)
+            isArmed = !Task.isCancelled
+        }
     }
 
     private func isRepeatedClick(_ event: NSEvent?) -> Bool {
@@ -361,7 +387,7 @@ private struct ResultContent: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        if result.needsRescan {
+        if result.needsRescan, actions.scanAgain != nil {
             Text("Scan again to see the disk as it is now.")
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -405,7 +431,7 @@ private struct ResultContent: View {
         return ItemRow(
             symbol: symbol, symbolLabel: label, item: entry.item, trailing: trailing
         ) {
-            ForEach(entry.outcome.phrases, id: \.self) { phrase in
+            ForEach(entry.phrases, id: \.self) { phrase in
                 Text(verbatim: Texts.phrase(phrase))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -419,7 +445,7 @@ private struct ResultContent: View {
     /// Yerinde durduğu bilinen öğe / An item that is known to be where it was
     private func isStillThere(_ outcome: TrashOutcome) -> Bool {
         switch outcome {
-        case .notMoved(.failed), .notMoved(.needsConfirmation), .notMoved(.stoppedEarlier): true
+        case .notMoved(.failed), .notMoved(.needsConfirmation): true
         case .notMoved(.blocked(let reason)):
             if case .notVerified = reason { false } else { true }
         default: false
@@ -432,11 +458,11 @@ private struct ResultContent: View {
             if !result.entries(.moved).isEmpty || !result.entries(.unclear).isEmpty {
                 Button("Open Trash", action: actions.openTrash)
             }
-            if result.needsRescan {
-                Button("Scan Again", action: actions.scanAgain)
+            if result.needsRescan, let scanAgain = actions.scanAgain {
+                Button("Scan Again", action: scanAgain)
             }
-            if !result.toReviewAgain.isEmpty {
-                Button("Review Again", action: actions.reviewAgain)
+            if !result.toReviewAgain.isEmpty, let reviewAgain = actions.reviewAgain {
+                Button("Review Again", action: reviewAgain)
             }
             Button("OK", action: actions.done)
                 .keyboardShortcut(.defaultAction)

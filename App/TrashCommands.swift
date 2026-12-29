@@ -16,13 +16,13 @@ struct TrashCommands: View {
     }
 }
 
-/// Taşıma sürerken çıkışı reddeder; sonuç görülmeden uygulama kapanmaz
-/// Refuses to quit while a move runs; the app does not close before the result is seen
+/// Taşıma sürerken ve belirsiz bir sonuç açıkken çıkışı reddeder
+/// Refuses to quit while a move runs and while an unclear result is open
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var session: SessionModel?
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard session?.trash.isMoving == true else {
+        guard session?.trash.blocksQuit == true else {
             return .terminateNow
         }
         NSSound.beep()

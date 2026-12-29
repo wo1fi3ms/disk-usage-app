@@ -26,12 +26,13 @@ struct TrashButton: View {
     let trash: TrashCommand
 
     var body: some View {
+        let refusal = trash.refusal()
         Button(action: trash.ask) {
             Label("Move to Trash…", systemImage: "trash")
                 .frame(maxWidth: .infinity)
         }
-        .disabled(trash.refusal != nil)
-        if let phrase = trash.refusal?.phrase {
+        .disabled(refusal != nil)
+        if let phrase = refusal?.phrase {
             Text(verbatim: Texts.phrase(phrase))
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -40,8 +41,10 @@ struct TrashButton: View {
     }
 }
 
-/// Taşınanlar boşaltılana dek listenin altında durur
-/// What was moved stays under the list until it is emptied
+/// Bu taramadan beri taşınanlar listenin altında yazar. Sepetin sonradan boşaltılıp
+/// boşaltılmadığı bilinmez, bu yüzden söz geçmişi anlatır.
+/// What was moved since this scan is written under the list. Whether the Trash was emptied
+/// later is not known, so the words tell of the past.
 struct TrashStrip: View {
     let moved: String
     let openTrash: () -> Void
@@ -59,7 +62,9 @@ struct TrashStrip: View {
         HStack(spacing: 6) {
             Image(systemName: "trash")
                 .accessibilityHidden(true)
-            Text("\(moved) moved to the Trash, not emptied yet: no space has been freed")
+            Text(
+                "\(moved) moved to the Trash since this scan. Space is freed only when the Trash is emptied."
+            )
             Spacer()
             Button("Open Trash", action: openTrash)
                 .controlSize(.small)

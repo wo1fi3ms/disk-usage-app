@@ -7,7 +7,10 @@ import BrowseCore
 /// The move command of the list and panel: why it is off and what asking does. Asking only opens
 /// the confirmation.
 struct TrashCommand {
-    var refusal: TrashRefusal? = .notAvailable
+    /// Her soruluşta yeniden okunur: sağ tık, menü kurulmadan hemen önce seçimi değiştirir
+    /// Read anew at every asking: a right click changes the selection just before the menu is
+    /// built
+    var refusal: @MainActor () -> TrashRefusal? = { .notAvailable }
     var ask: () -> Void = {}
 }
 

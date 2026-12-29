@@ -101,7 +101,10 @@ private func run(
         tree: PictureTree(), rootName: "Made-up HD", rootIsDisk: true,
         unreadableFolderCount: BrowserModel.unreadableFolders(in: tree),
         diskUse: Sample.diskUse(nil))
-    let flow = TrashFlow(service: service, measure: { _, _, _ in 61_000_000_000 })
+    // Uydurma ölçüm: seçilenlerin yarısı / A made-up measurement: half of what is chosen
+    let flow = TrashFlow(
+        service: service,
+        measure: { nodes, tree, _ in nodes.reduce(0) { $0 + tree.sizes(of: $1).allocated } / 2 })
     let lease = AccessLease.forTesting(directory: URL(filePath: "/Made Up"))
     flow.review(paths.map { tree.node(path: $0) }, of: browser, lease: lease)
     wait(flow)
@@ -141,7 +144,7 @@ private func sheet(
     _ name: String, _ phase: @escaping @MainActor () -> TrashFlow.Phase
 ) -> Picture {
     Picture(name: "trash-\(name)", size: nil) {
-        AnyView(TrashSheet(phase: phase(), actions: TrashSheetActions()))
+        AnyView(TrashSheet(phase: phase(), actions: TrashSheetActions(), armDelay: .zero))
     }
 }
 
@@ -166,7 +169,7 @@ private func afterMove(_ name: String, size: CGSize, _ selection: [[String]]) ->
         return AnyView(
             BrowseView(
                 browser: browser, reveal: Reveal { _ in false }, backToStart: {}, rescan: {},
-                trash: TrashCommand(refusal: browser.selectionRefusal)))
+                trash: TrashCommand(refusal: { browser.selectionRefusal })))
     }
 }
 
@@ -222,6 +225,12 @@ func trashPictures() -> [Picture] {
                 ], confirm: false
             ).0.phase
         },
+        sheet("confirm-holding") {
+            run(
+                PictureTrashService(verdicts: ["Harbour.mov": .blocked(.notOwned)]),
+                [["Film Archive", "Projects"], harbour, sketchpad], confirm: false
+            ).0.phase
+        },
         sheet("moving") { .moving(count: 3) },
         result(
             "partial",
@@ -260,7 +269,7 @@ func trashPictures() -> [Picture] {
             return AnyView(
                 BrowseView(
                     browser: browser, reveal: Reveal { _ in false }, backToStart: {}, rescan: {},
-                    trash: TrashCommand(refusal: browser.selectionRefusal)))
+                    trash: TrashCommand(refusal: { browser.selectionRefusal })))
         },
     ]
 }

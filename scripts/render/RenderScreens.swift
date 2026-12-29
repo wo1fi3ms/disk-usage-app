@@ -1,0 +1,230 @@
+import AppKit
+import BrowseCore
+import ScanCore
+import SwiftUI
+
+/// Resimlerde Finder'a gidilmez / The pictures never go to Finder
+private let noFinder = Reveal { _ in false }
+
+private struct Picture {
+    let name: String
+    var size = CGSize(width: 980, height: 640)
+    let view: @MainActor () -> AnyView
+    /// Çizimden hemen önce / Just before drawing
+    var prepare: @MainActor (NSView) -> Void = { _ in }
+}
+
+@MainActor
+private func browse(_ select: @escaping @MainActor (BrowserModel) -> Void) -> AnyView {
+    let tree = Sample.tree
+    let browser = BrowserModel(
+        tree: tree, rootName: "Made-up HD", rootIsDisk: true,
+        unreadableFolderCount: BrowserModel.unreadableFolders(in: tree))
+    select(browser)
+    return AnyView(BrowseView(browser: browser, reveal: noFinder, backToStart: {}, rescan: {}))
+}
+
+@MainActor
+private func openBoth(_ browser: BrowserModel) {
+    browser.setExpanded(Sample.tree.node("Film Archive"), true)
+    browser.setExpanded(Sample.tree.node("Workshop"), true)
+}
+
+@MainActor
+private func problem(_ problem: Problem, kept: Bool = false) -> Picture {
+    Picture(name: "problem-\(problem)\(kept ? "-kept" : "")".filter { $0 != " " }) {
+        AnyView(
+            ProblemView(
+                problem: problem, retry: problem.canRetry ? {} : nil,
+                backToResult: kept ? {} : nil, chooseFolder: {}, backToStart: {}))
+    }
+}
+
+@MainActor
+private func scanning(_ name: String, _ status: ScanStatus) -> Picture {
+    Picture(name: "scanning-\(name)") {
+        AnyView(ScanningView(status: status, cancel: {}))
+    }
+}
+
+@MainActor
+private func pictures() -> [Picture] {
+    let tree = Sample.tree
+    return [
+        Picture(name: "start") {
+            AnyView(StartView(disks: Sample.disks, scan: { _ in }, chooseFolder: {}))
+        },
+        scanning("preparing", ScanStatus(title: "")),
+        scanning(
+            "disk",
+            ScanStatus(
+                title: "Made-up HD", items: 1_284_000, bytes: 441_000_000_000,
+                folder: ["Workshop", "Build caches", "objects"], fraction: 0.62)),
+        scanning(
+            "folder",
+            ScanStatus(
+                title: "Film Archive", items: 812, bytes: 31_000_000_000, folder: ["Projects"],
+                fraction: nil)),
+        scanning(
+            "finishing",
+            ScanStatus(
+                title: "Made-up HD", items: 2_000_000, bytes: 700_000_000_000, folder: [],
+                fraction: 0.99, isFinishing: true)),
+        Picture(name: "result-root") { browse { openBoth($0) } },
+        Picture(name: "result-folder-selected") {
+            browse {
+                openBoth($0)
+                $0.select(.item(tree.node("Film Archive")))
+            }
+        },
+        Picture(name: "result-unreadable") {
+            browse {
+                openBoth($0)
+                $0.reveal(tree.node("Workshop", "Locked notes"))
+            }
+        },
+        Picture(name: "result-hard-link") {
+            browse {
+                openBoth($0)
+                $0.reveal(tree.node("Workshop", "second name.dmg"))
+            }
+        },
+        Picture(name: "result-group-selected", size: CGSize(width: 980, height: 760)) {
+            browse {
+                openBoth($0)
+                let folder = tree.node("Workshop", "Build caches")
+                $0.setExpanded(folder, true)
+                $0.select(.group(folder: folder))
+            }
+        },
+        Picture(
+            name: "result-group-limit",
+            view: {
+                browse {
+                    let folder = tree.node("Workshop", "Build caches")
+                    $0.reveal(folder)
+                    $0.setExpanded(folder, true)
+                    for _ in 0..<20 {
+                        $0.showMore(in: folder)
+                    }
+                    $0.select(.group(folder: folder))
+                }
+            },
+            prepare: { view in
+                if let outline = find(NSOutlineView.self, in: view), outline.selectedRow >= 0 {
+                    outline.scrollRowToVisible(
+                        min(outline.selectedRow + 6, outline.numberOfRows - 1))
+                }
+            }),
+        Picture(name: "result-other-system-data", size: CGSize(width: 820, height: 520)) {
+            browse {
+                $0.reveal(tree.node("Data", "swap"))
+                $0.select(.item(tree.node("Data")))
+            }
+        },
+        problem(.emptyFolder),
+        problem(.privacyDenied),
+        problem(.permissionDenied),
+        problem(.unreadable),
+        problem(.notDownloaded),
+        problem(.folderGone),
+        problem(.diskEjected),
+        problem(.networkVolume, kept: true),
+        problem(.notAFolder),
+        problem(.memoryLimit),
+        problem(.stuckWorkers),
+        problem(.cannotOpen(code: 5)),
+        problem(.scanFailed(code: 24)),
+        problem(.downloadsNotOff),
+    ]
+}
+
+private let appearances: [(String, NSAppearance.Name)] = [
+    ("light", .aqua), ("dark", .darkAqua), ("light-contrast", .accessibilityHighContrastAqua),
+    ("dark-contrast", .accessibilityHighContrastDarkAqua),
+]
+
+@MainActor
+func find<View: NSView>(_ type: View.Type, in view: NSView) -> View? {
+    if let found = view as? View {
+        return found
+    }
+    return view.subviews.lazy.compactMap { find(type, in: $0) }.first
+}
+
+/// Ekrana hiç getirilmeyen bir pencerede görünümü kurar
+/// Sets a view up in a window that is never brought on screen
+@MainActor
+func host(_ view: AnyView, size: CGSize, appearance: NSAppearance.Name) -> (NSWindow, NSView) {
+    let hosting = NSHostingView(
+        rootView: view.environment(\.controlActiveState, .key)
+            .background(Palette.background.color))
+    hosting.frame = CGRect(origin: .zero, size: size)
+    hosting.sizingOptions = []
+    let window = NSWindow(
+        contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.appearance = NSAppearance(named: appearance)
+    window.contentView = hosting
+    settle(hosting)
+    return (window, hosting)
+}
+
+@MainActor
+func settle(_ view: NSView) {
+    for _ in 0..<3 {
+        view.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+    }
+}
+
+@MainActor
+func bitmap(of view: NSView) -> NSBitmapImageRep {
+    let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+    view.cacheDisplay(in: view.bounds, to: image)
+    return image
+}
+
+private func write(_ image: NSBitmapImageRep, to url: URL) throws {
+    try image.representation(using: .png, properties: [:])!.write(to: url)
+}
+
+@MainActor
+private func render(into folder: URL, language: String) throws {
+    for (appearanceName, appearance) in appearances {
+        for picture in pictures() {
+            NSAppearance(named: appearance)!.performAsCurrentDrawingAppearance {
+                MainActor.assumeIsolated {
+                    let (window, view) = host(
+                        picture.view(), size: picture.size, appearance: appearance)
+                    picture.prepare(view)
+                    settle(view)
+                    let url = folder.appending(
+                        path: "\(language)-\(appearanceName)-\(picture.name).png")
+                    do {
+                        try write(bitmap(of: view), to: url)
+                    } catch {
+                        print("could not write \(url.lastPathComponent): \(error)")
+                    }
+                    window.contentView = nil
+                }
+            }
+        }
+    }
+    print("\(language): \(pictures().count * appearances.count) pictures")
+}
+
+@main
+enum RenderScreens {
+    @MainActor
+    static func main() throws {
+        let arguments = CommandLine.arguments
+        let folder = URL(filePath: arguments[2], directoryHint: .isDirectory)
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        if arguments[1] == "timing" {
+            Timing.run()
+        } else {
+            try render(into: folder, language: arguments[3])
+        }
+    }
+}

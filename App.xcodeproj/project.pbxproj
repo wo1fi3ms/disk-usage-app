@@ -7,6 +7,9 @@
 
 /* Begin PBXBuildFile section */
 		A1000000000000000000000C /* ScanCore in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000000D /* ScanCore */; };
+		A10000000000000000000015 /* BrowseCore in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000016 /* BrowseCore */; };
+		A10000000000000000000017 /* FileAccess in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000018 /* FileAccess */; };
+		A10000000000000000000019 /* VolumeInfo in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000001A /* VolumeInfo */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -24,6 +27,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				A1000000000000000000000C /* ScanCore in Frameworks */,
+				A10000000000000000000015 /* BrowseCore in Frameworks */,
+				A10000000000000000000017 /* FileAccess in Frameworks */,
+				A10000000000000000000019 /* VolumeInfo in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -76,6 +82,9 @@
 			name = App;
 			packageProductDependencies = (
 				A1000000000000000000000D /* ScanCore */,
+				A10000000000000000000016 /* BrowseCore */,
+				A10000000000000000000018 /* FileAccess */,
+				A1000000000000000000001A /* VolumeInfo */,
 			);
 			productName = App;
 			productReference = A10000000000000000000006 /* DiskUsage.app */;
@@ -224,6 +233,18 @@
 		A1000000000000000000000D /* ScanCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = ScanCore;
+		};
+		A10000000000000000000016 /* BrowseCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BrowseCore;
+		};
+		A10000000000000000000018 /* FileAccess */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = FileAccess;
+		};
+		A1000000000000000000001A /* VolumeInfo */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = VolumeInfo;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

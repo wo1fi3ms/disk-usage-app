@@ -290,3 +290,19 @@ private func leasedEnd(_ fixture: FixtureTree) -> (AccessLease, @Sendable () -> 
 @Test func theScannerPublishesAtMostTenTimesASecond() {
     #expect(TreeScanner().progressInterval >= .milliseconds(100))
 }
+
+@Test func theLastProgressValueSaysThatTheResultsAreBeingMerged() async throws {
+    let fixture = try FixtureTree()
+    defer { fixture.remove() }
+    try fixture.file("inside", size: 10)
+
+    let scan = try scanner().start(lease(fixture))
+    _ = try await scan.tree()
+    var values: [ScanProgress] = []
+    for await value in scan.progress {
+        values.append(value)
+    }
+
+    #expect(values.last?.isMerging == true)
+    #expect(values.last?.items == 1)
+}

@@ -24,6 +24,23 @@ public struct ScanProgress: Equatable, Sendable {
     /// Klonlar yüzünden oran 1'i geçebilir; arayüz sınırlamalıdır.
     /// With clones the share can pass 1; the interface has to cap it.
     public let volumeUsedBytes: UInt64?
+    /// Bütün klasörler okundu, işçilerin parçaları tek ağaca birleştiriliyor. Ardından değer
+    /// gelmez; uzun ağaçta bu aşama gözle görülür sürer.
+    /// Every folder has been read and the pieces of the workers are being joined into one tree.
+    /// No value follows; for a large tree this stage takes long enough to be seen.
+    public let isMerging: Bool
+
+    package init(
+        scan: Int, items: Int, allocatedBytes: UInt64, folder: String, volumeUsedBytes: UInt64?,
+        isMerging: Bool = false
+    ) {
+        self.scan = scan
+        self.items = items
+        self.allocatedBytes = allocatedBytes
+        self.folder = folder
+        self.volumeUsedBytes = volumeUsedBytes
+        self.isMerging = isMerging
+    }
 }
 
 /// Başlatılmış bir tarama. `cancel` beklemez. Durdurmanın yolu `cancel`'dır; yalnızca kirayı
@@ -184,6 +201,18 @@ final class ProgressMeter: Sendable {
             if state.lastPublished == due.lastPublished {
                 _ = continuation.yield(value)
             }
+        }
+    }
+
+    /// Birleştirme başlıyor; aralık beklenmez. Klasör verilmez.
+    /// The merge starts; the interval is not waited for. No folder is given.
+    func merging() {
+        state.withLock { state in
+            state.lastPublished = ContinuousClock.now
+            _ = continuation.yield(
+                ScanProgress(
+                    scan: scan, items: state.items, allocatedBytes: state.bytes, folder: "",
+                    volumeUsedBytes: state.volumeUsed, isMerging: true))
         }
     }
 

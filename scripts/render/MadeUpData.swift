@@ -1,0 +1,158 @@
+import BrowseCore
+import Foundation
+import ScanCore
+import VolumeInfo
+
+/// Resimler ve ölçüm için uydurma ağaç; adların hepsi uydurmadır
+/// A made-up tree for the pictures and timings; every name is invented
+struct SampleTree: TreeReading {
+    struct Item {
+        var name: String
+        var size: UInt64
+        var flags: NodeFlags
+        var children: [Item]
+
+        static func file(_ name: String, _ size: UInt64, _ flags: NodeFlags = []) -> Item {
+            Item(name: name, size: size, flags: flags, children: [])
+        }
+
+        static func folder(_ name: String, _ flags: NodeFlags = [], _ children: [Item] = []) -> Item
+        {
+            Item(name: name, size: 0, flags: flags.union(.directory), children: children)
+        }
+    }
+
+    private var names: [String] = []
+    private var bytes: [UInt64] = []
+    private var bits: [NodeFlags] = []
+    private var parents: [Int] = []
+    /// Çocuklar art arda durur, `ScanTree`'deki gibi / Children sit together, as in `ScanTree`
+    private var ranges: [Range<Int>] = []
+    private var indices: [NodeID: Int] = [:]
+    private var ids: [NodeID] = []
+
+    let rootPath: String
+    var root: NodeID { ids[0] }
+
+    init(_ children: [Item], flags: NodeFlags = [], rootPath: String = "/Made Up") {
+        self.rootPath = rootPath
+        append(.folder("Made Up", flags, children), parent: 0)
+        var pending = [(0, Item.folder("Made Up", flags, children))]
+        var next = 0
+        while next < pending.count {
+            let (index, item) = pending[next]
+            next += 1
+            let start = names.count
+            for child in item.children {
+                if !child.children.isEmpty {
+                    pending.append((names.count, child))
+                }
+                append(child, parent: index)
+            }
+            ranges[index] = start..<names.count
+        }
+        for index in (1..<names.count).reversed() {
+            bytes[parents[index]] += bytes[index]
+        }
+    }
+
+    private mutating func append(_ item: Item, parent: Int) {
+        let id = NodeID(index: UInt32(names.count))
+        indices[id] = names.count
+        ids.append(id)
+        names.append(item.name)
+        bytes.append(item.size)
+        bits.append(item.flags)
+        parents.append(parent)
+        ranges.append(0..<0)
+    }
+
+    private func index(_ node: NodeID) -> Int { indices[node]! }
+
+    func node(_ path: String...) -> NodeID {
+        var current = 0
+        for name in path {
+            current = ranges[current].first { names[$0] == name }!
+        }
+        return ids[current]
+    }
+
+    func parent(of node: NodeID) -> NodeID? {
+        index(node) == 0 ? nil : ids[parents[index(node)]]
+    }
+
+    func children(of node: NodeID) -> [NodeID] { Array(ids[ranges[index(node)]]) }
+
+    func name(of node: NodeID) -> String { names[index(node)] }
+
+    func sizes(of node: NodeID) -> NodeSizes {
+        NodeSizes(allocated: bytes[index(node)], logical: bytes[index(node)])
+    }
+
+    func flags(of node: NodeID) -> NodeFlags { bits[index(node)] }
+
+    func volumeID(of node: NodeID) -> UUID? { nil }
+
+    func identity(of node: NodeID) -> NodeIdentity {
+        NodeIdentity(
+            device: 1, inode: UInt64(index(node)),
+            modificationTime: FileTime(seconds: 0, nanoseconds: 0),
+            kind: bits[index(node)].contains(.directory) ? .folder : .file, dataLength: 0)
+    }
+}
+
+private let gigabyte: UInt64 = 1_000_000_000
+
+private func clips(_ count: Int, _ size: UInt64) -> [SampleTree.Item] {
+    (0..<count).map { .file("clip \(String(format: "%06d", $0)).bin", size) }
+}
+
+enum Sample {
+    static let tree = SampleTree([
+        .folder(
+            "Film Archive", [],
+            [
+                .folder(
+                    "Projects", [],
+                    [.file("Harbour.mov", 38 * gigabyte), .file("Orchard.mov", 23 * gigabyte)]),
+                .file("Screen recordings.zip", 35 * gigabyte, .mayShareBlocks),
+            ]),
+        .folder(
+            "Workshop", [.sizeIsLowerBound],
+            [
+                .folder(
+                    "Build caches", [],
+                    [.file("index.db", 11 * gigabyte)] + clips(148_320, 74_000)),
+                .folder("Locked notes", [.privacyDenied, .sizeIsLowerBound]),
+                .folder(
+                    "Mail export", [.sizeIsLowerBound],
+                    [
+                        .file("2025.mbox", 8 * gigabyte),
+                        .folder("Attachments", [.permissionDenied, .sizeIsLowerBound]),
+                    ]),
+                .folder("Sketchpad.app", [.package], [.file("binary", 3 * gigabyte)]),
+                .folder("Backup drive", [.mountPoint]),
+                .folder("Cloud papers", [.notLocal, .sizeIsLowerBound]),
+                .file("disk image (linked).dmg", 6 * gigabyte, .hardLink),
+                .file("second name.dmg", 0, [.hardLink, .countedElsewhere]),
+                .file("shortcut", 4_096, .symbolicLink),
+            ]),
+        .folder(
+            "Data", [.mountPoint, .otherSystemData], [.file("swap", 12 * gigabyte)]),
+        .file(
+            "A very long file name that goes on and on to show how it is shortened in the middle of the row.bin",
+            21 * gigabyte),
+    ])
+
+    static let disks: [Disk] = [
+        Disk(
+            mountPoint: "/", name: "Made-up HD", total: 994 * gigabyte, free: 282 * gigabyte,
+            purgeable: 48 * gigabyte, viewOnly: nil, isStartupDisk: true),
+        Disk(
+            mountPoint: "/Volumes/Spare", name: "Spare disk", total: 2_000 * gigabyte,
+            free: 700 * gigabyte, purgeable: 0, viewOnly: .format("exFAT"), isStartupDisk: false),
+        Disk(
+            mountPoint: "/Volumes/Installer", name: "Sketchpad installer", total: 2 * gigabyte,
+            free: 0, purgeable: nil, viewOnly: .readOnly, isStartupDisk: false),
+    ]
+}

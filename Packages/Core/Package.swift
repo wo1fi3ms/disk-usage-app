@@ -5,6 +5,7 @@ let package = Package(
     name: "Core",
     platforms: [.macOS(.v15)],
     products: [
+        .library(name: "BrowseCore", targets: ["BrowseCore"]),
         .library(name: "ChartLayout", targets: ["ChartLayout"]),
         .library(name: "FileAccess", targets: ["FileAccess"]),
         .library(name: "ScanCore", targets: ["ScanCore"]),
@@ -16,6 +17,10 @@ let package = Package(
         .target(name: "VolumeInfo"),
         .target(name: "ScanCore", dependencies: ["FileAccess", "VolumeInfo"]),
         .target(name: "ChartLayout", dependencies: ["ScanCore"]),
+        // Ekranların penceresiz sınanabilen mantığı / The testable logic behind the screens
+        .target(
+            name: "BrowseCore",
+            dependencies: ["ChartLayout", "FileAccess", "ScanCore", "VolumeInfo"]),
         .target(name: "TrashCore", dependencies: ["FileAccess", "ScanCore", "VolumeInfo"]),
         // Yerel ölçüm aracı; ürün değildir / A local measurement tool; not a product
         .executableTarget(name: "scan-bench", dependencies: ["FileAccess", "ScanCore"]),
@@ -23,6 +28,9 @@ let package = Package(
         .target(
             name: "TestSupport", dependencies: ["FileAccess", "ScanCore", "TrashCore"],
             path: "Tests/TestSupport"),
+        .testTarget(
+            name: "BrowseCoreTests",
+            dependencies: ["BrowseCore", "FileAccess", "ScanCore", "VolumeInfo"]),
         .testTarget(name: "ChartLayoutTests", dependencies: ["ChartLayout", "ScanCore"]),
         .testTarget(name: "FileAccessTests", dependencies: ["FileAccess"]),
         .testTarget(

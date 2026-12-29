@@ -1,0 +1,430 @@
+import FileAccess
+import Foundation
+import ScanCore
+import Testing
+import VolumeInfo
+
+@testable import BrowseCore
+
+private typealias Item = MadeUpTree.Item
+
+private let tree = MadeUpTree([.folder("folder", [], [.file("file", 10)])])
+
+/// Bir konumu tarar ve sonucu gelene kadar bekler / Scans a location and waits for the result
+@MainActor
+private func browsing(
+    _ session: SessionModel, _ starter: FakeStarter, _ path: String = "/made-up",
+    tree result: MadeUpTree = tree
+) async -> AccessLease {
+    let chosen = lease(path)
+    let count = starter.scans.count
+    session.open(chosen, title: nil)
+    _ = await eventually { starter.scans.count > count }
+    starter.scans.last?.finish(.success(result))
+    await session.work?.value
+    return chosen
+}
+
+@MainActor @Test func aScanEndsWithTheRootListedAndSelected() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    let chosen = lease("/made-up/Projects")
+
+    session.open(chosen, title: nil)
+    #expect(session.isScanning)
+    #expect(await eventually { session.status?.title == "Projects" })
+    #expect(!session.canRescan)
+    #expect(await eventually { starter.scans.count == 1 })
+    starter.scans[0].finish(.success(tree))
+    await session.work?.value
+
+    #expect(session.browser?.rootName == "Projects")
+    #expect(session.browser?.selection == .item(tree.root))
+    #expect(session.browser?.rootIsDisk == false)
+    #expect(session.canRescan)
+    #expect(!chosen.isReleased)
+}
+
+@MainActor @Test func aDiskScanIsNamedAfterTheDisk() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    await session.refreshDisks()
+    #expect(session.disks.map(\.name) == ["Made-up HD"])
+
+    await session.scanDisk(session.disks[0])
+    #expect(await eventually { starter.scans.count == 1 })
+    #expect(session.status?.title == "Made-up HD")
+    starter.scans[0].finish(.success(tree))
+    await session.work?.value
+
+    #expect(session.browser?.rootName == "Made-up HD")
+    #expect(session.browser?.rootIsDisk == true)
+}
+
+@MainActor @Test func progressIsShownWithoutAPercentageForAFolder() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    session.open(lease("/made-up"), title: nil)
+    #expect(await eventually { starter.scans.count == 1 })
+    let scan = starter.scans[0]
+
+    scan.send(items: 12, bytes: 500, folder: "/made-up/one/two")
+    #expect(await eventually { session.status?.items == 12 })
+    #expect(session.status?.bytes == 500)
+    #expect(session.status?.folder == ["one", "two"])
+    #expect(session.status?.fraction == nil)
+
+    scan.send(items: 20, bytes: 900, folder: "", isMerging: true)
+    #expect(await eventually { session.status?.isFinishing == true })
+    #expect(session.status?.folder == ["one", "two"])
+    session.cancel()
+}
+
+@MainActor @Test func theShareOfAWholeVolumeIsCapped() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    session.open(lease("/"), title: "Disk")
+    #expect(await eventually { starter.scans.count == 1 })
+
+    starter.scans[0].send(items: 1, bytes: 620, folder: "/Library", used: 1_000)
+    #expect(await eventually { session.status?.fraction == 0.62 })
+    #expect(session.status?.folder == ["Library"])
+    // Klonlar kullanımı aşırtabilir / Clones can pass what is used
+    starter.scans[0].send(items: 2, bytes: 1_200, folder: "/Library", used: 1_000)
+    #expect(await eventually { session.status?.fraction == ScanStatus.fractionCap })
+    session.cancel()
+}
+
+@MainActor @Test func valuesOfAnOldScanNumberAreDropped() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    session.open(lease("/made-up"), title: nil)
+    #expect(await eventually { starter.scans.count == 1 })
+
+    starter.scans[0].send(scan: 99, items: 1_000, bytes: 1_000, folder: "/made-up")
+    starter.scans[0].send(items: 7, bytes: 7, folder: "/made-up")
+
+    #expect(await eventually { session.status?.items != 0 })
+    #expect(session.status?.items == 7)
+    session.cancel()
+}
+
+@MainActor @Test func cancelReturnsToTheStartAtOnce() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    let chosen = lease("/made-up")
+    session.open(chosen, title: nil)
+    #expect(await eventually { starter.scans.count == 1 })
+    let work = session.work
+
+    session.cancel()
+
+    #expect(session.isAtStart)
+    #expect(starter.scans[0].cancelCount == 1)
+    #expect(chosen.isReleased)
+    // Geç gelen sonuç ekranı değiştirmez / A late result does not change the screen
+    starter.scans[0].finish(.success(tree))
+    await work?.value
+    #expect(session.isAtStart)
+    #expect(!session.canRescan)
+}
+
+@MainActor @Test func cancelBeforeTheScanHasStartedStartsNone() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    session.open(lease("/made-up"), title: nil)
+    let work = session.work
+
+    session.cancel()
+    await work?.value
+
+    #expect(session.isAtStart)
+    #expect(starter.scans.isEmpty)
+}
+
+@MainActor @Test func aNewChoiceDuringAScanReplacesIt() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    let first = lease("/made-up/first")
+    session.open(first, title: nil)
+    #expect(await eventually { starter.scans.count == 1 })
+    let firstWork = session.work
+
+    session.open(lease("/made-up/second"), title: nil)
+    #expect(await eventually { starter.scans.count == 2 })
+    #expect(starter.scans[0].cancelCount == 1)
+    #expect(first.isReleased)
+    starter.scans[0].finish(.success(tree))
+    await firstWork?.value
+    #expect(session.status?.title == "second")
+
+    starter.scans[1].finish(.success(tree))
+    await session.work?.value
+    #expect(session.browser?.rootName == "second")
+}
+
+@MainActor @Test func aNetworkVolumeIsRefusedBeforeAnyScan() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    let chosen = lease("/Volumes/Server/share")
+
+    session.open(chosen, title: nil)
+    await session.work?.value
+
+    #expect(session.problem == .networkVolume)
+    #expect(starter.scans.isEmpty)
+    #expect(chosen.isReleased)
+    #expect(!session.canRescan)
+}
+
+@MainActor
+@Test(arguments: [
+    ("/made-up/notes.txt", Problem.notAFolder), ("/gone/folder", Problem.folderGone),
+])
+func aLocationThatCannotBeScannedSaysWhy(path: String, problem: Problem) async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+
+    session.open(lease(path), title: nil)
+    await session.work?.value
+
+    #expect(session.problem == problem)
+    #expect(starter.scans.isEmpty)
+}
+
+@MainActor @Test func aRefusedChoiceKeepsTheResultAtHand() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    let first = await browsing(session, starter)
+    let browser = session.browser
+
+    session.open(lease("/made-up/notes.txt"), title: nil)
+    await session.work?.value
+    #expect(session.problem == .notAFolder)
+    #expect(session.keptResult === browser)
+    #expect(!first.isReleased)
+
+    session.backToResult()
+    #expect(session.browser === browser)
+    #expect(session.keptResult == nil)
+    #expect(session.canRescan)
+}
+
+@MainActor @Test func anAcceptedChoiceLetsTheEarlierResultGo() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    let first = await browsing(session, starter)
+    weak let browser = session.browser
+
+    session.open(lease("/made-up/next"), title: nil)
+    #expect(await eventually { starter.scans.count == 2 })
+
+    #expect(first.isReleased)
+    #expect(session.keptResult == nil)
+    #expect(browser == nil)
+    session.cancel()
+}
+
+@MainActor @Test func rescanScansTheSameLocationWithTheSameLease() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    let chosen = await browsing(session, starter)
+    weak let browser = session.browser
+
+    session.rescan()
+
+    #expect(session.status?.title == "")
+    #expect(browser == nil)
+    #expect(await eventually { starter.scans.count == 2 })
+    #expect(starter.leases[1] === chosen)
+    #expect(!chosen.isReleased)
+    session.cancel()
+    #expect(session.isAtStart)
+    #expect(chosen.isReleased)
+}
+
+@MainActor @Test func backToStartLetsTheResultAndTheLeaseGo() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    let chosen = await browsing(session, starter)
+    weak let browser = session.browser
+
+    session.backToStart()
+
+    #expect(session.isAtStart)
+    #expect(chosen.isReleased)
+    #expect(browser == nil)
+}
+
+@MainActor
+@Test(arguments: [
+    (ScanError.locationUnavailable(code: ENOENT), Problem.folderGone),
+    (.locationUnavailable(code: ENOTDIR), .notAFolder),
+    (.locationUnavailable(code: ENXIO), .diskEjected),
+    (.locationUnavailable(code: EIO), .cannotOpen(code: EIO)),
+    (.treeTooLarge, .memoryLimit),
+    (.systemFailure(code: ENOMEM), .memoryLimit),
+    (.systemFailure(code: EMFILE), .scanFailed(code: EMFILE)),
+    (.downloadPolicyNotInEffect, .downloadsNotOff),
+    (.itemChanged, .scanFailed(code: 0)),
+])
+func eachScanErrorHasAMessage(error: ScanError, problem: Problem) async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    session.open(lease("/made-up"), title: nil)
+    #expect(await eventually { starter.scans.count == 1 })
+
+    starter.scans[0].finish(.failure(error))
+    await session.work?.value
+
+    #expect(session.problem == problem)
+}
+
+@MainActor @Test func tooManyStuckWorkersIsSaidAndCanBeRetried() async {
+    let starter = FakeStarter()
+    starter.refuse(.tooManyStuckWorkers)
+    let session = SessionModel(environment: fakeEnvironment(starter))
+
+    session.open(lease("/made-up"), title: nil)
+    await session.work?.value
+    #expect(session.problem == .stuckWorkers)
+    #expect(session.canRescan)
+
+    starter.refuse(nil)
+    session.rescan()
+    #expect(await eventually { starter.scans.count == 1 })
+    session.cancel()
+}
+
+@MainActor
+@Test(arguments: [
+    (MadeUpTree(), Problem.emptyFolder),
+    (MadeUpTree(flags: [.privacyDenied, .sizeIsLowerBound]), .privacyDenied),
+    (MadeUpTree(flags: [.permissionDenied, .sizeIsLowerBound]), .permissionDenied),
+    (MadeUpTree(flags: [.readFailed, .sizeIsLowerBound]), .unreadable),
+    (MadeUpTree(flags: [.notLocal, .sizeIsLowerBound]), .notDownloaded),
+])
+func aResultWithNothingInItSaysWhy(result: MadeUpTree, problem: Problem) async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+
+    _ = await browsing(session, starter, tree: result)
+
+    #expect(session.problem == problem)
+    #expect(session.canRescan)
+}
+
+@MainActor @Test func ejectingTheDiskDropsTheTree() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    let chosen = await browsing(session, starter, "/Volumes/Made Up/photos")
+    weak let browser = session.browser
+
+    session.volumeDidUnmount("/Volumes/Another/")
+    #expect(session.browser != nil)
+    session.volumeDidUnmount("/Volumes/Made Up/")
+
+    #expect(session.problem == .diskEjected)
+    #expect(browser == nil)
+    #expect(chosen.isReleased)
+    #expect(!session.canRescan)
+}
+
+@MainActor @Test func ejectingTheDiskStopsItsScan() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    session.open(lease("/Volumes/Made Up"), title: nil)
+    #expect(await eventually { starter.scans.count == 1 })
+
+    session.volumeDidUnmount("/Volumes/Made Up")
+
+    #expect(session.problem == .diskEjected)
+    #expect(starter.scans[0].cancelCount == 1)
+}
+
+@MainActor @Test(arguments: [true, false])
+func aDiskThatLeftDuringTheScanGivesNoResult(scanSucceeded: Bool) async {
+    let starter = FakeStarter()
+    let mounts = MountTable()
+    let session = SessionModel(environment: fakeEnvironment(starter, mounts: mounts))
+    session.open(lease("/Volumes/Made Up"), title: nil)
+    #expect(await eventually { starter.scans.count == 1 })
+
+    // Bildirimden önce tarama bitebilir / The scan can end before the notification
+    mounts.remove("/Volumes/Made Up")
+    starter.scans[0].finish(
+        scanSucceeded ? .success(tree) : .failure(.systemFailure(code: EIO)))
+    await session.work?.value
+
+    #expect(session.problem == .diskEjected)
+}
+
+@MainActor @Test func choosingAFolderStartsItAndCancellingThePanelDoesNothing() async {
+    let starter = FakeStarter()
+    let none = SessionModel(environment: fakeEnvironment(starter))
+    await none.chooseFolder()
+    #expect(none.isAtStart)
+
+    let session = SessionModel(environment: fakeEnvironment(starter, picker: "/made-up/chosen"))
+    await session.chooseFolder()
+    #expect(await eventually { session.status?.title == "chosen" })
+    session.cancel()
+}
+
+@MainActor @Test func aDroppedFolderIsScanned() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(
+        path: "dropped-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+
+    await session.drop(
+        DroppedLocationAccess(providers: [NSItemProvider(object: folder as NSURL)]))
+
+    #expect(await eventually { starter.scans.count == 1 })
+    #expect(session.status?.title == folder.lastPathComponent)
+    session.cancel()
+}
+
+@MainActor @Test func aDropWithoutAFileDoesNothing() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+
+    await session.drop(
+        DroppedLocationAccess(providers: [NSItemProvider(object: "text" as NSString)]))
+
+    #expect(session.isAtStart)
+}
+
+/// Gerçek soruların cevabı; yalnızca geçici klasöre bakar
+/// The answers of the real question; looks at a temporary folder only
+@Test func aLocationIsInspectedThroughSymbolicLinks() throws {
+    let base = FileManager.default.temporaryDirectory.appending(
+        path: "inspect-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: base, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: base) }
+    let folder = base.appending(path: "folder", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    let link = base.appending(path: "link")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder)
+    let file = base.appending(path: "file")
+    try Data().write(to: file)
+
+    let target = ScanTarget.inspect(link.path(percentEncoded: false))
+    #expect(target.path.hasSuffix("/folder"))
+    #expect(target.isFolder && target.refusal == nil)
+    #expect(target.volume?.isLocal == true)
+    #expect(ScanTarget.inspect(file.path(percentEncoded: false)).refusal == .notAFolder)
+    #expect(
+        ScanTarget.inspect(base.appending(path: "none").path(percentEncoded: false)).refusal
+            == .folderGone)
+}
+
+@Test(arguments: [
+    ("/made-up/a/b", "/made-up", ["a", "b"]), ("/made-up", "/made-up", []),
+    ("/Library/Caches", "/", ["Library", "Caches"]), ("/elsewhere", "/made-up", []),
+])
+func theFolderBeingReadIsNamedBelowTheRoot(folder: String, root: String, names: [String]) {
+    #expect(ScanStatus.names(of: folder, below: root) == names)
+}

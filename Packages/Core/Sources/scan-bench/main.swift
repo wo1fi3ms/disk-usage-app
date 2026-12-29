@@ -90,8 +90,9 @@ private func isPersonal(_ path: String) -> Bool {
     defer { free(resolved) }
     let target = String(cString: resolved)
     let home = NSHomeDirectory()
+    // Kimlik okunamıyorsa güvenli tarafta kalınır / Without identities the safe answer is taken
     guard let folder = Folder(target), let homeFolder = Folder(home) else {
-        return false
+        return true
     }
     let holdsHome = chain(home) + chain("/System/Volumes/Data" + home)
     return holdsHome.contains(folder) || chain(target).contains(homeFolder)

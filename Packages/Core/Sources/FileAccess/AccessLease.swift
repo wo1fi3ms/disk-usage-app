@@ -85,8 +85,8 @@ public final class AccessLease: Sendable {
         return url
     }
 
-    /// Yalnızca testler için; `package` olduğu için uygulama hedefi çağıramaz.
-    /// For tests only; being `package`, the app target cannot call it.
+    /// Yalnızca testler ve `scan-bench` için; `package` olduğu için uygulama hedefi çağıramaz.
+    /// For tests and `scan-bench` only; being `package`, the app target cannot call it.
     package static func forTesting(
         directory: URL, end: @escaping @Sendable () -> Void = {}
     ) -> AccessLease {

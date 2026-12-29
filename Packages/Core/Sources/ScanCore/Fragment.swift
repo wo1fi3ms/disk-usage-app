@@ -50,8 +50,11 @@ struct Fragment: Sendable {
     /// Joins the fragments into one tree. The nodes are laid out level by level from the root:
     /// the children of a folder are adjacent and the order does not depend on the number of
     /// workers.
+    ///
+    /// `isCancelled` birleştirme sürerken sorulur; iptal edilmişse `.cancelled` atılır.
+    /// `isCancelled` is asked while merging; `.cancelled` is thrown if it says so.
     static func merged(
-        _ fragments: [Fragment], nameStoreLimit: Int
+        _ fragments: [Fragment], nameStoreLimit: Int, isCancelled: () -> Bool = { false }
     ) throws(ScanError) -> (tree: ScanTree, details: [FileDetail]) {
         var forest = Forest(fragments)
         forest.placeLinkedContents()
@@ -69,6 +72,9 @@ struct Fragment: Sendable {
         while next < folders.count {
             let (parent, folder) = folders[next]
             next += 1
+            if next & 0x3FF == 0, isCancelled() {
+                throw .cancelled
+            }
             for child in forest.children(of: folder) {
                 root = forest.resolve(child)
                 let index = try tree.append(root.node, name: forest.name(of: child), to: parent)
@@ -98,13 +104,15 @@ struct Forest {
         case elsewhere
     }
 
-    private var fragments: [Int: Fragment] = [:]
+    /// Parça numarasıyla dizinlenir / Indexed by the number of the fragment
+    private var fragments: [Fragment?]
     private var grafts: [NodeRef: Int] = [:]
     private var visits: [NodeRef: LinkVisit] = [:]
     private var contents: [FileID: NodeRef] = [:]
     private var placements: [NodeRef: Placement] = [:]
 
     init(_ list: [Fragment]) {
+        fragments = Array(repeating: nil, count: (list.map(\.id).max() ?? 0) + 1)
         for fragment in list {
             fragments[fragment.id] = fragment
             if let target = fragment.target {
@@ -120,8 +128,8 @@ struct Forest {
     }
 
     var rootPath: String { fragments[0]!.builder.rootPath }
-    var nodeCount: Int { fragments.values.reduce(0) { $0 + $1.builder.count } }
-    var nameCount: Int { fragments.values.reduce(0) { $0 + $1.builder.nameStoreCount } }
+    var nodeCount: Int { fragments.reduce(0) { $0 + ($1?.builder.count ?? 0) } }
+    var nameCount: Int { fragments.reduce(0) { $0 + ($1?.builder.nameStoreCount ?? 0) } }
 
     func name(of ref: NodeRef) -> ArraySlice<UInt8> {
         fragments[ref.fragment]!.builder.nameBytes(of: ref.index)
@@ -182,7 +190,12 @@ struct Forest {
             last = graft
         }
         if case .contents(let content) = placements[ref] {
-            node.flags.formUnion(newNode(at: content).flags)
+            // Yalnızca okumanın bulduğu geçer: paket gibi bayraklar yolun kendi adından gelir,
+            // içeriği hangi yolun listelediğinden değil
+            // Only what reading found passes over: flags such as package come from the name of
+            // the path itself, not from which path happened to list the contents
+            node.flags.formUnion(
+                newNode(at: content).flags.intersection(NodeFlags.unreadable.union(.notLocal)))
             last = content
         }
         return Resolved(node: node, children: node.flags.contains(.directory) ? last : nil)

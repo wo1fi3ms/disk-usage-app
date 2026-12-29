@@ -163,3 +163,33 @@ private func onThreads(_ count: Int, _ work: @escaping @Sendable () -> Void) {
 
     #expect(won.load(ordering: .relaxed) == 100)
 }
+
+/// Hata veren taramanın çıkmamış işçileri de sayılır; ardından iptal ikinci kez saymaz
+/// The workers of a failed scan that have not left count too; a cancel after it adds nothing
+@Test func aFailedScanCountsTheWorkersStillHereOnce() {
+    let stuck = StuckWorkers()
+    let queue = Queue(workers: 2, stuck: stuck)
+
+    queue.fail(.accessReleased)
+    #expect(stuck.count == 2)
+    queue.cancel()
+    #expect(stuck.count == 2)
+    #expect(queue.leave() == nil)
+    #expect(queue.leave() == nil)
+    #expect(stuck.count == 0)
+}
+
+@Test func aCancelledMergeStops() throws {
+    var builder = try ScanTreeBuilder(
+        rootPath: "/r", rootName: Array("r".utf8), root: NewNode(flags: .directory, device: 1))
+    for index in 0..<2_000 {
+        _ = try builder.append(
+            NewNode(flags: .directory, device: 1), name: Array("f\(index)".utf8), to: 0)
+    }
+
+    #expect(throws: ScanError.cancelled) {
+        try Fragment.merged(
+            [Fragment(root: builder)], nameStoreLimit: ScanTreeBuilder.maximumNameStore,
+            isCancelled: { true })
+    }
+}

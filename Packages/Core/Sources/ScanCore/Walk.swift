@@ -47,9 +47,11 @@ struct Walk {
     /// Klasörler `getattrlistbulk` yerine `readdir` ile listelenir
     /// Folders are listed with `readdir` instead of `getattrlistbulk`
     var usesFallback = false
-    /// Geçişin kökü okunuyor: yedek okuyucuya ancak burada geçilir
-    /// The root of a pass is being read: only here may the fallback reader be chosen
-    var isPassRoot = false
+    /// Geçişin kökü okunuyor: yedek okuyucuya ancak burada geçilir. Kendi başına yürüyüş
+    /// kökten başlar; devredilen iş bunu kapatır.
+    /// The root of a pass is being read: only here may the fallback reader be chosen. A walk on
+    /// its own starts at such a root; a handed over job turns this off.
+    var isPassRoot = true
     /// Henüz bildirilmemiş ilerleme / Progress not reported yet
     private var foundItems = 0
     private var foundBytes: UInt64 = 0
@@ -58,8 +60,8 @@ struct Walk {
         let node: UInt32
         /// Kapatıldıysa -1 / -1 once closed
         var descriptor: Int32
-        /// Henüz bakılmamış alt klasörler, ada göre tersten; sondan alınır
-        /// Subfolders not looked at yet, by name in reverse; taken from the end
+        /// Henüz bakılmamış alt klasörler; sondan alınır
+        /// Subfolders not looked at yet; taken from the end
         var pending: [UInt32] = []
     }
 
@@ -471,6 +473,9 @@ struct Walk {
                 return
             }
             try add(entry, to: node, device: device, in: descriptor)
+            if foundItems >= 1_024 {
+                report()
+            }
         }
     }
 

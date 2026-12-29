@@ -1,8 +1,9 @@
 import Foundation
 import Synchronization
 
-/// Takılmış olabilecek işçiler: iptal edilmiş taramaların henüz çıkmamış işçileri.
-/// Workers that may be stuck: those of cancelled scans that have not left yet.
+/// Takılmış olabilecek işçiler: iptal edilmiş ya da hata vermiş taramaların henüz çıkmamış
+/// işçileri.
+/// Workers that may be stuck: those of cancelled or failed scans that have not left yet.
 final class StuckWorkers: Sendable {
     static let shared = StuckWorkers()
     /// Bundan fazlası varken yeni tarama başlamaz / With more than this no new scan starts
@@ -65,6 +66,7 @@ final class FolderQueue<Job: Sendable, Output: Sendable>: @unchecked Sendable {
     /// Henüz çıkmamış işçiler / Workers that have not left
     private var alive: Int
     private let stuck: StuckWorkers
+    private var isCountedAsStuck = false
     /// Kilitsiz okunan iki özet / Two summaries read without the lock
     private let stopping = Atomic<Bool>(false)
     private let hunger = Atomic<Int>(0)
@@ -154,7 +156,7 @@ final class FolderQueue<Job: Sendable, Output: Sendable>: @unchecked Sendable {
         }
         state = .cancelled
         stopping.store(true, ordering: .relaxed)
-        stuck.add(alive)
+        countAsStuck()
         condition.broadcast()
     }
 
@@ -169,10 +171,12 @@ final class FolderQueue<Job: Sendable, Output: Sendable>: @unchecked Sendable {
             withExtendedLifetime(dropped) {}
         }
         alive -= 1
+        if isCountedAsStuck {
+            stuck.add(-1)
+        }
         let outcome: Outcome?
         switch state {
         case .cancelled:
-            stuck.add(-1)
             dropped = (jobs, outputs)
             (jobs, outputs) = ([], [])
             return nil
@@ -200,7 +204,19 @@ final class FolderQueue<Job: Sendable, Output: Sendable>: @unchecked Sendable {
         }
         state = ending
         stopping.store(true, ordering: .relaxed)
+        if case .failed = ending {
+            countAsStuck()
+        }
         condition.broadcast()
+    }
+
+    /// Kilit altında, bir kez / Under the lock, once
+    private func countAsStuck() {
+        guard !isCountedAsStuck else {
+            return
+        }
+        isCountedAsStuck = true
+        stuck.add(alive)
     }
 
     private func updateHunger() {

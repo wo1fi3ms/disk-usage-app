@@ -20,9 +20,12 @@ private final class Gate: Sendable {
         released.signal()
     }
 
+    /// Süre yalnızca takılan testi adıyla düşürmek içindir
+    /// The deadline is only there to fail a hung test by name
     func waitForArrivals(_ count: Int) {
-        for _ in 0..<count {
-            entered.wait()
+        for _ in 0..<count where entered.wait(timeout: .now() + .seconds(120)) == .timedOut {
+            Issue.record("no worker arrived")
+            return
         }
     }
 
@@ -32,7 +35,7 @@ private final class Gate: Sendable {
 }
 
 private func wait(until condition: () -> Bool) {
-    let deadline = ContinuousClock.now + .seconds(20)
+    let deadline = ContinuousClock.now + .seconds(120)
     while !condition() {
         guard ContinuousClock.now < deadline else {
             Issue.record("timed out")

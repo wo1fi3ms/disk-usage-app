@@ -27,46 +27,66 @@ private func merged(_ fragments: [Fragment]) throws -> ScanTree {
     try Fragment.merged(fragments, nameStoreLimit: ScanTreeBuilder.maximumNameStore).tree
 }
 
-/// `a/x` ve `b` aynı bağlı klasör (50), içinde bir dosya ve bağlı klasör `inner` (60). `c/d` de
-/// 60'tır. İçeriği hangi yol listelerse listelesin, ad sırasında ilk gelen yol tutar.
-/// `a/x` and `b` are the same linked folder (50), holding a file and the linked folder `inner`
-/// (60). `c/d` is 60 too. Whichever path lists the contents, the path first in name order holds
-/// them.
+/// `a/x` ve `b.app` aynı bağlı klasör (50), içinde bir dosya ve bağlı klasör `inner` (60). `c/d`
+/// de 60'tır. İçeriği ya kök parçada `a/x` yolu ya da `b.app` için devredilen iş listeler; ad
+/// sırasında ilk gelen yol tutar ve sonuç aynıdır.
+/// `a/x` and `b.app` are the same linked folder (50), holding a file and the linked folder
+/// `inner` (60). `c/d` is 60 too. The contents are listed either by the path `a/x` in the root
+/// fragment or by the job handed over for `b.app`; the path first in name order holds them and
+/// the result is the same.
 @Test(arguments: [true, false])
 func linkedContentsGoUnderTheFirstPathInNameOrder(listedByTheFirst: Bool) throws {
     var root = try builder("r", folder(1))
     // Listeleme sırası ad sırası değildir / The listing order is not the name order
     let c = try root.append(folder(4), name: Array("c".utf8), to: 0)
-    let b = try root.append(folder(50, linked: true), name: Array("b".utf8), to: 0)
+    var package = folder(50, linked: true)
+    package.flags.insert(.package)
+    let b = try root.append(package, name: Array("b.app".utf8), to: 0)
     let a = try root.append(folder(2), name: Array("a".utf8), to: 0)
     let x = try root.append(folder(50, linked: true), name: Array("x".utf8), to: a)
     let d = try root.append(folder(60, linked: true), name: Array("d".utf8), to: c)
-    let lister = listedByTheFirst ? x : b
-    let content = try root.addDetached(folder(50, linked: true), name: Array("x".utf8))
-    _ = try root.append(file(7, size: 100), name: Array("data".utf8), to: content)
-    let inner = try root.append(folder(60, linked: true), name: Array("inner".utf8), to: content)
-    let innerContent = try root.addDetached(folder(60, linked: true), name: Array("d".utf8))
-    _ = try root.append(file(8, size: 10), name: Array("deep".utf8), to: innerContent)
+    var main = Fragment(root: root)
+    var job = Fragment(id: 1, builder: try builder("b.app", package))
+    job.target = NodeRef(fragment: 0, index: b)
 
-    var fragment = Fragment(root: root)
-    fragment.linkVisits = [x, b, d, inner].map {
-        LinkVisit(node: $0, folder: id($0 == x || $0 == b ? 50 : 60), opened: true)
+    // İçerik, onu listeleyen yolun adı ve bayraklarıyla / The contents, as the lister sees it
+    func list(into fragment: inout Fragment, as listing: NewNode, name: String) throws {
+        let content = try fragment.builder.addDetached(listing, name: Array(name.utf8))
+        _ = try fragment.builder.append(file(7, size: 100), name: Array("data".utf8), to: content)
+        let inner = try fragment.builder.append(
+            folder(60, linked: true), name: Array("inner".utf8), to: content)
+        let innerContent = try fragment.builder.addDetached(
+            folder(60, linked: true), name: Array("inner".utf8))
+        _ = try fragment.builder.append(
+            file(8, size: 10), name: Array("deep".utf8), to: innerContent)
+        fragment.linkVisits.append(LinkVisit(node: inner, folder: id(60), opened: true))
+        fragment.linkedContents = [(id(50), content), (id(60), innerContent)]
     }
-    fragment.linkedContents = [(id(50), content), (id(60), innerContent)]
-    #expect(lister == x || lister == b)
+    main.linkVisits = [
+        LinkVisit(node: x, folder: id(50), opened: true),
+        LinkVisit(node: d, folder: id(60), opened: true),
+    ]
+    job.linkVisits = [LinkVisit(node: 0, folder: id(50), opened: true)]
+    if listedByTheFirst {
+        try list(into: &main, as: folder(50, linked: true), name: "x")
+    } else {
+        try list(into: &job, as: package, name: "b.app")
+    }
 
-    let tree = try merged([fragment])
+    let tree = try merged([main, job])
 
     let found = nodes(of: tree)
     #expect(
         Set(found.keys.map { String(decoding: $0, as: UTF8.self) })
-            == ["", "a", "a/x", "a/x/data", "a/x/inner", "a/x/inner/deep", "b", "c", "c/d"])
+            == ["", "a", "a/x", "a/x/data", "a/x/inner", "a/x/inner/deep", "b.app", "c", "c/d"])
     func flags(_ path: String) throws -> NodeFlags {
         tree.flags(of: try #require(node(path, in: tree)))
     }
+    // Paket bayrağı listeleyen yoldan içeriğin yeni yerine taşınmaz
+    // The package flag does not move from the listing path to where the contents end up
     #expect(try flags("a/x") == [.directory, .hardLink])
     #expect(try flags("a/x/inner") == [.directory, .hardLink])
-    #expect(try flags("b") == [.directory, .hardLink, .countedElsewhere])
+    #expect(try flags("b.app") == [.directory, .hardLink, .package, .countedElsewhere])
     #expect(try flags("c/d") == [.directory, .hardLink, .countedElsewhere])
     #expect(tree.sizes(of: tree.root).logical == 110)
 }

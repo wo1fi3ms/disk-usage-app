@@ -21,18 +21,27 @@ public struct ScanProgress: Equatable, Sendable {
     /// `allocatedBytes`'ın buna oranıdır. Klasör taramasında `nil`, yüzde gösterilmez.
     /// The used space before the scan when a whole volume is scanned; the approximate share done
     /// is `allocatedBytes` over this. `nil` for a folder scan, which has no percentage.
+    /// Klonlar yüzünden oran 1'i geçebilir; arayüz sınırlamalıdır.
+    /// With clones the share can pass 1; the interface has to cap it.
     public let volumeUsedBytes: UInt64?
 }
 
-/// Başlatılmış bir tarama. `cancel` beklemez.
-/// A scan that has been started. `cancel` does not wait.
+/// Başlatılmış bir tarama. `cancel` beklemez. Durdurmanın yolu `cancel`'dır; yalnızca kirayı
+/// bırakmak, sistem çağrısındaki işçiler dönene dek sonucu getirmez. Bu değer yaşadıkça ağacı da
+/// tutar; yeni taramada eskisi bırakılmalıdır.
+///
+/// A scan that has been started. `cancel` does not wait. `cancel` is the way to stop it;
+/// releasing the lease alone gives no result until workers inside system calls return. The value
+/// keeps the tree for as long as it lives; let go of the old one when scanning again.
 public struct Scan: Sendable {
     /// Süreçte artan numara / Rises within the process
     public let number: Int
     /// Saniyede en çok 10 değer; yalnızca en yenisi tutulur. Tarama bitince ya da iptal edilince
     /// akış biter. Tek bir okuyucu içindir.
     /// At most 10 values a second; only the newest is kept. The stream ends when the scan ends or
-    /// is cancelled. It is for a single reader.
+    /// is cancelled. It is for a single reader; cancelling the task that reads it ends it for good.
+    /// Son değer toplam değildir; toplamlar ağaçtadır.
+    /// The last value is not the total; the totals are in the tree.
     public let progress: AsyncStream<ScanProgress>
     let run: ScanRun
 
@@ -52,8 +61,10 @@ public struct Scan: Sendable {
         return try result.get().tree
     }
 
-    /// Hemen döner; işçiler beklenmez ve sonradan getirdikleri atılır
-    /// Returns at once; the workers are not waited for and what they bring later is discarded
+    /// Hemen döner; işçiler beklenmez ve sonradan getirdikleri atılır. Bitmiş tarama ağacını
+    /// korur.
+    /// Returns at once; the workers are not waited for and what they bring later is discarded. A
+    /// scan that had already finished keeps its tree.
     public func cancel() {
         run.cancel()
     }

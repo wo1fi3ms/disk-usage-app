@@ -73,7 +73,7 @@ A scan uses at most 8 workers on threads of its own, not on Swift's shared pool.
 
 - A worker walks depth first. When another worker has nothing to do, it hands over subfolders from the top of its walk, each with a duplicate of the parent's descriptor.
 - The folder queue (`FolderQueue`, built on `NSCondition`) is the meeting point: waiting jobs, finished fragments, claimed linked folders and whether the scan is still running. A worker writes only to node and name stores of its own.
-- Each job produces a fragment. When all folders are read, the last worker to leave joins the fragments, laying the nodes out level by level. The content of the tree does not depend on the number of workers or on the order in which folders were read.
+- Each job produces a fragment. When all folders are read, the last worker to leave joins the fragments (a cancel stops this too), laying the nodes out level by level. The content of the tree does not depend on the number of workers or on the order in which folders were read.
 - Every worker checks the no-download policy before it reads.
 
 ### Progress and cancellation
@@ -81,8 +81,8 @@ A scan uses at most 8 workers on threads of its own, not on Swift's shared pool.
 `TreeScanner.start` returns a `Scan` at once: a number, a stream of `ScanProgress` values, `tree()` to await the result and `cancel()`. `TreeScanner.scan` is the same scan for a caller that wants to block.
 
 - Progress carries the scan number, the items and allocated bytes found, one of the folders being read and, for a whole volume, the used space before the scan. An approximate percentage is the found bytes over that space; a folder scan has none. At most 10 values a second are published and only the newest is kept.
-- `cancel()` waits for nothing: the result is `.cancelled` when it returns. Workers look at the flag at every folder and every batch. A worker inside a system call frees its memory and leaves when the call returns; whatever it brings is discarded.
-- Workers of cancelled scans that have not left count as stuck. With more than 16 of them a new scan is refused (`.tooManyStuckWorkers`).
+- `cancel()` waits for nothing: unless the scan had already finished, the result is `.cancelled` when it returns. Workers look at the flag at every folder and every batch. A worker inside a system call frees its memory and leaves when the call returns; whatever it brings is discarded.
+- Workers of cancelled or failed scans that have not left count as stuck. With more than 16 of them a new scan is refused (`.tooManyStuckWorkers`).
 
 ### Benchmark
 

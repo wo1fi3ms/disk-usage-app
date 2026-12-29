@@ -491,13 +491,18 @@ private func withoutBulk() -> TreeScanner {
     try fixture.directory("plain")
     try fixture.file("plain/file", size: 200_000)
     sync()
-    let scanner = withoutBulk()
+    var scanner = withoutBulk()
+    let listed = Mutex<[String]>([])
+    scanner.didList = { name in listed.withLock { $0.append(name) } }
 
     let tree = try scanner.scan(lease(fixture))
 
     let folder = try #require(node("plain", in: tree))
     #expect(tree.sizes(of: folder).allocated >= 200_000)
+    listed.withLock { $0 = [] }
     #expect(try scanner.freedSpaceLowerBound(of: folder, in: tree, lease: lease(fixture)) == 0)
+    // Sıfır, klasör okunamadığından değil / Zero, but not because the folder was not read
+    #expect(listed.withLock { $0 } == ["plain"])
 }
 
 @Test func theFallbackDoesNotCrossMountPoints() throws {

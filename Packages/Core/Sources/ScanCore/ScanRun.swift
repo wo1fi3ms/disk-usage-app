@@ -171,7 +171,9 @@ final class ScanRun: Sendable {
         case .finished(let outputs):
             do throws(ScanError) {
                 return .success(
-                    try Fragment.merged(outputs, nameStoreLimit: scanner.nameStoreLimit))
+                    try Fragment.merged(
+                        outputs, nameStoreLimit: scanner.nameStoreLimit,
+                        isCancelled: { completion.isFinished }))
             } catch {
                 return .failure(error)
             }
@@ -253,6 +255,8 @@ final class ScanRun: Sendable {
         walk.isPassRoot = task.isPassRoot
         walk.packages = packages
         defer { packages = walk.packages }
+        // Yürüyüş yalnızca tanıtıcının numarasını alır / The walk is given only the number
+        defer { withExtendedLifetime(task.handle) {} }
         if task.isOpen {
             try walk.run(from: task.handle.descriptor)
         } else {

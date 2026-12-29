@@ -13,6 +13,11 @@ on:
 # No permissions by default; each job asks for what it needs
 permissions: {}
 
+# Açıkça yazılınca pipefail da açılır / Naming the shell turns pipefail on as well
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false

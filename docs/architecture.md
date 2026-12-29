@@ -15,8 +15,8 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 | `Packages/Core`, `TrashCore` | Trash policy, checks before and after a move, Trash service, overlay for moved items. The app does not use it yet |
 | `Packages/Core`, `scan-bench` | Local command-line tool that times a scan. Not part of the app, not shipped |
 | `Packages/Core/Tests` | Tests and the fixture generator (`TestSupport`, not part of any product) |
-| `Config/App.xcconfig` | Product name, bundle identifier, version and deployment target |
-| `scripts/` | Translation check, personal data check and the screen rendering tool |
+| `Config/App.xcconfig` | Product name, release slug, bundle identifier, version and deployment target |
+| `scripts/` | Translation check, personal data check, the screen rendering tool and the release scripts ([releasing.md](releasing.md)) |
 
 `App.xcodeproj` uses a file-system-synchronized folder for `App/`, so adding a file there does not change the project file.
 
@@ -224,5 +224,5 @@ These hold for all code, existing and planned.
 - **Local only.** Files are read on this Mac and nothing about them leaves it. Network volumes are not scanned in the first release.
 - **Trash only.** The app only ever moves items to the Trash, after confirmation. It does not delete permanently, and protected locations are blocked.
 - **No network.** No connections, no telemetry, no built-in updater.
-- **No signing secrets in the repository or on GitHub.** Builds here are signed ad hoc; release signing happens on the owner's machine.
+- **No signing secrets in the repository or on GitHub.** Builds here are signed ad hoc; release signing happens on the owner's machine ([releasing.md](releasing.md)).
 - **Two languages.** User-facing text exists in English and Turkish. The build checks enforce this for localizable strings in the app target; a test covers the keys that `BrowseCore` returns.

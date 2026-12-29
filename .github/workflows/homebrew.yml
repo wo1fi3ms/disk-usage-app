@@ -21,6 +21,11 @@ on:
 
 permissions: {}
 
+# Açıkça yazılınca pipefail da açılır / Naming the shell turns pipefail on as well
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: homebrew-${{ github.event.release.tag_name || inputs.tag }}
   cancel-in-progress: false

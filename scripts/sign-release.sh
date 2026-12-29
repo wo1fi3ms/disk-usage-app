@@ -23,6 +23,8 @@ while IFS= read -r variable; do
     esac
 done < <(compgen -e)
 export PATH="$TOOL_PATH"
+# Hiçbir soru bir sayfalayıcının arkasında kalmasın / No question may wait behind a pager
+export GIT_PAGER=cat
 
 OWNER="wo1fi3ms"
 settings="$HOME/.config/release-signing/config"
@@ -39,8 +41,32 @@ confirm() {
 
 keychain=""
 opened=no
+search_list=()
 child=""
 work=""
+
+# `codesign` yalnızca arama listesindeki zincirlere bakar. Zincir listeye imza süresince eklenir ki
+# kilitliyken başka programlar onun için parola sormasın.
+# `codesign` looks only at keychains on the search list. The keychain joins the list just for signing, so
+# that other programs do not ask for its password while it is locked.
+extend_search_list() {
+    local line listed
+    listed=$(security list-keychains -d user)
+    while IFS= read -r line; do
+        [[ "$line" =~ ^[[:space:]]*\"(/.+)\"$ ]] || fail "the keychain search list could not be read"
+        [ "${BASH_REMATCH[1]}" != "$keychain" ] || continue
+        search_list+=("${BASH_REMATCH[1]}")
+    done <<< "$listed"
+    # Boş liste yazmak oturum zincirini gizlerdi / Writing an empty list would hide the login keychain
+    [ "${#search_list[@]}" -gt 0 ] || fail "the keychain search list is empty"
+    security list-keychains -d user -s "${search_list[@]}" "$keychain"
+}
+restore_search_list() {
+    [ "${#search_list[@]}" -gt 0 ] || return 0
+    security list-keychains -d user -s "${search_list[@]}" ||
+        echo "WARNING: the signing keychain is still on the keychain search list." >&2
+    search_list=()
+}
 
 # Her çıkışta önce zincir kilitlenir; ikinci bir Ctrl+C bunu kesemez
 # On every way out the keychain is locked first; a second Ctrl+C cannot interrupt that
@@ -49,8 +75,10 @@ lock_keychain() {
     trap '' INT TERM HUP
     if security lock-keychain "$keychain"; then
         opened=no
+        restore_search_list
         echo "The signing keychain is locked."
     else
+        restore_search_list
         echo "WARNING: the signing keychain could NOT be locked. Lock it now in Keychain Access." >&2
         return 1
     fi
@@ -217,6 +245,7 @@ security lock-keychain "$keychain"
 # Ctrl+Z zinciri açık bırakırdı / Ctrl+Z would leave the keychain open
 trap '' TSTP
 opened=yes
+extend_search_list
 security unlock-keychain "$keychain"
 while IFS= read -r -d '' item; do
     echo "signing ${item#"$work/app/"}"

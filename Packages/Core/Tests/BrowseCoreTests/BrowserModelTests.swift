@@ -56,6 +56,17 @@ private func names(_ browser: BrowserModel, _ folder: NodeID) -> [String] {
     #expect(!group.isExpandable)
 }
 
+@MainActor @Test func anItemAsLargeAsTheGroupComesBeforeIt() {
+    // Ayrı kalan 5 öğeden sonra 20 × 1.000 bayt: toplamı "twin" kadar
+    // After the 5 separate items, 20 × 1,000 bytes: in total as large as "twin"
+    let tree = MadeUpTree(
+        (0..<4).map { .file("large \($0)", 50_000_000) } + [.file("twin", 20_000)]
+            + smallFiles(20))
+    let browser = model(tree)
+
+    #expect(Array(names(browser, tree.root).suffix(2)) == ["twin", "+20"])
+}
+
 @MainActor @Test func twentyOneItemsNeverLeaveAGroupOfOne() {
     let tree = MadeUpTree(
         (0..<20).map { .file("large \($0)", 50_000_000) } + [.file("one small", 1)])

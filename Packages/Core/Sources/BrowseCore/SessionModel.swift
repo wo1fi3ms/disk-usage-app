@@ -127,7 +127,9 @@ public final class SessionModel {
 
     public var canRescan: Bool {
         switch screen {
-        case .browsing: true
+        // Yeni bir seçime bakılırken görünen sonuç yeniden taranmaz
+        // The result on screen is not rescanned while a new choice is being looked at
+        case .browsing: keptResult == nil
         case .problem(let problem): problem.canRetry && source != nil
         case .start, .scanning: false
         }
@@ -216,6 +218,11 @@ public final class SessionModel {
     /// A volume went away: a tree or scan of something on it is dropped
     public func volumeDidUnmount(_ mountPoint: String) {
         if let keptSource, keptSource.isOn(mountPoint) {
+            // Yeni seçime bakılırken hâlâ ekranda olabilir
+            // It can still be on screen while a new choice is being looked at
+            if case .browsing(let shown) = screen, shown === keptResult {
+                screen = .scanning(ScanStatus(title: ""))
+            }
             dropKeptResult()
         }
         guard let source, source.isOn(mountPoint) else {
@@ -247,8 +254,10 @@ public final class SessionModel {
         stopWork()
         // Ret olursa dönülecek sonuç yalnızca yeni bir seçimde saklanır
         // A result to go back to is kept for a new choice only
-        if keepingResult, case .browsing(let browser) = screen {
-            dropKeptResult()
+        // Önceki seçime hâlâ bakılıyorsa sonuç zaten saklıdır; `source` o seçimindir
+        // If the choice before is still being looked at, the result is kept already, and
+        // `source` is that choice's
+        if keepingResult, keptResult == nil, case .browsing(let browser) = screen {
             keptResult = browser
             keptSource = source
         } else {

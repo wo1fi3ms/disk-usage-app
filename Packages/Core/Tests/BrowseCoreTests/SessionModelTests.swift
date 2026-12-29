@@ -225,6 +225,67 @@ func aLocationThatCannotBeScannedSaysWhy(path: String, problem: Problem) async {
     session.cancel()
 }
 
+/// `/slow` ile başlayan konumlara `gate` açılana kadar yanıt gelmez
+/// Locations starting with `/slow` are not answered before `gate` opens
+private func slowEnvironment(
+    _ starter: FakeStarter, gate: DispatchSemaphore
+) -> SessionEnvironment {
+    var environment = fakeEnvironment(starter)
+    let inspect = environment.inspect
+    environment.inspect = { path in
+        if path.hasPrefix("/slow") {
+            gate.wait()
+        }
+        return inspect(path)
+    }
+    return environment
+}
+
+@MainActor @Test func aSecondChoiceWhileOneIsLookedAtKeepsTheShownResultAndItsLease() async {
+    let starter = FakeStarter()
+    let gate = DispatchSemaphore(value: 0)
+    let session = SessionModel(environment: slowEnvironment(starter, gate: gate))
+    let shown = await browsing(session, starter)
+    let browser = session.browser
+    let slow = lease("/slow/folder")
+
+    session.open(slow, title: nil)
+    let slowWork = session.work
+    // Görünen sonuç yeni konumu taramaz / The result on screen does not scan the new location
+    #expect(!session.canRescan)
+    session.open(lease("/made-up/notes.txt"), title: nil)
+    await session.work?.value
+    gate.signal()
+    await slowWork?.value
+
+    #expect(session.problem == .notAFolder)
+    #expect(slow.isReleased)
+    #expect(!shown.isReleased)
+    session.backToResult()
+    #expect(session.browser === browser)
+    session.rescan()
+    #expect(await eventually { starter.scans.count == 2 })
+    #expect(starter.leases[1] === shown)
+    session.cancel()
+}
+
+@MainActor @Test func ejectingTheShownDiskWhileAChoiceIsLookedAtDropsTheTree() async {
+    let starter = FakeStarter()
+    let gate = DispatchSemaphore(value: 0)
+    let session = SessionModel(environment: slowEnvironment(starter, gate: gate))
+    let shown = await browsing(session, starter, "/Volumes/Made Up/photos")
+    weak let browser = session.browser
+
+    session.open(lease("/slow/folder"), title: nil)
+    session.volumeDidUnmount("/Volumes/Made Up")
+
+    #expect(browser == nil)
+    #expect(shown.isReleased)
+    #expect(session.isScanning)
+    session.cancel()
+    gate.signal()
+}
+
 @MainActor @Test func rescanScansTheSameLocationWithTheSameLease() async {
     let starter = FakeStarter()
     let session = SessionModel(environment: fakeEnvironment(starter))
@@ -261,6 +322,8 @@ func aLocationThatCannotBeScannedSaysWhy(path: String, problem: Problem) async {
     (ScanError.locationUnavailable(code: ENOENT), Problem.folderGone),
     (.locationUnavailable(code: ENOTDIR), .notAFolder),
     (.locationUnavailable(code: ENXIO), .diskEjected),
+    (.locationUnavailable(code: ENODEV), .diskEjected),
+    (.accessReleased, .scanFailed(code: 0)),
     (.locationUnavailable(code: EIO), .cannotOpen(code: EIO)),
     (.treeTooLarge, .memoryLimit),
     (.systemFailure(code: ENOMEM), .memoryLimit),

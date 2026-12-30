@@ -229,7 +229,7 @@ private struct ConfirmationContent: View {
             .accessibilityAddTraits(.isHeader)
             // Aynı pencerede içerik değişir; VoiceOver'a söylenir
             // The content changes within the same sheet; VoiceOver is told
-            .onAppear { Announcer.say(title) }
+            .onAppear { Announcer.say(spokenQuestion) }
         Scrolling(note: scrollNote) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(confirmation.movable) { entry in
@@ -276,6 +276,13 @@ private struct ConfirmationContent: View {
         confirmation.movable.isEmpty || confirmation.blocked.isEmpty
             ? Text("Scroll to see the whole list.")
             : Text("Scroll to see the whole list, including what will not be moved.")
+    }
+
+    /// Sorulan, neyin taşınacağını da söyler: VoiceOver imleci başka yerde olabilir
+    /// The spoken question also says what would move: the VoiceOver cursor may be elsewhere
+    private var spokenQuestion: String {
+        let names = confirmation.movable.prefix(3).map(\.item.name)
+        return names.isEmpty ? title : "\(title) \(ListFormatter.localizedString(byJoining: names))"
     }
 
     private var title: String {

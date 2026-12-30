@@ -140,7 +140,7 @@ enum ChartRenderer {
         context.restoreGState()
     }
 
-    private static func dot(_ paths: CGPath, _ context: CGContext) {
+    private static func dot(_ paths: CGPath, _ colour: CGColor, _ context: CGContext) {
         guard !paths.isEmpty else {
             return
         }
@@ -155,7 +155,7 @@ enum ChartRenderer {
                 dots.append(CGRect(x: x, y: y, width: 1.6, height: 1.6))
             }
         }
-        context.setFillColor(Palette.chartPattern.nsColor.cgColor)
+        context.setFillColor(colour)
         context.fill(dots)
         context.restoreGState()
     }
@@ -168,7 +168,7 @@ enum ChartRenderer {
         var partly: [Tone: CGMutablePath] = [:]
         let notRead = CGMutablePath()
         let notReadLargest = CGMutablePath()
-        let dotted = CGMutablePath()
+        var dotted: [Tone: CGMutablePath] = [:]
         let largest = CGMutablePath()
         func add(_ path: CGPath, to paths: inout [Tone: CGMutablePath], _ tone: Tone) {
             if let kept = paths[tone] {
@@ -201,7 +201,7 @@ enum ChartRenderer {
                 break
             }
             if element.isDotted {
-                dotted.addPath(path)
+                add(path, to: &dotted, Palette.chartDots(on: tone))
             }
         }
         for (tone, paths) in tones {
@@ -218,7 +218,9 @@ enum ChartRenderer {
                 options.increaseContrast ? 0.85 : 0.5)
             hatch(paths, colour.cgColor, width: 1, step: 7, context)
         }
-        dot(dotted, context)
+        for (tone, paths) in dotted {
+            dot(paths, tone.nsColor.cgColor, context)
+        }
         // Renk olmadan da "en büyük": içinde zemin renginde bir hat
         // "Largest" without colour too: a line of the background inside it
         if !largest.isEmpty {

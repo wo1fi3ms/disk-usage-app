@@ -234,7 +234,9 @@ final class ShareBarView: NSView {
                 filled, color: fillsTrack ? tone.nsColor : Palette.background.nsColor, width: 1.5,
                 step: 4)
         case .partlyRead:
-            hatch(filled, color: Palette.background.nsColor, width: 1, step: 7)
+            hatch(
+                filled, color: fillsTrack ? tone.nsColor : Palette.background.nsColor, width: 1,
+                step: 7)
         case nil:
             if isDotted {
                 dot(filled)

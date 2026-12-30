@@ -78,7 +78,9 @@ private struct ItemCommands: View {
             session.commandBrowser?.showInFinder()
         }
         .keyboardShortcut("r", modifiers: [.command, .shift])
-        .disabled(session.commandBrowser == nil)
+        // Okunamayanlar listesinin kendi düğmesi ve seçimi vardır; menü başka öğeyi göstermesin
+        // The unread list has its own button and selection; the menu is not to show another item
+        .disabled(session.commandBrowser?.isUnreadListShown != false)
         // Komut yalnızca onay penceresini açar; hiçbir kısayol taşımayı başlatmaz
         // The command only opens the confirmation; no shortcut starts a move
         Button {

@@ -875,6 +875,28 @@ func anItemMarkedInAChartMovesAloneWhateverElseIsSelected(selected: [String]) as
     #expect(harness.isIdle)
 }
 
+/// Görünümden kaydırılmış işaret taşınmaz; komut seçime de geçmez
+/// A mark scrolled out of sight is not moved, and the command does not turn to the selection
+@MainActor
+@Test func aMarkOutOfSightIsNotMovedAndTheSelectionIsNotTakenInstead() async throws {
+    let harness = try await Harness()
+    try harness.select("notes.txt")
+    let selected = harness.browser.selection
+    let projects = try harness.node("Projects")
+    var marked = try target(in: chart(.nodes, harness.browser)) { $0.content == .item(projects) }
+    marked.isOutOfSight = true
+    harness.browser.aimChart(marked)
+
+    #expect(harness.session.trashRefusal == .markOutOfSight)
+    harness.session.requestTrash()
+    harness.session.requestTrash(marked)
+    await harness.session.trash.work?.value
+    #expect(harness.isIdle)
+    #expect(harness.browser.selection == selected)
+    // "Finder'da Göster" seçimi gösterir / "Show in Finder" shows the selection
+    #expect(RowID.item(harness.browser.finderNode) == selected)
+}
+
 @MainActor
 @Test func aGroupAGroupArcAndTheCentreAreNeverMoved() async throws {
     let harness = try await Harness(build: manyFiles)

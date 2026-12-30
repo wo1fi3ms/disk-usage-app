@@ -555,6 +555,9 @@ public final class BrowserModel {
         guard isCurrent(target) else {
             return .notAvailable
         }
+        if target.isOutOfSight {
+            return .markOutOfSight
+        }
         guard case .item(let node) = target.content else {
             return .groupRow
         }
@@ -601,7 +604,7 @@ public final class BrowserModel {
     /// What "Show in Finder" shows: what a chart marks, or else the selection. A group shows its
     /// folder.
     public var finderNode: NodeID {
-        if let chartTarget, isCurrent(chartTarget) {
+        if let chartTarget, !chartTarget.isOutOfSight, isCurrent(chartTarget) {
             return switch chartTarget.content {
             case .item(let node): node
             case .group(let folder, _): folder

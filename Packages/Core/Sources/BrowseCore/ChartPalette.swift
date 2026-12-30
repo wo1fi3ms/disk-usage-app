@@ -21,6 +21,23 @@ extension Palette {
         light: .init(0x5E5E5E), dark: .init(0xC4C4C4), lightContrast: .init(0x303030),
         darkContrast: .init(0xF0F0F0))
 
+    /// Noktaların tonu. "Kontrastı Artır"da desen rengi dolgudan 3:1 ayrılmıyorsa zemin rengi
+    /// kullanılır.
+    /// The tone of the dots. With Increase Contrast the colour of the background is used where
+    /// that of the patterns does not stand out from the fill by 3:1.
+    public static func chartDots(on fill: Tone) -> Tone {
+        func ink(_ pattern: Tone.Value, _ background: Tone.Value, _ fill: Tone.Value) -> Tone.Value
+        {
+            contrast(pattern.rgb, fill.rgb) >= 3 ? pattern : background
+        }
+        return Tone(
+            light: chartPattern.light, dark: chartPattern.dark,
+            lightContrast: ink(
+                chartPattern.lightContrast, background.lightContrast, fill.lightContrast),
+            darkContrast: ink(
+                chartPattern.darkContrast, background.darkContrast, fill.darkContrast))
+    }
+
     /// Dolgunun üstünde okunan yazı: beyaz ya da koyu / The text that reads on a fill
     public static func text(on fill: UInt32) -> UInt32 {
         contrast(fill, 0xFFFFFF) >= contrast(fill, 0x1D1D1F) ? 0xFFFFFF : 0x1D1D1F

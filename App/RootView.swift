@@ -143,8 +143,10 @@ struct RootView: View {
                 String(localized: "Scan finished. \(displayName(browser.rootName)), \(size)"))
         case .problem(let problem):
             Announcer.say(Texts.keyed(problem.titleKey))
-        default:
+        case .start:
             Announcer.say(String(localized: "Scan cancelled"))
+        case .explainingAccess, .scanning:
+            break
         }
     }
 

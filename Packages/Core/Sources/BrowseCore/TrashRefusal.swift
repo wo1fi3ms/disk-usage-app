@@ -17,6 +17,9 @@ public enum TrashRefusal: Hashable, Sendable {
     /// Grafiğin ortasındaki klasör grafikten taşınmaz
     /// The folder in the middle of a chart is not moved from the chart
     case chartCentre
+    /// Grafikte işaretli öğe kaydırılıp görünümden çıkmış
+    /// The item marked in a chart has been scrolled out of sight
+    case markOutOfSight
     case mountPoint
     case otherSystemData
     /// APFS ya da HFS+ olmayan disk; dosya sisteminin adıyla
@@ -38,6 +41,8 @@ public enum TrashRefusal: Hashable, Sendable {
         case .chartCentre:
             Phrase(
                 "The folder in the middle cannot be moved from the chart. Select it in the list.")
+        case .markOutOfSight:
+            Phrase("The marked item is out of sight. Scroll to it to move it.")
         case .mountPoint:
             Phrase("Another volume is attached here, so it cannot be moved.")
         case .otherSystemData:

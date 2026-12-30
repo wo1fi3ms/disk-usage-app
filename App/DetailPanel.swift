@@ -26,7 +26,9 @@ struct DetailPanel: View {
     /// Bundan alçak panelde ad, boyut ve eylemler altta sabit durur
     /// In a panel lower than this the name, size and actions stay pinned at the bottom
     static let pinnedBelow = 780.0
-    private static let barHeight = 64.0
+    /// Alttaki çubuğun ölçülen boyu; nedenler ve notlar onu uzatır
+    /// The measured height of the bar at the bottom; reasons and notes make it taller
+    @State private var barHeight = 64.0
 
     private var isPinned: Bool { place.size.height < Self.pinnedBelow }
 
@@ -71,8 +73,15 @@ struct DetailPanel: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             if isPinned {
-                Divider()
-                actionBar
+                VStack(spacing: 0) {
+                    Divider()
+                    actionBar
+                }
+                .onGeometryChange(for: Double.self) {
+                    $0.size.height
+                } action: {
+                    barHeight = $0
+                }
             }
         }
     }
@@ -80,7 +89,7 @@ struct DetailPanel: View {
     private var chart: some View {
         var shown = place
         if isPinned {
-            shown.size.height = max(place.size.height - Self.barHeight, 0)
+            shown.size.height = max(place.size.height - barHeight, 0)
         }
         return ChartSection()
             .environment(\.chartPlace, shown)

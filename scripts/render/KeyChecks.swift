@@ -412,6 +412,7 @@ enum KeyChecks {
         voiceOver()
         chartMenu()
         scrolledAway()
+        markStays()
         moving()
         panels()
         leaving()
@@ -437,6 +438,9 @@ enum KeyChecks {
         press(.enter)
         wait("Return did not scan the startup disk, \(screenName)") { screenName == "intro" }
         audit("intro")
+        // Açıklama ekranı taramanın iptali değildir / The explanation is not a cancelled scan
+        pass(0.4)
+        expect(!said.contains("Scan cancelled"), "a cancel was said over the explanation")
         press(.escape)
         wait("Escape did not leave the explanation") { screenName == "start" }
         press(.enter)
@@ -637,7 +641,8 @@ enum KeyChecks {
         expect(checked.count >= 2, "the context menu was tried on \(checked) only")
     }
 
-    /// Kaydırılıp görünmez olan bir işaret bırakılır / A mark scrolled out of sight is dropped
+    /// Kaydırılıp ya da pencere küçülüp görünmez olan işaret taşınamaz
+    /// A mark scrolled or resized out of sight cannot be moved
     private static func scrolledAway() {
         guard let chart, let scroll = chart.enclosingScrollView,
             let document = scroll.documentView, let browser
@@ -651,33 +656,75 @@ enum KeyChecks {
         pass(0.4)
         window.makeFirstResponder(chart)
         press(.right)
-        expect(browser.chartTarget != nil, "the chart does not aim with its mark in sight")
+        press(.right)
+        expect(
+            browser.chartTarget?.isOutOfSight == false,
+            "the chart does not aim with its mark in sight"
+        )
+        let marked = browser.chartTarget
         let end = max(0, document.frame.height - scroll.contentView.bounds.height)
         expect(
             end > chart.frame.height / 2,
             "the panel does not scroll far enough to try this: \(end), chart \(chart.frame.height)")
-        // Kullanıcının tekerleği gibi / As the person's scroll wheel
-        for _ in 0..<12 {
-            let wheel = CGEvent(
-                scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -10, wheel2: 0,
-                wheel3: 0)!
-            chart.scrollWheel(with: NSEvent(cgEvent: wheel)!)
-            pass(0.05)
-        }
+        document.scroll(NSPoint(x: 0, y: document.isFlipped ? end : 0))
+        scroll.reflectScrolledClipView(scroll.contentView)
         pass(0.4)
-        expect(chart.keyboardTarget == nil, "a mark out of sight stays")
-        expect(browser.chartTarget == nil, "a mark out of sight can still be moved")
-        wait("the keyboard did not go back to the list") { isListFocused }
-
-        // Grafiğe dönünce işaret görünür hâle kaydırılır
-        // Back in the chart the mark is scrolled into sight
-        window.makeFirstResponder(chart)
-        press(.right)
-        expect(
-            chart.keyboardTarget.map { chart.visibleRect.contains(chart.point(of: $0)) } == true,
-            "the new mark is not in sight")
+        expect(browser.chartTarget?.isOutOfSight == true, "a mark out of sight is not told")
+        expect(browser.commandRefusal == .markOutOfSight, "a mark out of sight can still be moved")
+        press(.delete, .command)
+        expect(window.attachedSheet == nil, "⌘⌫ asked about an item out of sight")
+        document.scroll(NSPoint(x: 0, y: document.isFlipped ? 0 : end))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        pass(0.4)
+        expect(browser.chartTarget == marked, "a mark back in sight does not aim again")
         press(.escape)
         window.setContentSize(NSSize(width: 1100, height: 720))
+        browser.select(selected)
+        pass(0.4)
+    }
+
+    /// Halkada bir klasöre girince işaret seçilmemiş bir öğeye atlamaz; etiket komutun hedefini
+    /// adlandırır
+    /// Going into a folder in the ring, the mark does not jump to an item nobody chose; the tag
+    /// names the target of the command
+    private static func markStays() {
+        guard let browser else {
+            return
+        }
+        shortcut("View", "Ring")
+        wait("the key did not switch to the ring") { chart?.scene?.kind == .ring }
+        guard let chart else {
+            return
+        }
+        let selected = browser.selection
+        browser.select(.item(browser.tree.root))
+        pass(0.4)
+        window.makeFirstResponder(chart)
+        press(.right)
+        var tries = 0
+        var found = false
+        while tries < 12, !found {
+            if case .item(let node) = browser.chartTarget?.content,
+                browser.tree.children(of: node).isEmpty == false
+            {
+                found = true
+            } else {
+                press(.right)
+                tries += 1
+            }
+        }
+        expect(found, "no folder in the ring to try this with")
+        expect(chart.tagged == chart.keyboardTarget, "the tag names another element than the mark")
+        press(.enter)
+        pass(0.6)
+        expect(
+            chart.keyboardTarget == nil && browser.chartTarget == nil,
+            "the mark jumped to \(String(describing: chart.keyboardTarget))")
+        expect(chart.isUnplaced, "nothing shows that the keyboard is in the chart")
+        press(.right)
+        expect(chart.keyboardTarget != nil && !chart.isUnplaced, "an arrow does not mark again")
+        press(.escape)
+        shortcut("View", "Nodes")
         browser.select(selected)
         pass(0.4)
     }
@@ -731,6 +778,8 @@ enum KeyChecks {
         wait("no sheet") { window.attachedSheet != nil }
         audit("confirmation")
         expect(said.last?.hasPrefix("Move ") == true, "the question was not said")
+        expect(
+            said.last?.contains(marked.name) == true, "the spoken question does not name the item")
 
         // Ne Return, ne boşluk, ne ⌘⌫ taşımayı onaylar
         // Neither Return nor Space nor ⌘⌫ confirms a move

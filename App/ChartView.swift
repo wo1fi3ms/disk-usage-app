@@ -34,6 +34,11 @@ final class ChartView: NSView {
     var hovered: Int? { marks.hovered }
     var framed: Int? { marks.framed }
     var keyboardTarget: Int? { marks.cursor }
+    var tagged: Int? { marks.tagged }
+    var dashed: Int? { marks.dashed }
+    /// Klavye grafikte ama hiçbir öğe işaretli değil
+    /// The keyboard is in the chart and no element is marked
+    var isUnplaced: Bool { marks.isUnplaced }
     /// Çizim yenilenecek mi; testler bunu sorar / Whether the drawing is due; the tests ask
     var isDrawingDue: Bool { drawing.needsDisplay }
     var drawCount: Int { drawing.drawCount }
@@ -43,9 +48,10 @@ final class ChartView: NSView {
         wantsLayer = true
         addSubview(drawing)
         addSubview(marks)
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(panelScrolled), name: NSScrollView.didLiveScrollNotification,
-            object: nil)
+        for name in [NSView.boundsDidChangeNotification, NSView.frameDidChangeNotification] {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(clipChanged), name: name, object: nil)
+        }
         addTrackingArea(
             NSTrackingArea(
                 rect: .zero,
@@ -68,6 +74,7 @@ final class ChartView: NSView {
             view.frame = bounds
             view.needsDisplay = true
         }
+        publishAim()
     }
 
     func show(_ next: ChartScene, scale: Double, framed: Int?) {
@@ -83,10 +90,20 @@ final class ChartView: NSView {
         marks.scale = scale
         if !isSame {
             let focused = marks.cursor.flatMap { previous?.elements[$0].content }
+            let wasMarked = marks.cursor != nil || marks.isUnplaced
             marks.hovered = nil
             marks.menuTarget = nil
-            marks.cursor = focused.map { next.index(of: $0) ?? framed ?? 0 }
-                .flatMap { next.elements.indices.contains($0) ? $0 : nil }
+            // İşaretli öğe resimde yoksa işaret seçilmemiş bir öğeye atlamaz: seçili olana ya da
+            // taşınamayan ortadaki düğüme gider, o da yoksa kalkar
+            // When the marked item has left the picture, the mark does not jump to an item nobody
+            // chose: it goes to the selected one or to the centre node, which cannot be moved, and
+            // otherwise it is taken away
+            marks.cursor = focused.flatMap {
+                next.index(of: $0) ?? framed
+                    ?? next.elements.firstIndex { $0.role == .centre }
+            }
+            .flatMap { next.elements.indices.contains($0) ? $0 : nil }
+            marks.isUnplaced = isFocused && wasMarked && marks.cursor == nil
             pressed = nil
             elements = nil
             if let previous, previous.folder != next.folder {
@@ -104,8 +121,9 @@ final class ChartView: NSView {
     }
 
     private func setCursor(_ index: Int?) {
-        if marks.cursor != index {
+        if marks.cursor != index || marks.isUnplaced {
             marks.cursor = index
+            marks.isUnplaced = false
             marks.needsDisplay = true
         }
         publishAim()
@@ -114,28 +132,31 @@ final class ChartView: NSView {
     /// Komut yalnızca görünen bir odağın gösterdiğine uygulanır
     /// The command applies only to what a visible focus shows
     private func publishAim() {
-        onAim(isFocused && window != nil ? marks.cursor.flatMap { scene?.target(of: $0) } : nil)
-    }
-
-    /// Kullanıcı paneli kaydırıp işaretli öğeyi görünmez yaparsa işaret bırakılır ve klavye
-    /// listeye döner: ⌘⌫ görünmeyen bir öğeye uygulanmaz. Uygulamanın kendi kaydırması (ok
-    /// tuşuyla öğeyi görünür yapmak) canlı kaydırma bildirmez.
-    ///
-    /// When the person scrolls the panel so that the marked item goes out of sight, the mark is
-    /// dropped and the keyboard goes back to the list: ⌘⌫ never applies to an item out of sight.
-    /// The app's own scrolling, which brings an item into sight, is not a live scroll.
-    @objc private func panelScrolled(_ notification: Notification) {
-        guard isFocused, let index = marks.cursor,
-            notification.object as? NSScrollView === enclosingScrollView
+        guard isFocused, window != nil, let index = marks.cursor,
+            var target = scene?.target(of: index)
         else {
+            onAim(nil)
             return
         }
-        let item = viewFrame(of: index)
-        if !visibleRect.contains(NSPoint(x: item.midX, y: item.midY)) {
-            hover(nil)
-            setCursor(nil)
-            onLeave()
+        // Kaydırılıp görünmez olan işaret taşınamaz; komut seçime de geçmez
+        // A mark scrolled out of sight cannot be moved, and the command does not turn to the
+        // selection either
+        target.isOutOfSight = !isInSight(index)
+        onAim(target)
+    }
+
+    /// Panel kayınca ya da boyu değişince işaretin görünüp görünmediği yeniden bildirilir
+    /// When the panel scrolls or changes size, whether the mark is in sight is told anew
+    @objc private func clipChanged(_ notification: Notification) {
+        if isFocused, notification.object as? NSClipView === enclosingScrollView?.contentView {
+            publishAim()
         }
+    }
+
+    /// Öğenin ortası görünüyor mu / Whether the middle of the element shows
+    private func isInSight(_ index: Int) -> Bool {
+        let item = viewFrame(of: index)
+        return visibleRect.contains(NSPoint(x: item.midX, y: item.midY))
     }
 
     /// Öğenin görünümün koordinatındaki dikdörtgeni
@@ -287,12 +308,13 @@ final class ChartView: NSView {
     }
 
     private func focus(_ index: Int) {
+        // Klavye imlecin üzerinde durduğunun yerini alır: tek ad etiketi kalır
+        // The keyboard takes over from what the pointer rests on: one name tag stays
+        hover(nil)
         setCursor(index)
-        // Klavyenin işaretlediği görünür olmalı. Önce işaret konur, yoksa kaydırma eskisini
-        // görünmez bulup bırakır.
-        // What the keyboard marks has to be in sight. The mark is set first: the scroll would
-        // otherwise find the old one out of sight and drop it.
+        // Klavyenin işaretlediği görünür olmalı / What the keyboard marks has to be in sight
         scrollToVisible(viewFrame(of: index))
+        publishAim()
         if let element = accessibleElement(at: index) {
             NSAccessibility.post(element: element, notification: .focusedUIElementChanged)
         }
@@ -612,6 +634,13 @@ private final class ChartMarksView: NSView {
     var cursor: Int?
     /// Sağ tık menüsü açık olan / The one the context menu is up for
     var menuTarget: Int?
+    var isUnplaced = false
+    /// Kesikli çerçeveli tek öğe: komutların uygulanacağı
+    /// The one element with the dashed frame: what the commands apply to
+    var dashed: Int? { menuTarget ?? cursor }
+    /// Etiketi yazılan: komutun hedefi, o yoksa imlecin üzerindeki
+    /// The one that is named: the target of a command, or else what the pointer is on
+    var tagged: Int? { dashed ?? hovered }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -649,11 +678,21 @@ private final class ChartMarksView: NSView {
         }
         // Kesikli çizgi düz çerçeveden kalındır: seçili öğede de görünür
         // The dashed line is thicker than the solid frame, so it shows on the selected item too
-        for target in [cursor, menuTarget].compactMap({ $0 }) {
-            stroke(target, of: scene, width: 3.5, colour: .textColor, dash: [4, 3], context)
+        if let dashed {
+            stroke(dashed, of: scene, width: 3.5, colour: .textColor, dash: [4, 3], context)
         }
         context.restoreGState()
-        if let target = hovered ?? cursor, scene.elements.indices.contains(target) {
+        // Öğe işaretli değilken klavyenin grafikte olduğu çerçeveyle gösterilir
+        // With no element marked, a frame tells that the keyboard is in the chart
+        if isUnplaced {
+            context.saveGState()
+            context.setStrokeColor(NSColor.textColor.cgColor)
+            context.setLineWidth(2)
+            context.setLineDash(phase: 0, lengths: [4, 3])
+            context.stroke(bounds.insetBy(dx: 2, dy: 2))
+            context.restoreGState()
+        }
+        if let target = tagged, scene.elements.indices.contains(target) {
             tag(scene.elements[target], of: scene)
         }
     }

@@ -70,6 +70,8 @@ public struct ChartTarget: Equatable, Sendable {
     /// Okunduğu model ve ağaç / The model and tree it was read from
     let model: Int
     public let treeRevision: Int
+    /// İşaret kaydırılıp görünümden çıkmış / The mark has been scrolled out of sight
+    public var isOutOfSight = false
 }
 
 /// Ok tuşları / The arrow keys

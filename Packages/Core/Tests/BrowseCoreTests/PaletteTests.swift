@@ -72,12 +72,18 @@ private let chartFills = [
     Palette.largest, Palette.item, Palette.chartDeeper, Palette.chartRest, Palette.chartCentre,
 ]
 
-/// "Kontrastı Artır"da grafiğin her dolgusu zeminden ve üstündeki desenden ayrılır
-/// With Increase Contrast every fill of a chart stands out from the background and its pattern
+/// "Kontrastı Artır"da grafiğin her dolgusu zeminden, noktaları her dolgudan, "okunamadı"
+/// çizgileri de altındaki açık tondan ayrılır
+/// With Increase Contrast every fill of a chart stands out from the background, the dots from
+/// every fill, and the "not read" lines from the light tone under them
 @Test func increaseContrastMakesEveryChartFillStandOut() {
     for appearance in [lightContrast, darkContrast] {
         for tone in chartFills {
             #expect(ratio(tone, appearance) >= 3, "\(appearance.name) \(tone)")
+            let dots = appearance.value(Palette.chartDots(on: tone)).rgb
+            #expect(
+                Palette.contrast(dots, appearance.value(tone).rgb) >= 3,
+                "dots, \(appearance.name) \(tone)")
         }
         let lines = appearance.value(Palette.chartPattern).rgb
         #expect(Palette.contrast(lines, appearance.value(Palette.chartRest).rgb) >= 3)

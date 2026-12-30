@@ -1168,6 +1168,23 @@
         }
       }
     },
+    "The marked item is out of sight. Scroll to it to move it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The marked item is out of sight. Scroll to it to move it."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İşaretli öğe görünmüyor. Taşımak için ona kaydırın."
+          }
+        }
+      }
+    },
     "data of the file system itself" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -89,8 +89,8 @@ public struct ChartScene: Sendable {
 
     public let kind: ChartKind
     public let folder: NodeID
-    /// Sahnenin kurulduğu andaki sürüm / The revision the scene was made at
-    public let revision: Int
+    /// Sahnenin okuduğu ağaç / The tree the scene was read from
+    public let treeRevision: Int
     public let folderName: String
     /// Klasörün listedeki boyutu / The size of the folder as the list has it
     public let folderSize: UInt64
@@ -239,8 +239,8 @@ public struct ChartScene: Sendable {
             }
         }
         return ChartScene(
-            kind: kind, folder: folder, revision: browser.revision, folderName: name(folder),
-            folderSize: row.size,
+            kind: kind, folder: folder, treeRevision: browser.treeRevision,
+            folderName: name(folder), folderSize: row.size,
             folderMark: SizeMark(of: folder, in: tree), size: layoutSize, elements: elements,
             fan: fan, note: note, nodeLayout: nodeLayout, ringLayout: ringLayout,
             ringOffset: ringOffset)
@@ -287,7 +287,7 @@ public struct ChartScene: Sendable {
                     sizeText: node.sizeText, sizeIsInside: node.sizeIsInside)
             }
             return ChartScene(
-                kind: kind, folder: folder, revision: revision, folderName: folderName,
+                kind: kind, folder: folder, treeRevision: treeRevision, folderName: folderName,
                 folderSize: folderSize, folderMark: folderMark, size: layout.size,
                 elements: placed, fan: nil, note: note, nodeLayout: layout, ringLayout: nil,
                 ringOffset: 0)
@@ -306,7 +306,7 @@ public struct ChartScene: Sendable {
                 sizeIsInside: false)
         }
         return ChartScene(
-            kind: kind, folder: folder, revision: revision, folderName: folderName,
+            kind: kind, folder: folder, treeRevision: treeRevision, folderName: folderName,
             folderSize: folderSize, folderMark: folderMark, size: place.size, elements: placed,
             fan: place.fan, note: note, nodeLayout: nil, ringLayout: layout,
             ringOffset: place.offset)
@@ -384,14 +384,14 @@ public struct ChartScene: Sendable {
         }
     }
 
-    /// Ortadaki düğüm üst klasöre götürür. Ağaç ya da liste sahneden sonra değiştiyse hiçbir
-    /// şey yapılmaz: öğe artık yerinde olmayabilir.
+    /// Ortadaki düğüm üst klasöre götürür. Ağaç sahneden sonra değiştiyse hiçbir şey yapılmaz:
+    /// öğe artık yerinde olmayabilir.
     ///
-    /// The centre node leads to the parent folder. Nothing is done if the tree or the list changed
-    /// after the scene was made: the item may be gone.
+    /// The centre node leads to the parent folder. Nothing is done if the tree changed after the
+    /// scene was made: the item may be gone.
     @MainActor
     public func action(for index: Int, in browser: BrowserModel) -> ChartAction? {
-        guard elements.indices.contains(index), browser.revision == revision else {
+        guard elements.indices.contains(index), browser.treeRevision == treeRevision else {
             return nil
         }
         let element = elements[index]
@@ -494,25 +494,25 @@ extension ChartAction {
     }
 }
 
-/// Sahne yalnızca klasör, görünüm ya da sürüm değişince ağaçtan yeniden kurulur; yalnız boyut
-/// değiştiyse yeniden yerleştirilir. Ağacı değiştiren `revision`'ı artırır, böylece gitmiş bir
-/// öğe grafikte kalmaz.
+/// Sahne yalnızca klasör, görünüm ya da ağaç değişince ağaçtan yeniden kurulur; yalnız boyut
+/// değiştiyse yeniden yerleştirilir. Ağacı değiştiren `treeRevision`'ı artırır, böylece gitmiş
+/// bir öğe grafikte kalmaz. Listede klasör açmak grafiği değiştirmez.
 ///
-/// A scene is made from the tree again only when the folder, view or revision changes; on a new
-/// size alone it is placed again. Whoever replaces the tree raises `revision`, so that no item
-/// that is gone stays in a chart.
+/// A scene is made from the tree again only when the folder, view or tree changes; on a new size
+/// alone it is placed again. Whoever replaces the tree raises `treeRevision`, so that no item
+/// that is gone stays in a chart. Opening a folder in the list changes nothing in a chart.
 @MainActor
 public final class ChartSceneCache {
     private struct Key: Equatable {
         let kind: ChartKind
         let folder: NodeID
-        let revision: Int
+        let treeRevision: Int
     }
 
-    /// Yeni bir tarama yeni bir modeldir, sürümü yine 0'dan başlar. Zayıf başvuru: bırakılan bir
+    /// Yeni bir tarama yeni bir modeldir, ağaç sürümü yine 0'dan başlar. Zayıf başvuru: bırakılan bir
     /// modelin adresi yenisine verilebilir.
     ///
-    /// A new scan is a new model, whose revision starts from 0 again. A weak reference: a new one
+    /// A new scan is a new model, whose tree revision starts from 0 again. A weak reference: a new one
     /// may get the address of one that was freed.
     private weak var model: BrowserModel?
     private var key: Key?
@@ -525,7 +525,8 @@ public final class ChartSceneCache {
         _ kind: ChartKind, of browser: BrowserModel, size: CGSize, text: ChartText,
         otherDataName: String
     ) -> ChartScene {
-        let next = Key(kind: kind, folder: browser.shownFolder, revision: browser.revision)
+        let next = Key(
+            kind: kind, folder: browser.shownFolder, treeRevision: browser.treeRevision)
         let kept = model === browser && next == key ? scene : nil
         if let kept, size == self.size {
             return kept

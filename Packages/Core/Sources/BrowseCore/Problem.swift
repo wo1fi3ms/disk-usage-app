@@ -71,7 +71,7 @@ public enum Problem: Equatable, Sendable {
         case .permissionDenied:
             "Your account has no permission to read it. Choose a folder you can open."
         case .privacyDenied:
-            "macOS keeps it private. Allow access in System Settings, under Privacy & Security, then try again."
+            "macOS keeps it private from this app. Access settings may open it; some places stay closed to every app."
         case .unreadable:
             "Reading it failed. Check the disk, then try again."
         case .notDownloaded:
@@ -110,6 +110,10 @@ public enum Problem: Equatable, Sendable {
             case ENOENT: self = .folderGone
             case ENOTDIR: self = .notAFolder
             case ENXIO, ENODEV: self = .diskEjected
+            // Kök hiç açılamadıysa da neden izindir / The reason is access also if the root
+            // could not even be looked at
+            case EPERM: self = .privacyDenied
+            case EACCES: self = .permissionDenied
             default: self = .cannotOpen(code: code)
             }
         case .systemFailure(let code):

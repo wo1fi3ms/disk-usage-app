@@ -1,5 +1,6 @@
 import AppKit
 import BrowseCore
+import FileAccess
 import ScanCore
 import SwiftUI
 import VolumeInfo
@@ -143,6 +144,82 @@ private func statesDisk() -> SampleTree {
         ], flags: [.sizeIsLowerBound])
 }
 
+/// Tam Disk Erişimi olmadan taranmış bir diske benzer: kullanılanın yaklaşık %60'ı bulunmuş, en
+/// büyük klasörlerin çoğu "en az"
+/// Like a disk scanned without Full Disk Access: about 60 % of what is used was found, and most of
+/// the largest folders are "at least"
+private func partlyReadDisk() -> SampleTree {
+    func partly(_ english: String, _ turkish: String, _ children: [Item]) -> Item {
+        .folder(word(english, turkish), [.sizeIsLowerBound], children)
+    }
+    func denied(_ english: String, _ turkish: String) -> Item {
+        .folder(word(english, turkish), [.privacyDenied, .sizeIsLowerBound])
+    }
+    return SampleTree(
+        [
+            partly(
+                "Users", "Kullanıcılar",
+                [
+                    partly(
+                        "Home", "Ev",
+                        [
+                            partly(
+                                "Library", "Kitaplık",
+                                [
+                                    partly(
+                                        "Containers", "Kapsayıcılar",
+                                        [
+                                            file("apps.bin", "uygulamalar.bin", 22 * gigabyte),
+                                            denied("Mail", "Posta"),
+                                        ]),
+                                    partly(
+                                        "Application Support", "Uygulama Desteği",
+                                        [
+                                            file("data.bin", "veri.bin", 27 * gigabyte),
+                                            denied("Calendars", "Takvimler"),
+                                        ]),
+                                    folder(
+                                        "Caches", "Önbellekler",
+                                        [file("pages", "sayfalar", 11 * gigabyte)]),
+                                    denied("Messages", "Mesajlar"),
+                                ]),
+                            partly(
+                                "Pictures", "Resimler",
+                                [
+                                    file("exports.zip", "dışa aktarılan.zip", 9 * gigabyte),
+                                    denied("Photo library", "Fotoğraf arşivi"),
+                                ]),
+                            folder(
+                                "Films", "Filmler",
+                                [file("trip.mov", "gezi.mov", 31 * gigabyte)]),
+                            denied("Documents", "Belgeler"),
+                            denied("Desktop", "Masaüstü"),
+                        ])
+                ]),
+            folder(
+                "Applications", "Uygulamalar",
+                [file("apps.bin", "uygulamalar.bin", 38 * gigabyte)]),
+            partly(
+                "System", "Sistem",
+                [
+                    file("data.bin", "veri.bin", 24 * gigabyte),
+                    denied("Protected", "Korunan"),
+                ]),
+            partly(
+                "Library", "Kitaplık",
+                [
+                    file("shared.bin", "ortak.bin", 17 * gigabyte),
+                    denied("Restricted", "Kısıtlı"),
+                ]),
+            partly(
+                "private", "private",
+                [
+                    file("var.bin", "var.bin", 8 * gigabyte),
+                    .folder("root", [.permissionDenied, .sizeIsLowerBound]),
+                ]),
+        ], flags: [.sizeIsLowerBound])
+}
+
 private let edgeNames = String(repeating: "very long folder name ", count: 11)
 
 private func edgeDisk() -> SampleTree {
@@ -168,7 +245,7 @@ private func chart(
 ) -> AnyView {
     let browser = BrowserModel(
         tree: tree, rootName: name, rootIsDisk: true,
-        unreadableFolderCount: BrowserModel.unreadableFolders(in: tree), diskUse: diskUse)
+        unread: UnreadFolders(in: tree), diskUse: diskUse)
     select(browser)
     return AnyView(
         BrowseView(
@@ -185,6 +262,60 @@ private func ordinaryUse(_ tree: SampleTree) -> DiskUse {
         capacity: capacity, used: capacity.used, found: found,
         unseen: .notSeen(bytes: capacity.used - found - other, isAtLeast: false), other: other,
         purgeable: 2 * gigabyte)
+}
+
+/// Kullanılanın bu kadarı bulunmuş bir disk / A disk of whose used space this much was found
+private func partlyUse(_ tree: SampleTree) -> DiskUse {
+    let found = tree.sizes(of: tree.root).allocated
+    let used = found * 10 / 6
+    let capacity = VolumeCapacity(total: 494_400_000_000, free: 494_400_000_000 - used)
+    let other: UInt64 = 7_900_000_000
+    return DiskUse(
+        capacity: capacity, used: used, found: found,
+        unseen: .notSeen(bytes: used - found - other, isAtLeast: false), other: other,
+        purgeable: 2 * gigabyte)
+}
+
+/// Bir öğe Çöp Sepeti'ne taşındıktan sonra, kısmen okunan bir klasör seçiliyken: grafik, okunamayan
+/// notları, taşıma düğmesi ve alttaki iki şerit bir arada
+/// After one item went to the Trash, with a partly read folder selected: the chart, the notes on
+/// what was not read, the move button and the two strips below, all at once
+@MainActor
+private func chartAfterMove(_ tree: SampleTree, kind: ChartKind) -> AnyView {
+    let browser = BrowserModel(
+        tree: PictureTree(base: tree), rootName: word("Main disk", "Ana disk"), rootIsDisk: true,
+        unread: UnreadFolders(in: tree), diskUse: partlyUse(tree))
+    let flow = TrashFlow(
+        service: PictureTrashService(),
+        measure: { nodes, tree, _ in nodes.reduce(0) { $0 + tree.sizes(of: $1).allocated } / 2 })
+    let home = [word("Users", "Kullanıcılar"), word("Home", "Ev")]
+    flow.review(
+        [tree.node(path: home + [word("Films", "Filmler")])], of: browser,
+        lease: AccessLease.forTesting(directory: URL(filePath: "/Made Up")))
+    wait(flow)
+    flow.confirm()
+    wait(flow)
+    browser.reveal(tree.node(path: home + [word("Library", "Kitaplık")]))
+    return AnyView(
+        BrowseView(
+            browser: browser, reveal: Reveal { _ in false }, backToStart: {}, rescan: {},
+            trash: TrashCommand(refusal: { browser.selectionRefusal })
+        )
+        .environment(\.chartKindOverride, kind))
+}
+
+/// Ayrıntı panelini sonuna kaydırır / Scrolls the detail panel to its end
+@MainActor
+private func scrollPanelToEnd(_ root: NSView) {
+    guard let scroll = find(ChartView.self, in: root)?.enclosingScrollView,
+        let document = scroll.documentView
+    else {
+        print("no panel to scroll")
+        return
+    }
+    let end = max(0, document.frame.height - scroll.contentView.bounds.height)
+    document.scroll(NSPoint(x: 0, y: document.isFlipped ? end : 0))
+    scroll.reflectScrolledClipView(scroll.contentView)
 }
 
 /// Grafiğin üzerine, görünen bir pencere olmadan fareyi götürür
@@ -231,6 +362,7 @@ func chartPictures() -> [Picture] {
     let ordinary = ordinaryDisk()
     let states = statesDisk()
     let edge = edgeDisk()
+    let partly = partlyReadDisk()
     let product = CGSize(width: 1280, height: 800)
     let smallest = CGSize(width: 900, height: 520)
     let wide = CGSize(width: 2000, height: 1100)
@@ -268,6 +400,26 @@ func chartPictures() -> [Picture] {
         }
         add("many-\(suffix)", product) {
             chart(edge, kind: kind) { $0.select(.item(edge.node("Many"))) }
+        }
+        add("partly-\(suffix)", product) {
+            chart(partly, kind: kind, diskUse: partlyUse(partly))
+        }
+        add("partly-smallest-\(suffix)", smallest) {
+            chart(partly, kind: kind, diskUse: partlyUse(partly))
+        }
+        add("partly-smallest-end-\(suffix)", smallest, prepare: scrollPanelToEnd) {
+            chart(partly, kind: kind, diskUse: partlyUse(partly))
+        }
+        add("moved-smallest-\(suffix)", smallest) { chartAfterMove(partly, kind: kind) }
+        add("moved-smallest-end-\(suffix)", smallest, prepare: scrollPanelToEnd) {
+            chartAfterMove(partly, kind: kind)
+        }
+        add("several-\(suffix)", smallest) {
+            chart(ordinary, kind: kind) {
+                let films = ordinary.node(word("Films", "Filmler"))
+                let music = ordinary.node(word("Music", "Müzik"))
+                $0.select([.item(films), .item(music)], lead: .item(films))
+            }
         }
         add(
             "hover-\(suffix)", product,

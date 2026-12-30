@@ -6,17 +6,17 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 
 | Part | Contents |
 |---|---|
-| `App/` | The app: start, scanning, result and error screens, the outline list, the detail panel with its two charts and the string catalog (English and Turkish) |
-| `Packages/Core`, `BrowseCore` | What the screens show and do, without views: session and scan state, the list's rows and selection, the elements of the charts, the width of the panel, error and item states, colour tones |
+| `App/` | The app: start, scanning, result and error screens, the outline list, the detail panel with its two charts, the access guide, the list of unread folders, the sheet of a move to the Trash and the string catalog (English and Turkish) |
+| `Packages/Core`, `BrowseCore` | What the screens show and do, without views: session and scan state, the list's rows and selection, the flow of a move to the Trash, the elements of the charts, the width of the panel, error and item states, colour tones |
 | `Packages/Core`, `FileAccess` | Location selection (system open panel, a dropped folder, a listed disk) and the access lease |
 | `Packages/Core`, `ScanCore` | Scan tree, read-only tree interface, directory reader and worker pool, progress and cancellation, size rules, the two passes over the start-up disk, volume figures, size formatting |
 | `Packages/Core`, `VolumeInfo` | Mount table, the local disks of the start screen, size, used and free space and purgeable estimate of a volume |
 | `Packages/Core`, `ChartLayout` | Grouping rule, node and half ring layouts, hit testing. No drawing |
-| `Packages/Core`, `TrashCore` | Trash policy, checks before and after a move, Trash service, overlay for moved items. The app does not use it yet |
+| `Packages/Core`, `TrashCore` | Trash policy, checks before and after a move, Trash service, overlay for moved items |
 | `Packages/Core`, `scan-bench` | Local command-line tool that times a scan. Not part of the app, not shipped |
 | `Packages/Core/Tests` | Tests and the fixture generator (`TestSupport`, not part of any product) |
-| `Config/App.xcconfig` | Product name, bundle identifier, version and deployment target |
-| `scripts/` | Translation check, personal data check and the screen rendering tool |
+| `Config/App.xcconfig` | Product name, release slug, bundle identifier, version and deployment target |
+| `scripts/` | Translation check, personal data check, the screen rendering tool and the release scripts ([releasing.md](releasing.md)) |
 
 `App.xcodeproj` uses a file-system-synchronized folder for `App/`, so adding a file there does not change the project file.
 
@@ -177,9 +177,18 @@ The path is read back from the open descriptor of the parent folder. To be block
 
 Tests make real moves only inside disk images they mount themselves, after checking that the Trash of the image is inside the image. Everything else uses a stand-in. No step of a test image can ask for a password: images are made and attached unmounted with `hdiutil`, mounted with `/sbin/mount` and let go with `umount` and `hdiutil detach`, one at a time, and `diskutil` is not used. ExFAT cannot be mounted that way unless its kernel extension is already loaded, so its cases are left out otherwise.
 
+## Access guide and unread folders
+
+macOS has no public way for an app to ask whether it has Full Disk Access, so the app never asks and never says that access was given. It reports what a scan could not read.
+
+- **Explanation.** Before the first scan of a whole volume the app explains why access helps, that nothing leaves the Mac and that scanning without it works. Going on without access is a button of the same size. It is shown once for the start-up disk and once for other disks, and not for other disks once it was seen for the start-up disk (flags in the user defaults, set when the user goes on or opens the settings) and the same text is reachable later from the start screen, the footer, the unread list, the "not seen" line, an unread row's detail and the "nothing could be read" screen.
+- **By system version** (`PermissionGuide`, the version is its input): before macOS 27.3 the button opens the Full Disk Access page. From 27.3 on, that link is no longer supported ([release notes](https://developer.apple.com/documentation/macos-release-notes/macos-27_3-release-notes)), so it opens Privacy & Security and the steps are written out, following [Apple's article](https://support.apple.com/149699) on choosing folders or bypassing protections.
+- **Unread folders** (`UnreadFolders`) are collected off the main thread when a scan ends, by reason: privacy or system protection (`EPERM`), file permission (`EACCES`) and read errors. The two permission kinds are never merged: access settings cannot lift file permissions. Folders are all counted and up to 1,000 paths per reason are listed, in path order; unread files and items of unknown type are only counted. No size is estimated. The list takes the place of the detail panel, and choosing an entry selects it in the main list.
+- **Not seen by the scan** names only the reasons that the result shows (kinds of unread items, a rise in use during the scan), plus snapshots and file system data, which cannot be checked. No share is claimed for any of them.
+
 ## Screens
 
-The app turns downloading of dataless (iCloud) files off at launch, before anything is read. It does not link `TrashCore`: nothing in it can move or delete a file.
+The app turns downloading of dataless (iCloud) files off at launch, before anything is read, and then creates the one Trash service it uses. What it can change on a disk is moving items to the Trash, as described below.
 
 **Session** (`SessionModel`): one window that shows the start screen, a running scan, the result or an error.
 
@@ -197,12 +206,12 @@ The app turns downloading of dataless (iCloud) files off at launch, before anyth
 
 **Sizes in the panel.** The space on disk is shown for everything, the length of a file for files only: the total length of a folder or disk counts sparse files and files that are only in iCloud in full and can be larger than the disk. When a file is at least twice as long as its space on disk, and at least 100 kB longer, the panel says why if the scan knows: it is stored compressed (`UF_COMPRESSED`) or has empty parts (`EF_IS_SPARSE`; the `readdir` fallback does not see this one). For a file that is not local or is counted elsewhere the sentence of that state says it.
 
-**Browsing** (`BrowserModel`): the single owner of the selection and the open folders, shared by the list, the detail panel and the charts. It reads the tree through `TreeReading` only. The root is the first row, open and selected. Rows are the items of `FolderGrouping`, largest first, with the group row where its total falls. A group that holds an item with a missing size is marked "at least" and "partly read". It can also select an item and open the folders above it, and open a group of a folder and scroll to its largest item; the charts use these.
+**Browsing** (`BrowserModel`): the single owner of the selection and the open folders, shared by the list, the detail panel and the charts. It reads the tree through `TreeReading` only. The root is the first row, open and selected. Several rows can be selected; the panel and the charts follow one of them, and rows hidden by closing a folder leave the selection. Rows are the items of `FolderGrouping`, largest first, with the group row where its total falls. A group that holds an item with a missing size is marked "at least" and "partly read". It can also select an item and open the folders above it, and open a group of a folder and scroll to its largest item; the charts use these. After a move the tree is replaced by one without the moved items (`RemovableTree`): totals and selection follow, and `treeRevision` tells a view to build itself anew.
 
 **Charts.** The detail panel starts with a chart of the shown folder: the node view or the half ring. The node view comes first; the last choice is remembered. `ChartScene` (`BrowseCore`) turns a layout into elements with the names, sizes, states and shares of the list, and says what is at a point, which element shows the selection, what a click does and where the arrow keys go. `ChartView` (`App`) draws it with AppKit.
 
 - The list and the charts share the one selection of `BrowserModel`. A click on a node or arc selects the item and opens its parents, the centre node leads to the parent folder, and a group opens its folder in the list and scrolls to its largest item. A selected file shows its folder, with the file framed; an item without a shape of its own frames its group.
-- A scene is made from the tree again only when the folder, view or `revision` of the model changes; on a new size alone the same layout is placed again, so a window or divider drag reads no tree. A click on a scene of an older revision does nothing. Whoever replaces the tree raises the revision, so no item that is gone stays in a chart.
+- A scene is made from the tree again only when the folder, view or `treeRevision` of the model changes; on a new size alone the same layout is placed again, so a window or divider drag reads no tree. A click on a scene of an older tree does nothing. Whoever replaces the tree raises `treeRevision`, so no item that is gone stays in a chart. With several rows selected the chart follows the lead row, and a click in the chart leaves one row selected.
 - The drawing is one layer, redrawn only when the picture changes (folder, contents, size or view) or with the appearance. Selection, hover, keyboard focus and the tag with the full name and size are a second layer above it. A change of folder fades briefly, not with Reduce Motion.
 - The tones are those of the list; what could not be read is hatched and items that may share blocks are dotted, the centre node never. The largest item and the largest inside it are blue.
 - The half ring keeps the scale of 6 rings and cuts off the room of empty outer rings, down to 3. Arcs are parted by filling them a little smaller, as stroking their outlines takes far longer.
@@ -216,17 +225,20 @@ The app turns downloading of dataless (iCloud) files off at launch, before anyth
 
 **Text.** `BrowseCore` returns keys of the app's string catalog (the English sentence); a test checks that each has both languages.
 
+### Moving from the app
+
+`TrashFlow` (in `BrowseCore`) is the state of a move: idle, checking, confirmation, moving, result. The sheet that shows it belongs to the window, above the screens, so that a result stays when the scanned disk is ejected.
+
+- **Command.** "Move to Trash…" is in the File menu (Command-Delete), in the list's context menu and in the detail panel. It only asks for a review. It is off for the scanned location, a group row, a mount point, what is under "Other system data", view-only disks, while the list of unread folders is in place of the detail panel (what is selected is not written there), and while a location is being looked at, a scan runs, the access guide is shown or another move is open; the access guide does not open while the sheet of a move is up; where the reason is not obvious, the panel and the context menu say it (with the unread list open there is no panel, so only the context menu).
+- **Review.** `TrashService.review` runs off the main thread and can be cancelled. A selected item inside a selected folder that may be moved is not moved on its own. A selected folder that holds a selected item the review blocks is left in place too, unless the item is blocked only for being inside a package.
+- **Confirmation.** Number, names, locations and total size of what will be moved; warnings with a count and examples, items with a warning first; blocked items with their reason, which are never moved. The space that emptying the Trash frees is the "at least" figure read from disk, never the size in the list. Cancel is the default button, the move button has no key and it cannot be pressed during the first second. `TrashFlow.confirm` is the only code that turns a review into an order to move, and only that button calls it.
+- **Move.** Off the main thread. Meanwhile no other scan, choice or move starts, the sheet and the window cannot be closed, quitting is refused (also while an unclear result is open) and the system is told not to end the app by itself. The tree without the moved items is made off the main thread too.
+- **Result.** What was moved, what was not and why, and unclear outcomes first. Outcomes after which the list may be wrong offer a new scan; an item with a new warning can be reviewed again. Neither is offered once the scanned location has left the screen. The app never empties the Trash; "Open Trash" opens it in Finder.
+- **After a move.** A strip under the list says how much was moved to the Trash since the scan (data shared by hard links or copies counts once), and that space is freed only by emptying it; whether the Trash was emptied later is not read. The list of unread folders is collected again from the new tree and closes if it is open; the reasons under "Not seen by the scan" stay those of the scan, like its figure. The figures of the disk stay those of the scan, and the panel says so.
+
 ### Rendering the screens
 
-`make build`, then `scripts/render_screens.sh <folder>` draws every screen from made-up data into PNG files, in both languages and four appearances. `scripts/render_screens.sh <folder> timing` measures the list on a made-up tree with 100,000 items in one folder, and the charts: drawing 1,499 arcs into an off-screen backing store at 2x, laying out, hit testing and hover. `scripts/render_screens.sh <folder> clicks` clicks a group row with real mouse events: taken from the app's event queue, hit-tested and handed to the view's `mouseDown` (a window that is not shown gets no events of its own), and checks that 100 more items are listed. It also clicks, hovers, types and drags in the charts and the divider; the switch between the two views is driven by its action. The tool compiles the app's sources without its entry point, shows no window, reads no files of the user and needs no permission.
-
-## Planned modules
-
-Each is added to `Packages/Core` when it has real content.
-
-| Module | Planned responsibility |
-|---|---|
-| `FileAccess` | Also: permission guidance |
+`make build`, then `scripts/render_screens.sh <folder>` draws every screen from made-up data into PNG files, in both languages and four appearances. `scripts/render_screens.sh <folder> timing` measures the list on a made-up tree with 100,000 items in one folder, and the charts: drawing 1,499 arcs into an off-screen backing store at 2x, laying out, hit testing and hover. `scripts/render_screens.sh <folder> clicks` clicks a group row with real mouse events: taken from the app's event queue, hit-tested and handed to the view's `mouseDown` (a window that is not shown gets no events of its own), and checks that 100 more items are listed. It also checks the context menu, a selection of several rows and that the list loses a moved row without jumping. It clicks, hovers, types and drags in the charts and the divider; the switch between the two views is driven by its action. The tool compiles the app's sources without its entry point, shows no window, reads no files of the user and needs no permission.
 
 ## Rules
 
@@ -235,5 +247,5 @@ These hold for all code, existing and planned.
 - **Local only.** Files are read on this Mac and nothing about them leaves it. Network volumes are not scanned in the first release.
 - **Trash only.** The app only ever moves items to the Trash, after confirmation. It does not delete permanently, and protected locations are blocked.
 - **No network.** No connections, no telemetry, no built-in updater.
-- **No signing secrets in the repository or on GitHub.** Builds here are signed ad hoc; release signing happens on the owner's machine.
+- **No signing secrets in the repository or on GitHub.** Builds here are signed ad hoc; release signing happens on the owner's machine ([releasing.md](releasing.md)).
 - **Two languages.** User-facing text exists in English and Turkish. The build checks enforce this for localizable strings in the app target; a test covers the keys that `BrowseCore` returns.

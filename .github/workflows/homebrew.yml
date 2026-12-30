@@ -1,0 +1,198 @@
+# Release yayınlanınca tap'teki cask'ın sürümünü ve özetini günceller. Ön sürümde hata vermeden durur.
+# Elle, `dry_run` ile, hiçbir şey push etmeden denenebilir; o zaman ön sürüm de denenir.
+#
+# Updates version and digest of the cask in the tap when a release is published. Skips pre-releases without
+# an error. Can be tried by hand with `dry_run`, which pushes nothing and accepts a pre-release as well.
+name: Homebrew
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of a published release, such as v1.2.3
+        type: string
+        required: true
+      dry_run:
+        description: Check everything but push nothing
+        type: boolean
+        default: true
+
+permissions: {}
+
+# Açıkça yazılınca pipefail da açılır / Naming the shell turns pipefail on as well
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: homebrew-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  # Yalnızca elle çalıştırmada ve seçiliyse deneme olur / A trial only when run by hand with the option on
+  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+jobs:
+  check:
+    name: Check the release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      attestations: read
+    outputs:
+      update: ${{ steps.release.outputs.update }}
+      prerelease: ${{ steps.release.outputs.prerelease }}
+      unsigned_sha256: ${{ steps.attested.outputs.sha256 }}
+    steps:
+      - name: Stable, pre-release or neither
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || { echo "::error::Unexpected tag"; exit 1; }
+          # Bu adres taslakları göstermez / This address does not show drafts
+          prerelease="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .prerelease)"
+          if [[ "$TAG" == *-rc.* ]]; then prerelease=true; fi
+          update=true
+          if [ "$prerelease" != false ] && [ "$DRY_RUN" != true ]; then
+            update=false
+            echo "::notice::$TAG is a pre-release; the cask stays as it is."
+          fi
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "update=$update" >> "$GITHUB_OUTPUT"
+
+      # Ön sürüm ile kararlı sürüm uygulamada aynı numarayı taşır; hangi etiketten geldiğini kanıt gösterir
+      # A pre-release and the stable release carry the same number in the app; the attestation tells the tag
+      - name: Build attested for this tag
+        id: attested
+        if: ${{ steps.release.outputs.update == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive="${GITHUB_REPOSITORY#*/}-${TAG#v}-unsigned.zip"
+          commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/refs%2Ftags%2F$TAG" --jq .sha)"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --output unsigned.zip
+          gh attestation verify unsigned.zip --repo "$GITHUB_REPOSITORY" \
+            --cert-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$TAG" \
+            --source-ref "refs/tags/$TAG" --source-digest "$commit" --deny-self-hosted-runners
+          echo "sha256=$(shasum -a 256 unsigned.zip | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+  # Depo kodunu çalıştırır; sırrı yoktur / Runs code of the repository; has no secret
+  verify:
+    name: Verify the signed app
+    needs: check
+    if: ${{ needs.check.outputs.update == 'true' }}
+    runs-on: macos-15
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      slug: ${{ steps.verify.outputs.slug }}
+      version: ${{ steps.verify.outputs.version }}
+      sha256: ${{ steps.verify.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Cask'ın indireceği adresten alınır / Taken from the address the cask will download from
+      - name: Signature, team, stapled ticket and origin
+        id: verify
+        env:
+          SIGNING_TEAM: ${{ vars.SIGNING_TEAM_ID }}
+          UNSIGNED_SHA256: ${{ needs.check.outputs.unsigned_sha256 }}
+        run: |
+          facts="$(python3 scripts/release_info.py --tag "$TAG" --repository "$GITHUB_REPOSITORY" \
+            --main refs/remotes/origin/main)"
+          for kind in signed unsigned; do
+            archive="$(printf '%s\n' "$facts" | sed -n "s/^${kind}_archive=//p")"
+            curl --fail --silent --show-error --location --proto '=https' --output "$kind.zip" \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$archive"
+          done
+          scripts/check-signed-zip.sh signed.zip "$SIGNING_TEAM"
+          echo "$UNSIGNED_SHA256  unsigned.zip" | shasum -a 256 --check --strict
+          scripts/verify-release.sh signed.zip unsigned.zip
+          printf '%s\n' "$facts" | grep -E '^(slug|version)=' >> "$GITHUB_OUTPUT"
+          echo "sha256=$(shasum -a 256 signed.zip | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+  # Tap'in anahtarı yalnızca burada; bu iş bu deponun kodunu almaz ve çalıştırmaz
+  # The key of the tap exists only here; this job neither checks out nor runs code of this repository
+  cask:
+    name: Update the cask
+    needs: [check, verify]
+    if: ${{ needs.check.outputs.update == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release
+    permissions: {}
+    # Tap'e aynı anda tek yazım / One write to the tap at a time
+    concurrency:
+      group: homebrew-tap
+      cancel-in-progress: false
+    env:
+      SLUG: ${{ needs.verify.outputs.slug }}
+      VERSION: ${{ needs.verify.outputs.version }}
+      SHA256: ${{ needs.verify.outputs.sha256 }}
+      PRERELEASE: ${{ needs.check.outputs.prerelease }}
+    steps:
+      - name: Check the values
+        env:
+          HAS_KEY: ${{ secrets.TAP_DEPLOY_KEY != '' }}
+        run: |
+          [[ "$SLUG" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || { echo "::error::Unexpected name"; exit 1; }
+          [ "v$VERSION" = "$TAG" ] || { echo "::error::Unexpected version"; exit 1; }
+          [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Unexpected digest"; exit 1; }
+          [ "$HAS_KEY" = true ] || { echo "::error::TAP_DEPLOY_KEY is not set in the release environment"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: wo1fi3ms/homebrew-tap
+          ssh-key: ${{ secrets.TAP_DEPLOY_KEY }}
+          path: tap
+
+      - name: Rewrite version and digest
+        working-directory: tap
+        run: |
+          cask="Casks/$SLUG.rb"
+          if [ ! -f "$cask" ]; then
+            [ "$DRY_RUN" = true ] || { echo "::error::$cask is not in the tap; add it by hand first"; exit 1; }
+            echo "::notice::$cask is not in the tap yet; nothing to rewrite."
+            exit 0
+          fi
+          for field in version sha256; do
+            [ "$(grep -cE "^  $field \"[^\"]*\"\$" "$cask")" = 1 ] ||
+              { echo "::error::$cask must have exactly one $field line"; exit 1; }
+          done
+          # Eski bir sürüm yenisinin yerini almaz / An older version does not replace a newer one
+          current="$(sed -nE 's/^  version "([^"]*)"$/\1/p' "$cask")"
+          [ "$(printf '%s\n' "$current" "$VERSION" | sort -V | tail -n 1)" = "$VERSION" ] ||
+            { echo "::error::The cask already has the newer version $current"; exit 1; }
+          sed -E -e "s/^  version \"[^\"]*\"\$/  version \"$VERSION\"/" \
+            -e "s/^  sha256 \"[^\"]*\"\$/  sha256 \"$SHA256\"/" "$cask" > "$RUNNER_TEMP/cask.rb"
+          cat "$RUNNER_TEMP/cask.rb" > "$cask"
+          git --no-pager diff
+
+      - name: Commit and push
+        working-directory: tap
+        run: |
+          options=(--dry-run)
+          # Ön sürüm cask'a buradan da giremez / A pre-release cannot reach the cask from here either
+          if [ "$DRY_RUN" = false ]; then
+            [[ "$PRERELEASE" = false && "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+              { echo "::error::Refusing to put a pre-release into the cask"; exit 1; }
+            options=()
+          fi
+          if git diff --quiet; then
+            echo "The cask needs no change."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --quiet --all --message "$SLUG $VERSION"
+          fi
+          git push ${options[@]+"${options[@]}"} origin HEAD

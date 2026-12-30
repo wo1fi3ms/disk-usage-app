@@ -8,21 +8,22 @@ private let noFinder = Reveal { _ in false }
 
 struct Picture {
     let name: String
-    var size = CGSize(width: 980, height: 640)
+    /// `nil` ise görünümün kendi boyu / The view's own size if `nil`
+    var size: CGSize? = CGSize(width: 980, height: 640)
     let view: @MainActor () -> AnyView
     /// Çizimden hemen önce / Just before drawing
     var prepare: @MainActor (NSView) -> Void = { _ in }
 }
 
 @MainActor
-private func browse(
+func browse(
     isLooking: Bool = false, isDisk: Bool = true, unseen: DiskUse.Unseen? = nil,
     _ select: @escaping @MainActor (BrowserModel) -> Void
 ) -> AnyView {
     let tree = Sample.tree
     let browser = BrowserModel(
         tree: tree, rootName: isDisk ? "Made-up HD" : "Made Up", rootIsDisk: isDisk,
-        unreadableFolderCount: BrowserModel.unreadableFolders(in: tree),
+        unread: UnreadFolders(in: tree),
         diskUse: isDisk ? Sample.diskUse(unseen) : nil)
     select(browser)
     return AnyView(
@@ -32,7 +33,7 @@ private func browse(
 }
 
 @MainActor
-private func openBoth(_ browser: BrowserModel) {
+func openBoth(_ browser: BrowserModel) {
     browser.setExpanded(Sample.tree.node("Film Archive"), true)
     browser.setExpanded(Sample.tree.node("Workshop"), true)
 }
@@ -171,7 +172,7 @@ private func pictures() -> [Picture] {
         problem(.cannotOpen(code: 5)),
         problem(.scanFailed(code: 24)),
         problem(.downloadsNotOff),
-    ] + chartPictures()
+    ] + trashPictures() + permissionPictures() + chartPictures()
 }
 
 private let appearances: [(String, NSAppearance.Name)] = [
@@ -190,11 +191,11 @@ func find<View: NSView>(_ type: View.Type, in view: NSView) -> View? {
 /// Ekrana hiç getirilmeyen bir pencerede görünümü kurar
 /// Sets a view up in a window that is never brought on screen
 @MainActor
-func host(_ view: AnyView, size: CGSize, appearance: NSAppearance.Name) -> (NSWindow, NSView) {
+func host(_ view: AnyView, size: CGSize?, appearance: NSAppearance.Name) -> (NSWindow, NSView) {
     let hosting = NSHostingView(
         rootView: view.environment(\.controlActiveState, .key)
             .background(Palette.background.color))
-    hosting.frame = CGRect(origin: .zero, size: size)
+    hosting.frame = CGRect(origin: .zero, size: size ?? hosting.fittingSize)
     hosting.sizingOptions = []
     let window = NSWindow(
         contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)

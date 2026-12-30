@@ -424,31 +424,43 @@ func everyElementIsHitInItsMiddle(kind: ChartKind) {
 
 // MARK: Değişen ağaç / A changing tree
 
-/// Öğeleri gizlenebilen ağaç, `TreeOverlay` gibi
-/// A tree whose items can be hidden, like `TreeOverlay`
-private final class ShrinkingTree: TreeReading {
+/// Öğeleri çıkarılabilen uydurma ağaç, `TreeOverlay` gibi
+/// A made-up tree items can be taken out of, like `TreeOverlay`
+private struct ShrinkingTree: RemovableTree {
     let base: MadeUpTree
-    private let hidden = Mutex<Set<NodeID>>([])
+    var removed: Set<NodeID> = []
 
     init(_ base: MadeUpTree) {
         self.base = base
     }
 
-    func hide(_ node: NodeID) {
-        _ = hidden.withLock { $0.insert(node) }
+    func contains(_ node: NodeID) -> Bool {
+        var current: NodeID? = node
+        while let next = current {
+            if removed.contains(next) {
+                return false
+            }
+            current = base.parent(of: next)
+        }
+        return true
+    }
+
+    func removing(_ nodes: [NodeID]) -> any RemovableTree {
+        var tree = self
+        tree.removed.formUnion(nodes)
+        return tree
     }
 
     var rootPath: String { base.rootPath }
     var root: NodeID { base.root }
     func parent(of node: NodeID) -> NodeID? { base.parent(of: node) }
-    func children(of node: NodeID) -> [NodeID] {
-        let gone = hidden.withLock { $0 }
-        return base.children(of: node).filter { !gone.contains($0) }
-    }
+    func children(of node: NodeID) -> [NodeID] { base.children(of: node).filter(contains) }
     func name(of node: NodeID) -> String { base.name(of: node) }
     func sizes(of node: NodeID) -> NodeSizes {
         var sizes = base.sizes(of: node)
-        for gone in hidden.withLock({ $0 }) {
+        // Çıkarılmış klasörün içindeki yeniden düşülmez
+        // What lies in a removed folder is not taken off again
+        for gone in removed where base.parent(of: gone).map(contains) == true {
             var above = base.parent(of: gone)
             while let folder = above {
                 if folder == node {
@@ -464,29 +476,98 @@ private final class ShrinkingTree: TreeReading {
     func volumeID(of node: NodeID) -> UUID? { nil }
 }
 
+/// Çöp Sepeti'ne taşımanın modelde yaptığı / What a move to the Trash does to the model
+@MainActor
+private func move(_ nodes: [NodeID], in browser: BrowserModel) throws {
+    browser.apply(try #require(BrowserModel.removal(of: nodes, from: browser.tree)))
+}
+
 @MainActor @Test(arguments: ChartKind.allCases)
-func aChangedTreeLeavesNothingThatIsGone(kind: ChartKind) {
-    let tree = ShrinkingTree(disk)
-    let browser = model(tree)
+func afterAMoveTheChartHasNothingOfTheMovedItemAndTheNewSizes(kind: ChartKind) throws {
+    let browser = model(ShrinkingTree(disk))
     let cache = ChartSceneCache()
     func chart() -> ChartScene {
         cache.scene(kind, of: browser, size: panel, text: text, otherDataName: "Other data")
     }
     let films = disk.node("Films")
+    let coast = disk.node("Films", "Trips", "coast.mov")
     let before = chart()
-    let index = element(before, films)!
+    #expect(element(before, coast) != nil || kind == .nodes)
+    #expect(before.elements[element(before, films)!].size == 59_000_000)
 
-    tree.hide(films)
-    // Ağacı değiştiren `revision`'ı artırır; burada bir klasör açmak bunu yapar
-    // Whoever changes the tree raises `revision`; opening a folder does that here
-    browser.setExpanded(disk.node("Music"), true)
+    try move([coast], in: browser)
 
-    #expect(before.action(for: index, in: browser) == nil)
     let after = chart()
-    #expect(element(after, films) == nil)
-    #expect(element(after, disk.node("Films", "Trips")) == nil)
-    #expect(after.folderSize == 30_000_000)
+    #expect(element(after, coast) == nil)
+    #expect(after.elements[element(after, films)!].size == 29_000_000)
+    #expect(after.folderSize == 59_000_000)
     #expect(!after.isSamePicture(as: before))
+
+    try move([films], in: browser)
+
+    let last = chart()
+    #expect(element(last, films) == nil)
+    #expect(element(last, disk.node("Films", "Trips")) == nil)
+    #expect(last.folderSize == 30_000_000)
+}
+
+@MainActor @Test(arguments: ChartKind.allCases)
+func aClickOnASceneFromBeforeAMoveDoesNothing(kind: ChartKind) throws {
+    let browser = model(ShrinkingTree(disk))
+    let before = scene(kind, browser)
+
+    try move([disk.node("Films")], in: browser)
+
+    let selection = browser.selection
+    let expanded = browser.expanded
+    for index in before.elements.indices {
+        #expect(before.action(for: index, in: browser) == nil)
+        click(before, at: point(before, index), browser)
+    }
+    #expect(browser.selection == selection)
+    #expect(browser.expanded == expanded)
+}
+
+@MainActor @Test(arguments: ChartKind.allCases, ["Trips", "Films"])
+func theShownFolderStaysValidWhenItOrItsParentIsMoved(kind: ChartKind, moved: String) throws {
+    let browser = model(ShrinkingTree(disk))
+    let cache = ChartSceneCache()
+    func chart() -> ChartScene {
+        cache.scene(kind, of: browser, size: panel, text: text, otherDataName: "Other data")
+    }
+    let films = disk.node("Films")
+    let trips = disk.node("Films", "Trips")
+    browser.reveal(trips)
+    #expect(chart().folder == trips)
+
+    try move([moved == "Trips" ? trips : films], in: browser)
+
+    // Seçim ilk duran üst klasöre çıkar / The selection moves up to the first folder that stays
+    let expected = moved == "Trips" ? films : disk.root
+    #expect(browser.shownFolder == expected)
+    let after = chart()
+    #expect(after.folder == expected)
+    #expect(element(after, trips) == nil)
+    #expect(after.note == nil)
+    #expect(!after.elements.isEmpty)
+}
+
+@MainActor @Test(arguments: ChartKind.allCases)
+func withSeveralRowsSelectedTheChartFollowsTheLeadRow(kind: ChartKind) {
+    let browser = model(disk)
+    let films = disk.node("Films")
+    let music = disk.node("Music")
+    browser.select([.item(films), .item(music)], lead: .item(films))
+
+    let chart = scene(kind, browser)
+    #expect(chart.folder == films)
+    #expect(browser.selectedRows.count == 2)
+
+    let concert = disk.node("Films", "concert.mp4")
+    click(chart, at: point(chart, element(chart, concert)!), browser)
+
+    #expect(browser.selection == .item(concert))
+    #expect(browser.selectedRows == [.item(concert)])
 }
 
 /// Yazı ölçme sayısı; yerleşim yapıldıysa artar
@@ -518,12 +599,9 @@ private final class Measures: Sendable {
     // Aynı klasörde seçim değişince kurulmaz / Not for a selection within the same folder
     browser.select(.item(disk.node("notes.txt")))
     #expect(!chart().isNew)
-    // Listede bir klasör açmak `revision`'ı artırır ama resmi değiştirmez
-    // Opening a folder in the list raises `revision` but changes nothing in the picture
+    // Listede klasör açmak ağacı değiştirmez / Opening a folder in the list changes no tree
     browser.setExpanded(disk.node("Films"), true)
-    let second = chart()
-    #expect(second.isNew)
-    #expect(second.scene.isSamePicture(as: first.scene))
+    #expect(!chart().isNew)
     #expect(chart(CGSize(width: 500, height: 450)).isNew)
     browser.select(.item(disk.node("Films")))
     let other = chart(CGSize(width: 500, height: 450))
@@ -536,7 +614,8 @@ private final class Measures: Sendable {
     func chart(_ browser: BrowserModel) -> ChartScene {
         cache.scene(.nodes, of: browser, size: panel, text: text, otherDataName: "Other data")
     }
-    // Aynı düğüm numarası ve sürüm, başka içerik / Same node number and revision, other content
+    // Aynı düğüm numarası ve ağaç sürümü, başka içerik
+    // Same node number and tree revision, other content
     _ = chart(model(disk))
     let other = chart(model(crowded))
 

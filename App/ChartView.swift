@@ -535,7 +535,7 @@ struct ChartCanvas: NSViewRepresentable {
             view?.scene?.action(for: index, in: browser)?.perform(on: browser)
         }
         view.onReveal = { [weak view] index in
-            guard let scene = view?.scene, browser.revision == scene.revision,
+            guard let scene = view?.scene, browser.treeRevision == scene.treeRevision,
                 scene.elements.indices.contains(index)
             else {
                 return

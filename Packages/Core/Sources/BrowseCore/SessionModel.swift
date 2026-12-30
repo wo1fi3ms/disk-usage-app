@@ -80,6 +80,7 @@ public struct SessionEnvironment: Sendable {
     /// Bu süreyi aşan disk listesi beklenmez olur
     /// A disk listing older than this is no longer waited for
     public var listingTimeLimit: Duration = .seconds(10)
+    public var introMemory = IntroMemory.userDefaults
     /// Beklemeden okunan bağlama tablosu / The mount table, read without waiting
     public var mountPoints: @Sendable () -> Set<String> = {
         Set(Volumes.mounted().map(\.mountPoint))
@@ -107,6 +108,9 @@ public struct SessionEnvironment: Sendable {
 public final class SessionModel {
     public enum Screen {
         case start
+        /// İlk bütün disk taramasından önceki açıklama; kira elde tutulur
+        /// The explanation before the first scan of a whole disk; the lease is held
+        case explainingAccess
         case scanning(ScanStatus)
         case browsing(BrowserModel)
         case problem(Problem)
@@ -125,6 +129,13 @@ public final class SessionModel {
     }
 
     public private(set) var screen: Screen = .start
+    /// İzin rehberi penceresi açık mı. Çöp Sepeti penceresi açıkken açılmaz.
+    /// Whether the access guide is shown. It does not open while the Trash sheet is up.
+    public var isGuideShown: Bool {
+        get { isGuideOpen }
+        set { isGuideOpen = newValue && !trash.isActive }
+    }
+    private var isGuideOpen = false
     public private(set) var disks: [Disk] = []
     /// Ret ekranından dönülebilecek sonuç / A result to go back to from a refusal
     public private(set) var keptResult: BrowserModel?
@@ -171,7 +182,7 @@ public final class SessionModel {
         // The result on screen is not rescanned while a new choice is being looked at
         case .browsing: keptResult == nil
         case .problem(let problem): problem.canRetry && source != nil
-        case .start, .scanning: false
+        case .start, .explainingAccess, .scanning: false
         }
     }
 
@@ -192,7 +203,7 @@ public final class SessionModel {
         if environment.trash == nil {
             return .notAvailable
         }
-        if keptResult != nil || isChoosing || trash.isActive {
+        if keptResult != nil || isChoosing || trash.isActive || isGuideShown {
             return .busy
         }
         return browser.selectionRefusal
@@ -372,6 +383,26 @@ public final class SessionModel {
         start(source, keepingResult: false)
     }
 
+    /// Açıklama görüldü; bir daha kendiliğinden gösterilmez. Ayarlar açılınca da çağrılır:
+    /// macOS uygulamayı kapatıp açtırabilir.
+    /// The explanation was seen and is not shown by itself again. Also called when the settings
+    /// are opened: macOS can have the app quit and reopened.
+    public func markAccessExplained() {
+        guard case .explainingAccess = screen else {
+            return
+        }
+        environment.introMemory.markShown(source?.path == "/")
+    }
+
+    /// Açıklamadan taramaya geçer / Goes on from the explanation to the scan
+    public func scanAfterExplanation() {
+        guard case .explainingAccess = screen, let source else {
+            return
+        }
+        markAccessExplained()
+        start(source, keepingResult: false)
+    }
+
     /// İptal hemen başlangıca döner; yarım sonuç yoktur
     /// A cancel returns to the start at once; there is no partial result
     public func cancel() {
@@ -533,16 +564,22 @@ public final class SessionModel {
             screen = .problem(refusal)
             return
         }
+        let mountPoint = target.volume?.mountPoint
+        source?.mountPoint = mountPoint
+        source?.path = target.path
+        let rootIsDisk = target.path == mountPoint
+        // Açıklama sırasında önceki sonuç tutulur: geri dönülebilir
+        // The earlier result is kept during the explanation: it can be returned to
+        if rootIsDisk, !environment.introMemory.wasShown(target.path == "/") {
+            screen = .explainingAccess
+            return
+        }
         // Seçim kabul edildi; önceki sonuç artık tutulmaz
         // The choice is accepted; the earlier result is let go of
         dropKeptResult()
         let title = title(of: new, at: target)
-        let mountPoint = target.volume?.mountPoint
-        source?.mountPoint = mountPoint
-        source?.path = target.path
         screen = .scanning(ScanStatus(title: title))
 
-        let rootIsDisk = target.path == mountPoint
         var measurement: (any VolumeMeasuring)?
         if rootIsDisk {
             // Kullanım taramadan önce okunur / The use is read before the scan
@@ -594,13 +631,13 @@ public final class SessionModel {
                 end(with: problem)
                 return
             }
-            let unreadable = await offMain { BrowserModel.unreadableFolders(in: tree) }
+            let unread = await offMain { UnreadFolders(in: tree) }
             guard number == attempt else {
                 return
             }
             let browser = BrowserModel(
                 tree: tree, rootName: title, rootIsDisk: rootIsDisk,
-                unreadableFolderCount: unreadable,
+                unread: unread,
                 viewOnly: disks.first { $0.mountPoint == mountPoint }?.viewOnly)
             screen = .browsing(browser)
             // Liste beklemez. Rakamlar bu ağacın göstericisine yazılır, başkasına gitmez.

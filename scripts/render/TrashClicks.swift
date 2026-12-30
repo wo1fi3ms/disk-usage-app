@@ -52,6 +52,15 @@ extension Clicks {
         expect(browser.selectedRows == [third], "a right click outside did not select the row")
         expect(menu?.items.count == 2, "the menu for one row lacks Show in Finder")
 
+        // Okunamayanlar listesi panelin yerindeyken komut kapalıdır ve nedeni yazar
+        // With the unread list in place of the panel the command is off and says why
+        coordinator.trash = TrashCommand(refusal: { browser.selectionRefusal })
+        browser.isUnreadListShown = true
+        let behindList = coordinator.menu(for: row(third))?.items.last
+        expect(behindList?.isEnabled == false, "a move is on while the unread list is shown")
+        expect(behindList?.subtitle?.isEmpty == false, "no reason while the unread list is shown")
+        browser.isUnreadListShown = false
+
         coordinator.trash = TrashCommand(refusal: { .mountPoint })
         let refused = coordinator.menu(for: row(third))?.items.last
         expect(refused?.isEnabled == false, "a refused move is on in the menu")

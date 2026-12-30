@@ -374,6 +374,8 @@ func anUnclearOrChangedItemAsksForANewScan(_ outcome: TrashOutcome) async throws
     #expect(harness.session.trashRefusal == .busy)
     #expect(!harness.session.canRescan)
     #expect(!harness.session.canChooseLocation)
+    harness.session.isGuideShown = true
+    #expect(!harness.session.isGuideShown)
     harness.session.trash.confirm()
     harness.session.trash.cancel()
     harness.session.trash.dismiss()
@@ -689,4 +691,106 @@ func anUnclearOrChangedItemAsksForANewScan(_ outcome: TrashOutcome) async throws
     _ = try await harness.confirmAndWait()
     #expect(harness.browser.movedCount == 2)
     #expect(harness.browser.movedSize == size)
+}
+
+// MARK: İzin rehberi ve okunamayanlar / The access guide and the unread folders
+
+@MainActor
+@Test func theUnreadFoldersFollowTheTreeAfterAMoveAndTheListCloses() async throws {
+    let harness = try await Harness(build: { fixture in
+        try standardFiles(fixture)
+        try fixture.directory("Projects/sealed")
+        try fixture.restrict("Projects/sealed", mode: 0o000)
+        try fixture.directory("Exports/closed")
+        try fixture.restrict("Exports/closed", mode: 0o000)
+    })
+    let browser = harness.browser
+    let sealed = browser.tree.path(of: try harness.node("Projects/sealed"))
+    let closed = browser.tree.path(of: try harness.node("Exports/closed"))
+    let scanned = browser.unread
+    #expect(scanned.count == 2)
+    browser.isUnreadListShown = true
+
+    let removal = try #require(
+        BrowserModel.removal(of: [try harness.node("Projects")], from: browser.tree))
+    browser.apply(removal)
+
+    #expect(browser.unread.count == 1)
+    #expect(browser.unreadableFolderCount == 1)
+    #expect(browser.unread.lists(atOrBelow: closed))
+    #expect(!browser.unread.lists(atOrBelow: sealed))
+    #expect(!browser.isUnreadListShown)
+    // Disk rakamlarının nedenleri taramanınki kalır / The reasons of the figures stay the scan's
+    #expect(browser.scannedUnread == scanned)
+}
+
+@MainActor
+@Test func theRanksUsedToShowAnItemAreWorkedOutAgainAfterAMove() async throws {
+    let harness = try await Harness(build: { fixture in
+        try fixture.directory("many")
+        for number in 0..<300 {
+            try fixture.file(String(format: "many/f%03d", number), size: 10)
+        }
+    })
+    let browser = harness.browser
+    let many = try harness.node("many")
+    // 5 öğe ayrı, gerisi 100'lük sayfalarda / 5 items on their own, the rest in pages of 100
+    browser.reveal(try harness.node("many/f104"))
+    #expect(browser.pageCount(of: many) == 1)
+
+    let first = try (0..<100).map { RowID.item(try harness.node(String(format: "many/f%03d", $0))) }
+    let later = try harness.node("many/f250")
+    browser.select(first, lead: first[0])
+    _ = try await harness.review()
+    _ = try await harness.confirmAndWait()
+    #expect(browser.movedCount == 100)
+
+    // Eski sıralarla 3 sayfa açılırdı / With the old ranks 3 pages would be opened
+    browser.reveal(later)
+    #expect(browser.pageCount(of: many) == 2)
+    #expect(browser.selection == .item(later))
+}
+
+@MainActor
+@Test func theAccessGuideAndTheTrashSheetAreNeverUpTogether() async throws {
+    let harness = try await Harness()
+    let session = harness.session
+    try harness.select("notes.txt")
+
+    session.isGuideShown = true
+    #expect(session.trashRefusal == .busy)
+    session.requestTrash()
+    #expect(harness.isIdle)
+    session.isGuideShown = false
+
+    session.requestTrash()
+    session.isGuideShown = true  // inceleme / reviewing
+    #expect(!session.isGuideShown)
+    await session.trash.work?.value
+    session.isGuideShown = true  // onay / confirming
+    #expect(!session.isGuideShown)
+    _ = try await harness.confirmAndWait()
+    session.isGuideShown = true  // sonuç / result
+    #expect(!session.isGuideShown)
+    session.trash.dismiss()
+    session.isGuideShown = true
+    #expect(session.isGuideShown)
+}
+
+@MainActor
+@Test func nothingIsMovedWhileTheUnreadListIsInPlaceOfThePanel() async throws {
+    let harness = try await Harness()
+    try harness.select("Projects", "notes.txt")
+    harness.browser.isUnreadListShown = true
+    #expect(harness.session.trashRefusal == .unreadListShown)
+    harness.session.requestTrash()
+    #expect(harness.isIdle)
+
+    // Kalıcı neden listeninkinden önce söylenir / A lasting reason is told before that of the list
+    harness.browser.select(.item(harness.browser.tree.root))
+    #expect(harness.session.trashRefusal == .scannedLocation)
+
+    try harness.select("notes.txt")
+    harness.browser.isUnreadListShown = false
+    #expect(harness.session.trashRefusal == nil)
 }

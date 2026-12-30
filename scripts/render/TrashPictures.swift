@@ -99,7 +99,7 @@ private func run(
     let tree = Sample.tree
     let browser = BrowserModel(
         tree: PictureTree(), rootName: "Made-up HD", rootIsDisk: true,
-        unreadableFolderCount: BrowserModel.unreadableFolders(in: tree),
+        unread: UnreadFolders(in: tree),
         diskUse: Sample.diskUse(nil))
     // Uydurma ölçüm: seçilenlerin yarısı / A made-up measurement: half of what is chosen
     let flow = TrashFlow(
@@ -156,7 +156,10 @@ private func result(
 }
 
 @MainActor
-private func afterMove(_ name: String, size: CGSize, _ selection: [[String]]) -> Picture {
+private func afterMove(
+    _ name: String, size: CGSize, _ selection: [[String]],
+    then: @escaping @MainActor (BrowserModel) -> Void = { _ in }
+) -> Picture {
     Picture(name: "trash-list-\(name)", size: size) {
         let (_, browser) = run(PictureTrashService(), [harbour, recordings], confirm: true)
         openBoth(browser)
@@ -166,6 +169,7 @@ private func afterMove(_ name: String, size: CGSize, _ selection: [[String]]) ->
         } else {
             browser.select(.item(Sample.tree.root))
         }
+        then(browser)
         return AnyView(
             BrowseView(
                 browser: browser, reveal: Reveal { _ in false }, backToStart: {}, rescan: {},
@@ -260,6 +264,14 @@ func trashPictures() -> [Picture] {
         afterMove(
             "several", size: CGSize(width: 980, height: 640),
             [["Workshop", "disk image (linked).dmg"], diskImage, sketchpad]),
+        // Okunamayanlar listesi taşımadan sonraki şeritle birlikte; okunamayan satırda komut
+        // The unread list with the strip after a move; the command on an unread row
+        afterMove("unread-list", size: CGSize(width: 980, height: 700), []) {
+            $0.isUnreadListShown = true
+        },
+        afterMove("unread-row", size: CGSize(width: 980, height: 760), []) {
+            $0.reveal(Sample.tree.node(path: ["Workshop", "Locked notes"]))
+        },
         Picture(name: "trash-list-view-only") {
             let tree = Sample.tree
             let browser = BrowserModel(

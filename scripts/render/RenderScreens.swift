@@ -16,14 +16,14 @@ struct Picture {
 }
 
 @MainActor
-private func browse(
+func browse(
     isLooking: Bool = false, isDisk: Bool = true, unseen: DiskUse.Unseen? = nil,
     _ select: @escaping @MainActor (BrowserModel) -> Void
 ) -> AnyView {
     let tree = Sample.tree
     let browser = BrowserModel(
         tree: tree, rootName: isDisk ? "Made-up HD" : "Made Up", rootIsDisk: isDisk,
-        unreadableFolderCount: BrowserModel.unreadableFolders(in: tree),
+        unread: UnreadFolders(in: tree),
         diskUse: isDisk ? Sample.diskUse(unseen) : nil)
     select(browser)
     return AnyView(
@@ -172,7 +172,7 @@ private func pictures() -> [Picture] {
         problem(.cannotOpen(code: 5)),
         problem(.scanFailed(code: 24)),
         problem(.downloadsNotOff),
-    ] + trashPictures()
+    ] + trashPictures() + permissionPictures()
 }
 
 private let appearances: [(String, NSAppearance.Name)] = [

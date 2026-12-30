@@ -17,6 +17,22 @@
         }
       }
     },
+    "%@ (%lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ (%2$lld)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ (%2$lld)"
+          }
+        }
+      }
+    },
     "%@ found" : {
       "localizations" : {
         "en" : {
@@ -417,6 +433,34 @@
         }
       }
     },
+    "%lld more are not listed here" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld more is not listed here"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld more are not listed here"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld tane daha burada listelenmiyor"
+          }
+        }
+      }
+    },
     "%lld rows selected" : {
       "localizations" : {
         "en" : {
@@ -617,6 +661,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yaklaşık %@ silinebilir"
+          }
+        }
+      }
+    },
+    "Access to folders" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Access to folders"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klasörlere erişim"
+          }
+        }
+      }
+    },
+    "After changing access, scan again. If nothing changes, quit and reopen the app." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After changing access, scan again. If nothing changes, quit and reopen the app."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzni değiştirdikten sonra yeniden tarayın. Bir şey değişmezse uygulamayı kapatıp yeniden açın."
+          }
+        }
+      }
+    },
+    "After changing access, scan. If nothing changes, quit and reopen the app." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After changing access, scan. If nothing changes, quit and reopen the app."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzni değiştirdikten sonra tarayın. Bir şey değişmezse uygulamayı kapatıp yeniden açın."
           }
         }
       }
@@ -927,6 +1019,23 @@
         }
       }
     },
+    "Click Add (+), choose this app and click Open. If it is already listed, turn it on." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Click Add (+), choose this app and click Open. If it is already listed, turn it on."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekle (+) düğmesine tıklayın, bu uygulamayı seçin ve Aç’a tıklayın. Zaten listedeyse yanındaki anahtarı açın."
+          }
+        }
+      }
+    },
     "Close" : {
       "localizations" : {
         "en" : {
@@ -939,6 +1048,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kapat"
+          }
+        }
+      }
+    },
+    "Close the list of unread folders to move items." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close the list of unread folders to move items."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öğe taşımak için okunamayan klasörler listesini kapatın."
+          }
+        }
+      }
+    },
+    "Close this result before quitting the app." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close this result before quitting the app."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulamadan çıkmadan önce bu sonucu kapatın."
           }
         }
       }
@@ -1010,6 +1152,23 @@
         }
       }
     },
+    "data of the file system itself" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "data of the file system itself"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "dosya sisteminin kendi verisi"
+          }
+        }
+      }
+    },
     "Data of the system that no other folder here leads to." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1040,6 +1199,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Disk"
+          }
+        }
+      }
+    },
+    "Done" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bitti"
           }
         }
       }
@@ -1128,22 +1303,6 @@
         }
       }
     },
-    "Close this result before quitting the app." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Close this result before quitting the app."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Uygulamadan çıkmadan önce bu sonucu kapatın."
-          }
-        }
-      }
-    },
     "Emptying it then frees at least %@." : {
       "localizations" : {
         "en" : {
@@ -1193,6 +1352,23 @@
         }
       }
     },
+    "File permission" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File permission"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosya izni"
+          }
+        }
+      }
+    },
     "File size" : {
       "localizations" : {
         "en" : {
@@ -1205,6 +1381,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dosya boyutu"
+          }
+        }
+      }
+    },
+    "Files and other items that could not be read: %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Files and other items that could not be read: %lld"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Okunamayan dosya ve diğer öğeler: %lld"
+          }
+        }
+      }
+    },
+    "Files and other items that could not be read: %lld; sizes are minimums" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Files and other items that could not be read: %lld; sizes are minimums"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Okunamayan dosya ve öteki öğe sayısı: %lld; boyutlar en az değerdir"
           }
         }
       }
@@ -1274,6 +1482,40 @@
         }
       }
     },
+    "Full Disk Access does not change file permissions. For a folder of your own, check Get Info in Finder." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full Disk Access does not change file permissions. For a folder of your own, check Get Info in Finder."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tam Disk Erişimi dosya izinlerini değiştirmez. Klasör sizinse Finder’da Bilgi Ver penceresine bakın."
+          }
+        }
+      }
+    },
+    "Full Disk Access may open many of them. Some places stay closed to every app." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full Disk Access may open many of them. Some places stay closed to every app."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tam Disk Erişimi birçoğunu açabilir. Bazı yerler her uygulamaya kapalı kalır."
+          }
+        }
+      }
+    },
     "Has more than one hard link. Its size is counted here only." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1307,6 +1549,90 @@
         }
       }
     },
+    "How to Allow Access…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How to Allow Access…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzin Nasıl Verilir…"
+          }
+        }
+      }
+    },
+    "If it is not in the list, click Add (+), choose the app and click Open." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If it is not in the list, click Add (+), choose the app and click Open."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listede yoksa Ekle (+) düğmesine tıklayın, uygulamayı seçin ve Aç’a tıklayın."
+          }
+        }
+      }
+    },
+    "If macOS offers Bypass System Protections, use it only to give access to everything." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If macOS offers Bypass System Protections, use it only to give access to everything."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS Sistem Korumalarını Aş’ı sunarsa onu yalnızca her şeye erişim vermek için kullanın."
+          }
+        }
+      }
+    },
+    "If macOS offers Choose Folder, pick the protected folders to measure. The rest stays protected." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If macOS offers Choose Folder, pick the protected folders to measure. The rest stays protected."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS Klasör Seç’i sunarsa ölçülmesini istediğiniz korumalı klasörleri seçin. Geri kalanı korumada kalır."
+          }
+        }
+      }
+    },
+    "If macOS only asks whether to allow access, click Allow." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If macOS only asks whether to allow access, click Allow."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS yalnızca erişime izin verilip verilmeyeceğini sorarsa İzin Ver’e tıklayın."
+          }
+        }
+      }
+    },
     "In iCloud and not fully on this Mac. Nothing was downloaded." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1336,6 +1662,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "yerinde"
+          }
+        }
+      }
+    },
+    "In Privacy & Security, click Full Disk Access." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Privacy & Security, click Full Disk Access."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gizlilik ve Güvenlik’te Tam Disk Erişimi’ne tıklayın."
           }
         }
       }
@@ -1900,40 +2243,6 @@
         }
       }
     },
-    "It, or something in it, is shared with other people." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It, or something in it, is shared with other people."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kendisi ya da içindeki bir şey başka kişilerle paylaşılıyor."
-          }
-        }
-      }
-    },
-    "It, or something in it, is synced or may be: moving it can also remove it from your other devices and from people you share it with." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It, or something in it, is synced or may be: moving it can also remove it from your other devices and from people you share it with."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kendisi ya da içindeki bir şey eşzamanlanıyor olabilir: taşımak onu diğer aygıtlarınızdan ve paylaştığınız kişilerden de kaldırabilir."
-          }
-        }
-      }
-    },
     "It is the scanned location itself." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2019,6 +2328,23 @@
         }
       }
     },
+    "It says “at least” because files that share blocks may be counted more than once in what was found." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It says “at least” because files that share blocks may be counted more than once in what was found."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“En az” yazıyor, çünkü blok paylaşan dosyalar bulunan toplamda birden çok kez sayılmış olabilir."
+          }
+        }
+      }
+    },
     "It shares its blocks with another copy, where the size is counted. Removing it frees little or nothing." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2100,6 +2426,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Eski yerinde başka bir şey olduğu için geri konmadı."
+          }
+        }
+      }
+    },
+    "It, or a folder above it, is among the smaller items the list does not show." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It, or a folder above it, is among the smaller items the list does not show."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kendisi ya da üstündeki bir klasör, listede gösterilmeyen küçük öğeler arasında."
+          }
+        }
+      }
+    },
+    "It, or something in it, is shared with other people." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It, or something in it, is shared with other people."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kendisi ya da içindeki bir şey başka kişilerle paylaşılıyor."
+          }
+        }
+      }
+    },
+    "It, or something in it, is synced or may be: moving it can also remove it from your other devices and from people you share it with." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It, or something in it, is synced or may be: moving it can also remove it from your other devices and from people you share it with."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kendisi ya da içindeki bir şey eşzamanlanıyor olabilir: taşımak onu diğer aygıtlarınızdan ve paylaştığınız kişilerden de kaldırabilir."
           }
         }
       }
@@ -2237,6 +2613,23 @@
         }
       }
     },
+    "Likely reasons; their shares are not known:" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Likely reasons; their shares are not known:"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Olası nedenler; her birinin payı bilinmiyor:"
+          }
+        }
+      }
+    },
     "macOS could not move it (%@, %@)." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2267,6 +2660,90 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "macOS izin vermedi: bu öğeyi taşıma izni yok."
+          }
+        }
+      }
+    },
+    "macOS did not let the app read them." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS did not let the app read them."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS uygulamanın bunları okumasına izin vermedi."
+          }
+        }
+      }
+    },
+    "macOS keeps it private from this app. Access settings may open it; some places stay closed to every app." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS keeps it private from this app. Access settings may open it; some places stay closed to every app."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS bunu bu uygulamadan saklıyor. Erişim ayarları açabilir; bazı yerler her uygulamaya kapalıdır."
+          }
+        }
+      }
+    },
+    "macOS keeps it private. Allow access in System Settings, under Privacy & Security, then try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS keeps it private. Allow access in System Settings, under Privacy & Security, then try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS onu uygulamalardan gizliyor. Sistem Ayarları'nda Gizlilik ve Güvenlik altından erişime izin verip yeniden deneyin."
+          }
+        }
+      }
+    },
+    "macOS keeps some folders private from apps. With access this app can measure more of them; some places stay closed to every app." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS keeps some folders private from apps. With access this app can measure more of them; some places stay closed to every app."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS bazı klasörleri uygulamalardan saklar. İzin verirseniz uygulama bunların daha fazlasını ölçebilir; bazı yerler her uygulamaya kapalı kalır."
+          }
+        }
+      }
+    },
+    "macOS may ask for your password, and ask you to quit and reopen the app." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS may ask for your password, and ask you to quit and reopen the app."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS parolanızı ve uygulamayı kapatıp yeniden açmanızı isteyebilir."
           }
         }
       }
@@ -2598,6 +3075,22 @@
         }
       }
     },
+    "Nothing leaves this Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing leaves this Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiçbir veri bu Mac’ten çıkmaz."
+          }
+        }
+      }
+    },
     "of which purgeable (estimate)" : {
       "localizations" : {
         "en" : {
@@ -2642,6 +3135,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Diskte"
+          }
+        }
+      }
+    },
+    "Open Full Disk Access" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Full Disk Access"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tam Disk Erişimi’ni Aç"
+          }
+        }
+      }
+    },
+    "Open Privacy & Security" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Privacy & Security"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gizlilik ve Güvenlik’i Aç"
           }
         }
       }
@@ -2762,6 +3289,57 @@
         }
       }
     },
+    "places macOS keeps private" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "places macOS keeps private"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS’in sakladığı yerler"
+          }
+        }
+      }
+    },
+    "places that could not be read or changed during the scan" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "places that could not be read or changed during the scan"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "okunamayan ya da tarama sırasında değişen yerler"
+          }
+        }
+      }
+    },
+    "places your account may not read" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "places your account may not read"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hesabınızın okuma izni olmayan yerler"
+          }
+        }
+      }
+    },
     "Preparing the scan…" : {
       "localizations" : {
         "en" : {
@@ -2774,6 +3352,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tarama hazırlanıyor…"
+          }
+        }
+      }
+    },
+    "Privacy or system protection" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privacy or system protection"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gizlilik ya da sistem koruması"
           }
         }
       }
@@ -2810,6 +3405,23 @@
         }
       }
     },
+    "Read errors" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read errors"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Okuma hataları"
+          }
+        }
+      }
+    },
     "Read only: view only, nothing can be moved to the Trash" : {
       "localizations" : {
         "en" : {
@@ -2839,6 +3451,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Okunamadı. Diski denetleyip yeniden deneyin."
+          }
+        }
+      }
+    },
+    "Reading them failed, or they changed while being scanned." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reading them failed, or they changed while being scanned."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Okunurken hata oluştu ya da tarama sırasında değiştiler."
           }
         }
       }
@@ -2891,6 +3520,23 @@
         }
       }
     },
+    "Scan again. If it fails again, check the disk with Disk Utility." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan again. If it fails again, check the disk with Disk Utility."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden tarayın. Yine olmazsa diski Disk İzlencesi ile denetleyin."
+          }
+        }
+      }
+    },
     "Scan Disk" : {
       "localizations" : {
         "en" : {
@@ -2919,6 +3565,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ diskini tara"
+          }
+        }
+      }
+    },
+    "Scan Now" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan Now"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Şimdi Tara"
           }
         }
       }
@@ -2988,6 +3650,38 @@
         }
       }
     },
+    "Scroll to see the whole list, including what will not be moved." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scroll to see the whole list, including what will not be moved."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taşınmayacaklar da içinde, listenin tamamını görmek için kaydırın."
+          }
+        }
+      }
+    },
+    "Scroll to see the whole list." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scroll to see the whole list."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listenin tamamını görmek için kaydırın."
+          }
+        }
+      }
+    },
     "Selected: %@, %@" : {
       "localizations" : {
         "en" : {
@@ -3020,38 +3714,6 @@
         }
       }
     },
-    "Scroll to see the whole list." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scroll to see the whole list."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Listenin tamamını görmek için kaydırın."
-          }
-        }
-      }
-    },
-    "Scroll to see the whole list, including what will not be moved." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scroll to see the whole list, including what will not be moved."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Taşınmayacaklar da içinde, listenin tamamını görmek için kaydırın."
-          }
-        }
-      }
-    },
     "Show in Finder" : {
       "localizations" : {
         "en" : {
@@ -3068,6 +3730,22 @@
         }
       }
     },
+    "Show Unread Folders" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Unread Folders"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Okunamayan Klasörleri Göster"
+          }
+        }
+      }
+    },
     "Size" : {
       "localizations" : {
         "en" : {
@@ -3080,6 +3758,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Boyut"
+          }
+        }
+      }
+    },
+    "snapshots, if the disk has any" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "snapshots, if the disk has any"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "diskte varsa anlık görüntüler"
           }
         }
       }
@@ -3133,6 +3828,23 @@
         }
       }
     },
+    "space that came into use during the scan" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "space that came into use during the scan"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tarama sırasında dolan alan"
+          }
+        }
+      }
+    },
     "Special item" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3163,6 +3875,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sembolik bağ"
+          }
+        }
+      }
+    },
+    "System Settings did not open. Open it from the Apple menu." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System Settings did not open. Open it from the Apple menu."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistem Ayarları açılmadı. Apple menüsünden açın."
           }
         }
       }
@@ -3217,6 +3945,22 @@
         }
       }
     },
+    "The app cannot tell what you allowed. The list of unread folders shows the folders it could not read." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app cannot tell what you allowed. The list of unread folders shows the folders it could not read."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulama neye izin verdiğinizi bilemez. Okunamayan klasörler listesi, okuyamadığı klasörleri gösterir."
+          }
+        }
+      }
+    },
     "The app cannot tell whether it was moved. Look in the Trash." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3230,6 +3974,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Taşınıp taşınmadığı anlaşılamıyor. Çöp Sepeti'ne bakın."
+          }
+        }
+      }
+    },
+    "The app is listed as “%@”." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app is listed as “%@”."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulamanın listedeki adı: “%@”."
           }
         }
       }
@@ -3638,6 +4398,23 @@
         }
       }
     },
+    "To change chosen folders later, open Files & Folders and click the Info button next to the app." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To change chosen folders later, open Files & Folders and click the Info button next to the app."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seçtiğiniz klasörleri sonradan değiştirmek için Dosyalar ve Klasörler’i açıp uygulamanın yanındaki Bilgi düğmesine tıklayın."
+          }
+        }
+      }
+    },
     "to check" : {
       "localizations" : {
         "en" : {
@@ -3650,6 +4427,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "denetlenmeli"
+          }
+        }
+      }
+    },
+    "To see the whole disk" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To see the whole disk"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bütün diski görebilmek için"
           }
         }
       }
@@ -3720,6 +4513,39 @@
         }
       }
     },
+    "Turn on this app in Full Disk Access." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on this app in Full Disk Access."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tam Disk Erişimi listesinde bu uygulamayı açın."
+          }
+        }
+      }
+    },
+    "Unread folders" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unread folders"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Okunamayan klasörler"
+          }
+        }
+      }
+    },
     "Used" : {
       "localizations" : {
         "en" : {
@@ -3764,6 +4590,72 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Klasörlerin içi taramadan sonra değişmiş olabilir."
+          }
+        }
+      }
+    },
+    "What they hold is not fully known." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What they hold is not fully known."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçlerinde ne olduğu tam olarak bilinmiyor."
+          }
+        }
+      }
+    },
+    "With access to everything, an app can read, change and delete your files." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With access to everything, an app can read, change and delete your files."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her şeye erişimi olan bir uygulama dosyalarınızı okuyabilir, değiştirebilir ve silebilir."
+          }
+        }
+      }
+    },
+    "With Full Disk Access an app can read, change and delete your files." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With Full Disk Access an app can read, change and delete your files."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tam Disk Erişimi olan bir uygulama dosyalarınızı okuyabilir, değiştirebilir ve silebilir."
+          }
+        }
+      }
+    },
+    "You can scan without access. macOS may then ask you several questions while it scans, and some sizes may be minimums." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can scan without access. macOS may then ask you several questions while it scans, and some sizes may be minimums."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzin vermeden de tarayabilirsiniz. O zaman macOS tarama sırasında art arda izin isteyebilir ve bazı boyutlar “en az” diye görünebilir."
           }
         }
       }
@@ -3919,23 +4811,6 @@
         }
       }
     },
-    "macOS keeps it private. Allow access in System Settings, under Privacy & Security, then try again." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS keeps it private. Allow access in System Settings, under Privacy & Security, then try again."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS onu uygulamalardan gizliyor. Sistem Ayarları'nda Gizlilik ve Güvenlik altından erişime izin verip yeniden deneyin."
-          }
-        }
-      }
-    },
     "may share blocks" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4015,6 +4890,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ayrı birim"
+          }
+        }
+      }
+    },
+    "Your account has no permission to read them. They usually belong to another user or to the system." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your account has no permission to read them. They usually belong to another user or to the system."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hesabınızın bunları okuma izni yok. Çoğunlukla başka bir kullanıcıya ya da sisteme aittirler."
           }
         }
       }

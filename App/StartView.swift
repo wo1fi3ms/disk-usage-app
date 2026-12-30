@@ -8,6 +8,7 @@ struct StartView: View {
     let disks: [Disk]
     let scan: (Disk) -> Void
     let chooseFolder: () -> Void
+    var showGuide: () -> Void = {}
 
     private let columns = [GridItem(.adaptive(minimum: 300, maximum: 480), spacing: 12)]
 
@@ -20,6 +21,8 @@ struct StartView: View {
                     }
                 }
                 dropZone
+                Button("How to Allow Access…", action: showGuide)
+                    .buttonStyle(.link)
                 if disks.contains(where: { $0.purgeable != nil }) {
                     Text(
                         "Purgeable space is counted as used here. Finder may count it as available."

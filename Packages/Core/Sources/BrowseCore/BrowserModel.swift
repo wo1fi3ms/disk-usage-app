@@ -38,7 +38,15 @@ public final class BrowserModel {
     /// Kökün adı: diskin adı ya da klasörün adı / The name of the root: of the disk or folder
     public let rootName: String
     public let rootIsDisk: Bool
-    public private(set) var unreadableFolderCount: Int
+    public private(set) var unread: UnreadFolders
+    /// Taramanın okuyamadıkları; disk rakamlarını açıklar ve rakamlar gibi taşımayla değişmez
+    /// What the scan could not read; it explains the disk figures and, like them, does not change
+    /// with a move
+    public let scannedUnread: UnreadFolders
+    public var unreadableFolderCount: Int { unread.count }
+    /// Ayrıntı panelinin yerinde okunamayanlar listesi açık mı
+    /// Whether the list of unread folders is shown in place of the detail panel
+    public var isUnreadListShown = false
     /// Disk yalnızca görüntülenebiliyorsa nedeni / Why the disk can only be viewed, if so
     public let viewOnly: Disk.ViewOnlyReason?
     /// Diskin rakamları; yalnızca bütün bir birimde ve ölçüm bitince
@@ -71,10 +79,13 @@ public final class BrowserModel {
     @ObservationIgnored private var groupings: [NodeID: FolderGrouping] = [:]
     @ObservationIgnored private var expandability: [NodeID: Bool] = [:]
     @ObservationIgnored private var partialGroups: [NodeID: Bool] = [:]
+    /// Listelenebilecek öğelerin sırası; klasör başına bir kez hesaplanır
+    /// The rank of the items that can be listed; worked out once for each folder
+    @ObservationIgnored private var ranks: [NodeID: [NodeID: Int]] = [:]
 
     public init(
         tree: any TreeReading, rootName: String, rootIsDisk: Bool = false,
-        unreadableFolderCount: Int = 0, diskUse: DiskUse? = nil,
+        unread: UnreadFolders = UnreadFolders(), diskUse: DiskUse? = nil,
         viewOnly: Disk.ViewOnlyReason? = nil
     ) {
         self.diskUse = diskUse
@@ -83,7 +94,8 @@ public final class BrowserModel {
         scanned = tree
         self.rootName = rootName
         self.rootIsDisk = rootIsDisk
-        self.unreadableFolderCount = unreadableFolderCount
+        self.unread = unread
+        scannedUnread = unread
         selection = .item(tree.root)
         selectedRows = [.item(tree.root)]
         expanded = [tree.root]
@@ -370,8 +382,12 @@ public final class BrowserModel {
         guard current.canShowMore else {
             return false
         }
-        let everything = FolderGrouping(of: folder, in: tree, pages: .max)
-        guard let index = everything.items.firstIndex(where: { $0.node == node }) else {
+        if ranks[folder] == nil {
+            let everything = FolderGrouping(of: folder, in: tree, pages: .max)
+            ranks[folder] = Dictionary(
+                uniqueKeysWithValues: everything.items.enumerated().map { ($1.node, $0) })
+        }
+        guard let index = ranks[folder]?[node] else {
             return false
         }
         let missing = index + 1 - current.items.count
@@ -471,7 +487,12 @@ public final class BrowserModel {
         }
         // Hangi satırın önce geldiğine bağlı olmasın / Not to depend on which row comes first
         let order: [TrashRefusal] = [.scannedLocation, .groupRow, .mountPoint, .otherSystemData]
+        // Liste ayrıntı panelinin yerindeyken neyin seçili olduğu yazmaz: taşınmaz. Kalıcı bir
+        // neden varsa o söylenir.
+        // With the list in place of the detail panel, what is selected is not written: no move. A
+        // lasting reason is told first.
         return order.first(where: refusals.contains)
+            ?? (isUnreadListShown ? .unreadListShown : nil)
     }
 
     private func isOtherSystemData(_ node: NodeID) -> Bool {
@@ -543,7 +564,7 @@ public final class BrowserModel {
     struct Removal: Sendable {
         fileprivate let nodes: [NodeID]
         fileprivate let tree: any RemovableTree
-        fileprivate let unreadableFolderCount: Int
+        fileprivate let unread: UnreadFolders
     }
 
     /// Ağacı ana iş parçacığının dışında hazırlar: büyük bir klasörde uzun sürebilir
@@ -554,7 +575,7 @@ public final class BrowserModel {
         }
         let after = removable.removing(nodes)
         return Removal(
-            nodes: nodes, tree: after, unreadableFolderCount: unreadableFolders(in: after))
+            nodes: nodes, tree: after, unread: UnreadFolders(in: after))
     }
 
     /// Taşınanları ağaçtan çıkarır. Toplamlar ve seçim izler; disk rakamları taramanınki kalır.
@@ -630,7 +651,12 @@ public final class BrowserModel {
         } else {
             select(lead)
         }
-        unreadableFolderCount = removal.unreadableFolderCount
+        // Okunamayanlar ve sıralar eski ağaca aittir; liste, içindeki seçimle birlikte kapanır
+        // The unread folders and the ranks belong to the old tree; the list closes, and with it
+        // what was chosen in it
+        unread = removal.unread
+        ranks = [:]
+        isUnreadListShown = false
         revision += 1
         treeRevision += 1
     }
@@ -703,27 +729,5 @@ public final class BrowserModel {
             isLowerBound: flags.contains(.sizeIsLowerBound),
             isSizeUnknown: isSizeUnknown(flags: flags, size: sizes.allocated),
             path: tree.path(of: node), selectedGroup: group)
-    }
-
-    /// Okunamayan klasör sayısı. Eksik boyut yukarı doğru işaretlendiği için yalnızca işaretli
-    /// klasörlere girmek yeter.
-    /// How many folders could not be read. A missing size is marked upwards, so only the marked
-    /// folders have to be entered.
-    public nonisolated static func unreadableFolders(in tree: any TreeReading) -> Int {
-        var count = 0
-        var pending = [tree.root]
-        while let folder = pending.popLast() {
-            let flags = tree.flags(of: folder)
-            if !flags.isDisjoint(with: .unreadable) {
-                count += 1
-            }
-            for child in tree.children(of: folder) {
-                let flags = tree.flags(of: child)
-                if flags.contains(.directory), flags.contains(.sizeIsLowerBound) {
-                    pending.append(child)
-                }
-            }
-        }
-        return count
     }
 }

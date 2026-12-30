@@ -81,7 +81,7 @@ private let outcomes: [TrashOutcome] =
 
 private let refusals: [TrashRefusal] = [
     .scannedLocation, .groupRow, .mountPoint, .otherSystemData, .viewOnlyFormat("exFAT"),
-    .readOnlyDisk,
+    .readOnlyDisk, .unreadListShown,
 ]
 
 @Test func everyReasonForNotMovingIsSaidInBothLanguages() throws {

@@ -9,6 +9,9 @@ public enum TrashRefusal: Hashable, Sendable {
     /// Tarama ya da taşıma sürüyor, ya da bir seçime bakılıyor; neden yazılmaz
     /// A scan or a move is under way, or a choice is being looked at; no reason is written
     case busy
+    /// Ayrıntı panelinin yerinde okunamayanlar listesi var
+    /// The list of unread folders is in place of the detail panel
+    case unreadListShown
     case scannedLocation
     case groupRow
     case mountPoint
@@ -23,6 +26,8 @@ public enum TrashRefusal: Hashable, Sendable {
     public var phrase: Phrase? {
         switch self {
         case .notAvailable, .busy: nil
+        case .unreadListShown:
+            Phrase("Close the list of unread folders to move items.")
         case .scannedLocation:
             Phrase("This is the scanned location itself, so it cannot be moved.")
         case .groupRow:

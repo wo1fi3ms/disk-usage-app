@@ -12,10 +12,19 @@ struct StartView: View {
     /// Until the explanation was seen for the start-up disk; after that the guide is in Help
     var showsGuideLink = true
     var showGuide: () -> Void = {}
+    /// Bellekte saklanan sonuç; kartların üstünde durur
+    /// The result kept in memory; it sits above the cards
+    var keptResult: BrowserModel?
+    var backToResult: () -> Void = {}
 
     var body: some View {
         ScrollView {
             VStack(spacing: CardGrid.spacing) {
+                if let keptResult {
+                    KeptResultRow(
+                        name: displayName(keptResult.rootName), scannedAt: keptResult.scannedAt,
+                        now: Date(), back: backToResult)
+                }
                 CardLayout {
                     ForEach(disks) { disk in
                         DiskCard(disk: disk) { scan(disk) }
@@ -58,6 +67,47 @@ struct StartView: View {
         .overlay {
             RoundedRectangle(cornerRadius: 12)
                 .strokeBorder(.tertiary, style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+        }
+    }
+}
+
+/// Saklanan sonuç: taranan yer, ne zaman tarandığı ve dönüş düğmesi. Return başlangıç diskinde
+/// kalır, bu yüzden düğmenin kısayolu yoktur.
+///
+/// The kept result: the scanned place, when it was scanned and the button back to it. Return stays
+/// with the start-up disk, so the button has no shortcut.
+private struct KeptResultRow: View {
+    let name: String
+    let scannedAt: Date
+    /// "Bugün" buna göre söylenir; her çizimde yenilenir
+    /// "Today" is told against this; new on every drawing
+    let now: Date
+    let back: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "clock.arrow.circlepath")
+                .accessibilityHidden(true)
+            // VoiceOver'da tek cümle / One sentence for VoiceOver
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: name)
+                    .fontWeight(.medium)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .foregroundStyle(.primary)
+                    .help(name)
+                Text(verbatim: Texts.scanTime(scannedAt, now: now))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 8)
+            Button("Back to Result", action: back)
+        }
+        .foregroundStyle(.secondary)
+        .padding(14)
+        .background(.quinary, in: RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary)
         }
     }
 }

@@ -142,7 +142,13 @@ public final class SessionModel {
     /// by it. It says nothing about whether access was given.
     public private(set) var isStartupAccessExplained: Bool
     public private(set) var disks: [Disk] = []
-    /// Ret ekranından dönülebilecek sonuç / A result to go back to from a refusal
+    /// Geri dönülebilecek sonuç, en çok bir tane: başlangıç ekranında, reddedilen bir seçimde ve
+    /// açıklama ekranında. Yeni bir tarama gerçekten başlayınca, birimi ayrılınca ve uygulama
+    /// kapanınca gider; yalnızca bellektedir.
+    ///
+    /// The result to go back to, one at most: on the start screen, after a refused choice and on
+    /// the explanation. It goes when a new scan really starts, when its volume goes away and when
+    /// the app quits; it is in memory only.
     public private(set) var keptResult: BrowserModel?
     /// Çöp Sepeti'ne taşıma; ekranların üstündedir, böylece disk çıkarılsa da sonuç kalır
     /// Moving to the Trash; above the screens, so that the result stays if the disk is ejected
@@ -225,7 +231,9 @@ public final class SessionModel {
             return .refused
         }
         return switch screen {
-        case .scanning: .losesRunningScan
+        // Konuma henüz bakılıyorsa saklanan sonuç durur; kaybedilecek olan odur
+        // While the location is still looked at, the kept result is there; it is what would go
+        case .scanning: keptResult == nil ? .losesRunningScan : .losesResult
         case .browsing: .losesResult
         case .start, .explainingAccess, .problem: keptResult == nil ? .nothing : .losesResult
         }
@@ -409,6 +417,18 @@ public final class SessionModel {
         return false
     }
 
+    /// Menüdeki "Sonuca Dön": sonucun görünmediği, dönülebildiği ekranlarda açıktır
+    /// "Back to Result" of the menu: on where the result is off screen and can be returned to
+    public var canReturnToResult: Bool {
+        guard keptResult != nil, !trash.isActive else {
+            return false
+        }
+        return switch screen {
+        case .start, .explainingAccess, .problem: true
+        case .scanning, .browsing: false
+        }
+    }
+
     // MARK: Konum seçme / Choosing a location
 
     public func chooseFolder() async {
@@ -523,19 +543,25 @@ public final class SessionModel {
         }
     }
 
+    /// Başlangıca döner. Ekrandaki sonuç kirasıyla birlikte saklanır; zaten saklanan varsa o kalır.
+    /// Goes to the start. The result on screen is kept with its lease; one kept already stays.
     public func backToStart() {
         guard !trash.isActive else {
             return
         }
         choices += 1
         stopWork()
-        dropKeptResult()
-        source?.lease.release()
+        if case .browsing(let browser) = screen, keptResult == nil {
+            keptResult = browser
+            keptSource = source
+        } else {
+            source?.lease.release()
+        }
         source = nil
         screen = .start
     }
 
-    /// Reddedilen bir seçimden önceki sonuca döner / Returns to the result before a refusal
+    /// Saklanan sonuca yeniden taramadan döner / Returns to the kept result without a new scan
     public func backToResult() {
         guard !trash.isActive, let keptResult, let keptSource else {
             return
@@ -609,6 +635,13 @@ public final class SessionModel {
         work = nil
     }
 
+    private var isOnStartScreen: Bool {
+        if case .start = screen {
+            return true
+        }
+        return false
+    }
+
     private func dropKeptResult() {
         keptSource?.lease.release()
         keptSource = nil
@@ -637,10 +670,11 @@ public final class SessionModel {
         }
         source = new
         // Saklanan sonuç, bir ret ekranından seçilse de ekrana döner: bakıldığı orada söylenir ve
-        // vazgeçilebilir
+        // vazgeçilebilir. Başlangıçtan seçilince ekrana gelmez: tarama ekranının İptal düğmesi yeter.
         // A kept result comes back on screen, also for a choice made on a refusal: that is where
-        // the look-up is told and can be taken back
-        if let keptResult {
+        // the look-up is told and can be taken back. Not for a choice made on the start screen: the
+        // scanning screen has its Cancel.
+        if let keptResult, !isOnStartScreen {
             screen = .browsing(keptResult)
         } else {
             screen = .scanning(ScanStatus(title: new.title ?? ""))

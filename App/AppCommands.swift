@@ -96,6 +96,12 @@ private struct SessionCommands: View {
         }
         .keyboardShortcut("[")
         .disabled(isAtStart || session.trash.isActive)
+        // ⌘[ geri, ⌘] ileri / ⌘[ is back, ⌘] is forward
+        Button("Back to Result") {
+            session.backToResult()
+        }
+        .keyboardShortcut("]")
+        .disabled(!session.canReturnToResult)
     }
 
     private var isAtStart: Bool {

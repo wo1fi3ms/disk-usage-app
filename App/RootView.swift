@@ -118,7 +118,9 @@ struct RootView: View {
                     scan: { disk in Task { await session.scanDisk(disk) } },
                     chooseFolder: { Task { await session.chooseFolder() } },
                     showsGuideLink: !session.isStartupAccessExplained,
-                    showGuide: { session.isGuideShown = true }
+                    showGuide: { session.isGuideShown = true },
+                    keptResult: session.keptResult,
+                    backToResult: { session.backToResult() }
                 )
             }
             // Başlangıca her dönüşte rakamlar yenilenir / Fresh figures on every return

@@ -4179,6 +4179,54 @@
         }
       }
     },
+    "Scanned on %@ at %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scanned on %1$@ at %2$@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarama zamanı: %1$@ %2$@"
+          }
+        }
+      }
+    },
+    "Scanned today at %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scanned today at %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarama zamanı: bugün %@"
+          }
+        }
+      }
+    },
+    "Scanned yesterday at %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scanned yesterday at %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarama zamanı: dün %@"
+          }
+        }
+      }
+    },
     "Scanning" : {
       "localizations" : {
         "en" : {

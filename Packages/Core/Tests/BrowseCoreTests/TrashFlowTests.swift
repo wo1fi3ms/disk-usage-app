@@ -395,6 +395,36 @@ func anUnclearOrChangedItemAsksForANewScan(_ outcome: TrashOutcome) async throws
     #expect(harness.service.requestedPaths == [harness.path("notes.txt")])
 }
 
+/// Başlangıca gidip dönmek taşınanları geri getirmez ve sonraki taşıma yine incelemeden geçer
+/// Going to the start and back does not bring the moved items back, and a later move is reviewed
+/// again
+@MainActor
+@Test func movedItemsStayGoneAfterTheStartScreen() async throws {
+    let harness = try await Harness()
+    let notes = try harness.node("notes.txt")
+    try harness.select("notes.txt")
+    _ = try await harness.review()
+    _ = try await harness.confirmAndWait()
+    harness.session.backToStart()
+    // Pencere açıkken ayrılınmaz / The screen is not left while the sheet is up
+    #expect(harness.session.browser === harness.browser)
+    #expect(!harness.session.canReturnToResult)
+    harness.session.trash.dismiss()
+
+    harness.session.backToStart()
+    #expect(harness.session.keptResult === harness.browser)
+    harness.session.backToResult()
+
+    #expect(harness.session.browser === harness.browser)
+    #expect(!harness.contains(notes))
+    #expect(harness.browser.movedCount == 1)
+    try harness.select("Exports")
+    _ = try await harness.review()
+    _ = try await harness.confirmAndWait()
+    #expect(harness.browser.movedCount == 2)
+    #expect(harness.service.requestedPaths == [harness.path("notes.txt"), harness.path("Exports")])
+}
+
 // MARK: Disk ayrılması / Ejection
 
 @MainActor

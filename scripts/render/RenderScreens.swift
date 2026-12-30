@@ -65,10 +65,40 @@ private func start(disks count: Int, _ name: String, _ size: CGSize) -> Picture 
     }
 }
 
+/// Bellekte bir sonuç saklanırken başlangıç; `daysAgo` kadar gün önce 01:45'te taranmış
+/// The start screen with a result kept, scanned at 01:45 that many days ago
+@MainActor
+private func keptStart(
+    disks count: Int, _ name: String, _ size: CGSize, daysAgo: Int = 0,
+    rootName: String = "Made-up HD"
+) -> Picture {
+    Picture(name: "start-kept-\(count)-disks-\(name)", size: size) {
+        let calendar = Calendar.current
+        let day = calendar.date(byAdding: .day, value: -daysAgo, to: Date())!
+        let kept = BrowserModel(
+            tree: Sample.tree, rootName: rootName, rootIsDisk: true,
+            scannedAt: calendar.date(bySettingHour: 1, minute: 45, second: 0, of: day)!)
+        return AnyView(
+            StartView(
+                disks: Sample.disks(count), scan: { _ in }, chooseFolder: {}, keptResult: kept))
+    }
+}
+
 @MainActor
 private func startPictures() -> [Picture] {
-    (1...5).map { start(disks: $0, "wide", CGSize(width: 1440, height: 900)) }
-        + (2...3).map { start(disks: $0, "smallest", CGSize(width: 900, height: 520)) }
+    let smallest = CGSize(width: 900, height: 520)
+    return (1...5).map { start(disks: $0, "wide", CGSize(width: 1440, height: 900)) }
+        + (2...3).map { start(disks: $0, "smallest", smallest) }
+        + [
+            keptStart(disks: 1, "wide", CGSize(width: 1440, height: 900)),
+            keptStart(disks: 2, "default", CGSize(width: 980, height: 640)),
+            keptStart(disks: 2, "smallest", smallest, daysAgo: 1),
+            keptStart(
+                disks: 3, "smallest", smallest, daysAgo: 9,
+                rootName: "A made-up folder with a very long name that goes on and on and on "
+                    + "until it has to be shortened in the middle of the row"),
+            keptStart(disks: 5, "smallest", smallest),
+        ]
 }
 
 @MainActor

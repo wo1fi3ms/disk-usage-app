@@ -252,7 +252,8 @@ enum KeyChecks {
     /// Kısayol karakterlerinin tuş kodları; `[` Türkçe düzende aynı tuşta `ğ` olur
     /// The key codes of the shortcut characters; `[` is `ğ` on the same key of a Turkish layout
     private static let codes: [String: CGKeyCode] = [
-        "o": 31, "r": 15, "u": 32, "1": 18, "2": 19, "0": 29, "[": 33, "ğ": 33, "\u{8}": 51,
+        "o": 31, "r": 15, "u": 32, "1": 18, "2": 19, "0": 29, "[": 33, "ğ": 33, "]": 30, "ü": 30,
+        "\u{8}": 51,
         String(UnicodeScalar(NSLeftArrowFunctionKey)!): 123,
         String(UnicodeScalar(NSRightArrowFunctionKey)!): 124,
     ]
@@ -1039,6 +1040,14 @@ enum KeyChecks {
 
         shortcut("File", "Back to Start")
         wait("the key did not go back to the start") { screenName == "start" }
+        // Sonuç saklanır: başlangıçtan ona dönülür / The result is kept: the start leads back
+        wait("no way back to the result on the start screen") { button("Back to Result") != nil }
+        audit("start, a result kept")
+        shortcut("File", "Back to Result")
+        wait("the key did not return to the result") { screenName == "browsing" }
+        wait("the list did not get the focus back") { isListFocused }
+        shortcut("File", "Back to Start")
+        wait("the key did not go back to the start again") { screenName == "start" }
         shortcut("File", "Choose Folder…")
         wait("Command-O did not scan a folder") { screenName == "scanning" }
         press(.escape)

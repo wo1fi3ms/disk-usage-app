@@ -204,6 +204,10 @@ final class ChartView: NSView {
             }
         if let move {
             moveFocus(move)
+        } else if event.specialKey == .tab, !event.modifierFlags.contains(.shift) {
+            window?.selectNextKeyView(self)
+        } else if event.specialKey == .tab || event.specialKey == .backTab {
+            window?.selectPreviousKeyView(self)
         } else if [.carriageReturn, .enter, .newline].contains(event.specialKey)
             || event.charactersIgnoringModifiers == " "
         {

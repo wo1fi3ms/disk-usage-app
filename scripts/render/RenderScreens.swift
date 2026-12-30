@@ -263,6 +263,8 @@ enum RenderScreens {
         } else if arguments[1] == "clicks" {
             ChartChecks.clicks()
             Clicks.run()
+        } else if arguments[1] == "keys" {
+            KeysApp.main()
         } else {
             try render(into: folder, language: arguments[3])
         }

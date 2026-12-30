@@ -111,6 +111,10 @@ final class ListOutlineView: NSOutlineView {
         }
         focusFrame.isHidden = false
         switch event.specialKey {
+        // Tablo Sekme'yi kendisi yutar; odak sıradaki görünüme buradan geçer
+        // The table swallows Tab itself; the focus moves on to the next view from here
+        case .tab? where !event.modifierFlags.contains(.shift): window?.selectNextKeyView(self)
+        case .tab?, .backTab?: window?.selectPreviousKeyView(self)
         case .leftArrow?: onLeft()
         case .rightArrow?: onRight()
         case .carriageReturn?, .enter?, .newline?: onReturn()

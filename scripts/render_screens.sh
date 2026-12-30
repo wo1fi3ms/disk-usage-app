@@ -4,7 +4,8 @@
 #
 #   make build && scripts/render_screens.sh <output folder> [pictures|timing|clicks]
 #
-# `clicks` grup satırına gerçek olay yolundan tıklar / `clicks` clicks a group row through events
+# `clicks` tıklar ve tuşlara basar: gerçek olay yolu, menü çubuğu ve erişilebilirlik ağacı
+# `clicks` clicks and presses keys: the real event path, the menu bar and the accessibility tree
 #
 # Ekran görüntüsü almaz, hiçbir dosyayı taramaz ve izin istemez.
 # Takes no screenshot, scans no files and asks for no permission.
@@ -47,7 +48,13 @@ run() {
     "$bundle/Contents/MacOS/RenderScreens" "$mode" "$output" "$1" \
         -AppleLanguages "($1)" -AppleLocale "$2"
 }
-if [ "$mode" != pictures ]; then
+if [ "$mode" = clicks ]; then
+    run en en_US
+    # Menü çubuğu olan bir uygulama ister; kendi sürecinde / Needs an app with a menu bar, so a
+    # process of its own
+    mode=keys
+    run en en_US
+elif [ "$mode" != pictures ]; then
     run en en_US
 else
     run en en_US

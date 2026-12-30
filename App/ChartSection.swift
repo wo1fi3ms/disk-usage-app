@@ -132,7 +132,10 @@ private struct ChartKindSwitch: NSViewRepresentable {
                 forSegment: segment)
             control.setImageScaling(.scaleProportionallyDown, forSegment: segment)
         }
+        // Erişilebilirlik öğesi denetim değil hücresidir; ad ona da verilir
+        // The accessibility element is the cell and not the control; it gets the name too
         control.setAccessibilityLabel(String(localized: "View"))
+        control.cell?.setAccessibilityLabel(String(localized: "View"))
         return control
     }
 

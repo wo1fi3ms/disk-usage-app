@@ -3,6 +3,10 @@ import BrowseCore
 import FileAccess
 import SwiftUI
 
+#if UPDATE_CHECK
+    import UpdateCheck
+#endif
+
 /// Pencerenin içi: durumuna göre bir ekran. Klasör her ekrana bırakılabilir.
 /// The content of the window: one screen for each state. A folder can be dropped on any of them.
 struct RootView: View {
@@ -11,6 +15,10 @@ struct RootView: View {
     var openTrash: @MainActor () -> Void = TrashFolder.open
     var opener: SettingsOpener = .system
     var guide = PermissionGuide.current
+    #if UPDATE_CHECK
+        var updates: UpdateModel?
+        var updateActions = UpdateActions.system
+    #endif
 
     @State private var isDropTargeted = false
 
@@ -82,19 +90,35 @@ struct RootView: View {
                 if case .start = session.screen {
                     refresh()
                 }
+                checkForUpdates()
             }
+            // Kullanıcı izin vermediyse hiçbir şey yapmaz / Does nothing unless the user agreed
+            .task { checkForUpdates() }
+    }
+
+    private func checkForUpdates() {
+        #if UPDATE_CHECK
+            Task { await updates?.checkIfDue() }
+        #endif
     }
 
     @ViewBuilder
     private var screen: some View {
         switch session.screen {
         case .start:
-            StartView(
-                disks: session.disks,
-                scan: { disk in Task { await session.scanDisk(disk) } },
-                chooseFolder: { Task { await session.chooseFolder() } },
-                showGuide: { session.isGuideShown = true }
-            )
+            VStack(spacing: 0) {
+                #if UPDATE_CHECK
+                    if let updates {
+                        UpdateStrips(model: updates, actions: updateActions)
+                    }
+                #endif
+                StartView(
+                    disks: session.disks,
+                    scan: { disk in Task { await session.scanDisk(disk) } },
+                    chooseFolder: { Task { await session.chooseFolder() } },
+                    showGuide: { session.isGuideShown = true }
+                )
+            }
             // Başlangıca her dönüşte rakamlar yenilenir / Fresh figures on every return
             .task { await session.refreshDisks() }
         case .explainingAccess:

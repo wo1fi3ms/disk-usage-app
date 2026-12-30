@@ -839,3 +839,26 @@ private final class SlowDrop: LocationAccess {
     #expect(starter.leases[1] === dropped)
     session.cancel()
 }
+
+@MainActor @Test func aRestartSaysWhatItWouldLose() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    #expect(session.restartCost == .nothing)
+
+    session.open(lease("/made-up"), title: nil)
+    #expect(session.restartCost == .losesRunningScan)
+    #expect(await eventually { starter.scans.count == 1 })
+    starter.scans[0].finish(.success(tree))
+    await session.work?.value
+    #expect(session.restartCost == .losesResult)
+
+    // Reddedilen bir seçimin ardındaki sonuç da kaybolurdu
+    // The result kept behind a refused choice would go too
+    session.open(lease("/gone"), title: nil)
+    await session.work?.value
+    #expect(session.problem == .folderGone)
+    #expect(session.restartCost == .losesResult)
+
+    session.backToStart()
+    #expect(session.restartCost == .nothing)
+}

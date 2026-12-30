@@ -202,6 +202,29 @@ public final class SessionModel {
         return browser
     }
 
+    /// Uygulamayı kapatıp açmanın bedeli / What closing and reopening the app would cost
+    public enum RestartCost: Equatable, Sendable {
+        /// Çıkışın da reddedildiği durum: taşıma sürüyor ya da belirsiz bir sonuç açık
+        /// Where quitting is refused too: a move runs, or an unclear result is open
+        case refused
+        /// Süren bir tarama yarıda kalır / A running scan is given up
+        case losesRunningScan
+        /// Ekrandaki ya da geri dönülebilen sonuç gider / The result on screen, or kept, goes
+        case losesResult
+        case nothing
+    }
+
+    public var restartCost: RestartCost {
+        if trash.blocksQuit {
+            return .refused
+        }
+        return switch screen {
+        case .scanning: .losesRunningScan
+        case .browsing: .losesResult
+        case .start, .explainingAccess, .problem: keptResult == nil ? .nothing : .losesResult
+        }
+    }
+
     // MARK: Çöp Sepeti / Trash
 
     /// Menü komutu ve ⌘⌫ açıksa `nil`. Grafikte klavye odağı varken oradaki öğe, yoksa seçim.

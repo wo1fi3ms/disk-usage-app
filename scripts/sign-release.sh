@@ -158,6 +158,10 @@ step "Tag and commit"
 [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || fail "the tag must look like v1.2.3 or v1.2.3-rc.1"
 [ -z "$(git status --porcelain --untracked-files=all --ignored)" ] ||
     fail "this copy has changed or extra files; use a fresh clone of the tag"
+# Sahip bilerek burada sabit: etiketteki ayar dosyası denetimi başka bir depoya çeviremesin. İkisi
+# ayrışırsa `release_info.py` durdurur.
+# The owner is pinned here on purpose: the settings file of a tag cannot point the checks at another
+# repository. `release_info.py` stops if the two differ.
 repository="$OWNER/$(python3 -I scripts/release_info.py | sed -n 's/^slug=//p')"
 url="https://github.com/$repository"
 # Yerel etiket değil, GitHub'daki etiket ve `main` esastır / The tag and `main` on GitHub count, not local ones

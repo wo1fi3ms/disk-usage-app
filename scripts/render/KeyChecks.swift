@@ -387,7 +387,7 @@ enum KeyChecks {
             session: session,
             reveal: Reveal { path in
                 shown.append(path)
-                return !path.hasSuffix("concert.mov")
+                return !path.hasSuffix("Harbour.mov")
             },
             openTrash: {}, opener: SettingsOpener { _ in true })
         let hosting = NSHostingView(
@@ -729,6 +729,14 @@ enum KeyChecks {
         shown = []
         shortcut("File", "Show in Finder")
         wait("Show in Finder did nothing") { shown.count == 1 }
+
+        // Yok olmuş öğe bunu söyler / A gone item says so
+        browser.reveal(Sample.tree.node("Film Archive", "Projects", "Harbour.mov"))
+        pass()
+        shortcut("File", "Show in Finder")
+        wait("a gone item was not told") {
+            said.last == "“Harbour.mov” is no longer there. Scan again to update the list."
+        }
 
         let width = chart?.bounds.width ?? 0
         shortcut("View", "Wider Detail Panel")

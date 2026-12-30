@@ -630,14 +630,55 @@ private final class ChartMarksView: NSView {
         context.strokePath()
     }
 
-    /// Tam ad ve boyut; öğenin üstünde, yer yoksa altında
-    /// The full name and the size, above the element, or below it without room
+    /// Etiket grafiği örtmesin: dar kalır ve ad üç satırı geçerse ortasından kısalır. Tam ad
+    /// panelde ve listede okunur.
+    ///
+    /// The tag is not to cover the chart: it stays narrow, and a name of more than three lines
+    /// is cut in the middle. The panel and the list give the whole name.
+    static let tagWidth: CGFloat = 280
+    static let tagLines = 3
+
+    static func shortened(_ name: String, font: NSFont, width: CGFloat) -> String {
+        let attributes: [NSAttributedString.Key: Any] = [.font: font]
+        let limit = NSLayoutManager().defaultLineHeight(for: font) * CGFloat(tagLines) + 1
+        func fits(_ text: String) -> Bool {
+            (text as NSString).boundingRect(
+                with: CGSize(width: width, height: 10_000),
+                options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes
+            ).height <= limit
+        }
+        if fits(name) {
+            return name
+        }
+        let characters = Array(name)
+        func cut(_ kept: Int) -> String {
+            String(characters.prefix((kept + 1) / 2)) + "…" + String(characters.suffix(kept / 2))
+        }
+        // Sığan en uzun hâl ikiye bölerek aranır / The longest that fits, found by halving
+        var low = 2
+        var high = characters.count - 1
+        while low < high {
+            let middle = (low + high + 1) / 2
+            if fits(cut(middle)) {
+                low = middle
+            } else {
+                high = middle - 1
+            }
+        }
+        return cut(low)
+    }
+
+    /// Ad ve boyut; öğenin üstünde, yer yoksa altında
+    /// The name and the size, above the element, or below it without room
     private func tag(_ element: ChartElement, of scene: ChartScene) {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byWordWrapping
+        let width = min(max(bounds.width - 20, 40), Self.tagWidth)
+        let font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        let name = Self.shortened(
+            displayName(ChartStyle.name(of: element)), font: font, width: width)
         let text = NSMutableAttributedString(
-            string: displayName(ChartStyle.name(of: element)) + "\n",
-            attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium)])
+            string: name + "\n", attributes: [.font: font])
         text.append(
             NSAttributedString(
                 string: ChartStyle.size(element.size, element.mark),
@@ -646,7 +687,7 @@ private final class ChartMarksView: NSView {
             [.foregroundColor: NSColor.textColor, .paragraphStyle: paragraph],
             range: NSRange(location: 0, length: text.length))
         let options: NSString.DrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
-        let room = CGSize(width: max(bounds.width - 20, 40), height: bounds.height)
+        let room = CGSize(width: width, height: bounds.height)
         let measured = text.boundingRect(with: room, options: options).size
         let size = CGSize(width: ceil(measured.width) + 12, height: ceil(measured.height) + 8)
 

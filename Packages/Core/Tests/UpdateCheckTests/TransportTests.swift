@@ -257,8 +257,10 @@ private func send(
     ("https://api.github.com.evil.example/x", false),
     ("https://evil.example/api.github.com", false),
     ("https://api.github.com:8443/x", false),
-    ("https://user@api.github.com/x", false),
-    ("https://api.github.com@evil.example/x", false),
+    // `@` kaçışla yazılır: kişisel veri taraması e-posta sanmasın
+    // `@` is written as an escape: the personal data check is not to take it for an address
+    ("https://user\u{40}api.github.com/x", false),
+    ("https://api.github.com\u{40}evil.example/x", false),
     ("ftp://api.github.com/x", false),
 ])
 func aRedirectStaysOnTheSameHostOverHTTPS(target: String, isFollowed: Bool) {

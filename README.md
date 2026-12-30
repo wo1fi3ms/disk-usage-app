@@ -2,7 +2,7 @@
 
 A native macOS app that shows what is using your disk space: an expandable list sorted by size, with a chart of the selected folder.
 
-**Status:** early development, nothing to install yet. The app scans a disk or a folder, lists it by size, lists the folders it could not read with a guide to allowing access, and moves items you choose to the Trash after a confirmation, and draws the selected folder as a node view or a half ring that shares the selection with the list. `disk-usage-app` is a working title.
+**Status:** early development, nothing to install yet. The app scans a disk or a folder, lists it by size, lists the folders it could not read with a guide to allowing access, and moves items you choose to the Trash after a confirmation, and draws the selected folder as a node view or a half ring that shares the selection with the list. The whole flow works with the keyboard and with VoiceOver. `disk-usage-app` is a working title.
 
 Planned for the first release:
 

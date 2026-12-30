@@ -495,14 +495,19 @@ func anUnclearOrChangedItemAsksForANewScan(_ outcome: TrashOutcome) async throws
     try harness.select("notes.txt")
     _ = try await harness.review()
     #expect(!harness.session.trash.blocksQuit)
+    #expect(harness.session.restartCost == .losesResult)
     harness.session.trash.confirm()
     #expect(await eventually { gate.isEntered })
     #expect(harness.session.trash.blocksQuit)
+    // Yeniden başlatma da aynı kurala uyar / A restart obeys the same rule
+    #expect(harness.session.restartCost == .refused)
     gate.open()
     await harness.session.trash.work?.value
     #expect(harness.session.trash.blocksQuit)
+    #expect(harness.session.restartCost == .refused)
     harness.session.trash.dismiss()
     #expect(!harness.session.trash.blocksQuit)
+    #expect(harness.session.restartCost == .losesResult)
 }
 
 // MARK: Seçim / Selection

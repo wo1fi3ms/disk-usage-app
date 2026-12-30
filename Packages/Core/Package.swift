@@ -10,11 +10,15 @@ let package = Package(
         .library(name: "FileAccess", targets: ["FileAccess"]),
         .library(name: "ScanCore", targets: ["ScanCore"]),
         .library(name: "TrashCore", targets: ["TrashCore"]),
+        .library(name: "UpdateCheck", targets: ["UpdateCheck"]),
         .library(name: "VolumeInfo", targets: ["VolumeInfo"]),
     ],
     targets: [
         .target(name: "FileAccess"),
         .target(name: "VolumeInfo"),
+        // Uygulamanın ağa çıkan tek parçası; mağaza derlemesi onu hiç almaz
+        // The only part of the app that uses the network; a store build leaves it out
+        .target(name: "UpdateCheck"),
         .target(name: "ScanCore", dependencies: ["FileAccess", "VolumeInfo"]),
         .target(name: "ChartLayout", dependencies: ["ScanCore"]),
         // Ekranların penceresiz sınanabilen mantığı / The testable logic behind the screens
@@ -35,6 +39,7 @@ let package = Package(
             ]),
         .testTarget(name: "ChartLayoutTests", dependencies: ["ChartLayout", "ScanCore"]),
         .testTarget(name: "FileAccessTests", dependencies: ["FileAccess"]),
+        .testTarget(name: "UpdateCheckTests", dependencies: ["UpdateCheck"]),
         .testTarget(
             name: "ScanCoreTests",
             dependencies: ["FileAccess", "ScanCore", "TestSupport", "VolumeInfo"]),

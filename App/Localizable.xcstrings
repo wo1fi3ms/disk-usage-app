@@ -1185,6 +1185,23 @@
         }
       }
     },
+    "and %lld more" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "and %lld more"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ve %lld öğe daha"
+          }
+        }
+      }
+    },
     "data of the file system itself" : {
       "extractionState" : "manual",
       "localizations" : {

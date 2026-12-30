@@ -282,6 +282,11 @@ private struct ConfirmationContent: View {
     /// The spoken question also says what would move: the VoiceOver cursor may be elsewhere
     private var spokenQuestion: String {
         let names = confirmation.movable.prefix(3).map(\.item.name)
+        let rest = confirmation.movable.count - names.count
+        if rest > 0 {
+            return
+                "\(title) \(names.joined(separator: ", ")) \(String(localized: "and \(rest) more"))"
+        }
         return names.isEmpty ? title : "\(title) \(ListFormatter.localizedString(byJoining: names))"
     }
 

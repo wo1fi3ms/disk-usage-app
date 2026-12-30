@@ -91,8 +91,9 @@ final class ChartView: NSView {
         if !isSame {
             let focused = marks.cursor.flatMap { previous?.elements[$0].content }
             let wasMarked = marks.cursor != nil || marks.isUnplaced
+            let menued = marks.menuTarget.flatMap { previous?.elements[$0].content }
             marks.hovered = nil
-            marks.menuTarget = nil
+            marks.menuTarget = menued.flatMap { next.index(of: $0) }
             // İşaretli öğe resimde yoksa işaret seçilmemiş bir öğeye atlamaz: seçili olana ya da
             // taşınamayan ortadaki düğüme gider, o da yoksa kalkar
             // When the marked item has left the picture, the mark does not jump to an item nobody
@@ -277,12 +278,17 @@ final class ChartView: NSView {
         } else if [.carriageReturn, .enter, .newline].contains(event.specialKey)
             || event.charactersIgnoringModifiers == " "
         {
-            // Yalnızca görünen odağa basılır / Only a focus that shows is pressed
+            // Yalnızca görünen odağa basılır; görünümden çıkmışsa önce geri getirilir
+            // Only a focus that shows is pressed; one out of sight is first brought back
             if let target = marks.cursor {
-                onAct(target)
+                if isInSight(target) {
+                    onAct(target)
+                } else {
+                    focus(target)
+                }
             }
         } else if event.charactersIgnoringModifiers == "\u{1b}",
-            marks.cursor != nil || marks.hovered != nil
+            marks.cursor != nil || marks.hovered != nil || marks.isUnplaced
         {
             // Bir Escape yalnızca bunu kapatır / One Escape closes this only
             hover(nil)
@@ -323,8 +329,13 @@ final class ChartView: NSView {
     /// Klavyeyle gelindiyse odak hemen görünür / A focus that came by keyboard shows at once
     override func becomeFirstResponder() -> Bool {
         isFocused = true
-        if NSApp.currentEvent?.type == .keyDown, let index = marks.framed ?? scene?.order.first {
-            focus(index)
+        if NSApp.currentEvent?.type == .keyDown {
+            if let index = marks.framed ?? scene?.order.first {
+                focus(index)
+            } else {
+                marks.isUnplaced = true
+                marks.needsDisplay = true
+            }
         }
         return true
     }

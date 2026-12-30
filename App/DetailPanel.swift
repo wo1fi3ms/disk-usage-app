@@ -26,9 +26,12 @@ struct DetailPanel: View {
     /// Bundan alçak panelde ad, boyut ve eylemler altta sabit durur
     /// In a panel lower than this the name, size and actions stay pinned at the bottom
     static let pinnedBelow = 780.0
-    /// Alttaki çubuğun ölçülen boyu; nedenler ve notlar onu uzatır
-    /// The measured height of the bar at the bottom; reasons and notes make it taller
-    @State private var barHeight = 64.0
+    /// Grafikten düşülen çubuk boyu: bu genişlikte görülen en uzunu. Seçim değiştikçe grafik
+    /// boy değiştirmesin diye küçülmez.
+    ///
+    /// The height of the bar taken off the chart: the tallest seen at this width. It does not
+    /// shrink, so the chart does not change size as the selection changes.
+    @State private var barSize = CGSize(width: 0, height: 64)
 
     private var isPinned: Bool { place.size.height < Self.pinnedBelow }
 
@@ -77,10 +80,12 @@ struct DetailPanel: View {
                     Divider()
                     actionBar
                 }
-                .onGeometryChange(for: Double.self) {
-                    $0.size.height
-                } action: {
-                    barHeight = $0
+                .onGeometryChange(for: CGSize.self) {
+                    $0.size
+                } action: { size in
+                    if size.width != barSize.width || size.height > barSize.height {
+                        barSize = size
+                    }
                 }
             }
         }
@@ -89,7 +94,7 @@ struct DetailPanel: View {
     private var chart: some View {
         var shown = place
         if isPinned {
-            shown.size.height = max(place.size.height - barHeight, 0)
+            shown.size.height = max(place.size.height - barSize.height, 0)
         }
         return ChartSection()
             .environment(\.chartPlace, shown)

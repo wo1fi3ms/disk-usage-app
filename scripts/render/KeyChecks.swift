@@ -647,6 +647,7 @@ enum KeyChecks {
         guard let chart, let scroll = chart.enclosingScrollView,
             let document = scroll.documentView, let browser
         else {
+            expect(false, "scrolledAway has no chart to try")
             return
         }
         // Diskin rakamları paneli uzatır / The figures of the disk make the panel long
@@ -677,6 +678,50 @@ enum KeyChecks {
         scroll.reflectScrolledClipView(scroll.contentView)
         pass(0.4)
         expect(browser.chartTarget == marked, "a mark back in sight does not aim again")
+        // Ok tuşu yeni işareti görünüme getirir / An arrow brings the new mark into sight
+        document.scroll(NSPoint(x: 0, y: document.isFlipped ? end : 0))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        pass(0.4)
+        press(.left)
+        expect(
+            chart.keyboardTarget.map { chart.visibleRect.contains(chart.point(of: $0)) } == true,
+            "an arrow leaves the mark out of sight")
+        expect(browser.chartTarget?.isOutOfSight == false, "the mark in sight is told as hidden")
+        press(.escape)
+
+        // Pencere küçülünce de / On a smaller window too
+        window.setContentSize(NSSize(width: 1100, height: 720))
+        pass(0.4)
+        document.scroll(.zero)
+        scroll.reflectScrolledClipView(scroll.contentView)
+        window.makeFirstResponder(chart)
+        press(.right)
+        let elements = chart.scene?.elements.indices ?? 0..<0
+        let lowest = elements.max { chart.point(of: $0).y < chart.point(of: $1).y }
+        for _ in elements where chart.keyboardTarget != lowest {
+            press(.right)
+        }
+        for _ in elements where chart.keyboardTarget != lowest {
+            press(.left)
+        }
+        expect(chart.keyboardTarget == lowest, "the lowest element was not reached")
+        expect(browser.chartTarget?.isOutOfSight == false, "the lowest element does not show")
+        // Pencere en küçük boyunun altına inmez, grafik de oraya sığar; panelin kaydırma görünümü
+        // doğrudan kısaltılır
+        // The window goes no lower than its smallest size, where the chart still fits; the scroll
+        // view of the panel is shortened itself
+        let size = scroll.frame.size
+        scroll.setFrameSize(NSSize(width: size.width, height: 150))
+        expect(
+            chart.keyboardTarget.map { chart.visibleRect.contains(chart.point(of: $0)) } == false,
+            "the shorter panel does not hide the mark: \(chart.visibleRect)")
+        expect(
+            browser.chartTarget?.isOutOfSight == true,
+            "a mark hidden by a shorter panel is not told")
+        press(.enter)
+        expect(
+            chart.keyboardTarget.map { chart.visibleRect.contains(chart.point(of: $0)) } == true,
+            "Return pressed an element out of sight")
         press(.escape)
         window.setContentSize(NSSize(width: 1100, height: 720))
         browser.select(selected)
@@ -689,11 +734,13 @@ enum KeyChecks {
     /// names the target of the command
     private static func markStays() {
         guard let browser else {
+            expect(false, "markStays has no chart to try")
             return
         }
         shortcut("View", "Ring")
         wait("the key did not switch to the ring") { chart?.scene?.kind == .ring }
         guard let chart else {
+            expect(false, "there is no ring to try")
             return
         }
         let selected = browser.selection
@@ -714,13 +761,31 @@ enum KeyChecks {
             }
         }
         expect(found, "no folder in the ring to try this with")
-        expect(chart.tagged == chart.keyboardTarget, "the tag names another element than the mark")
+        // İmleç başka bir öğenin üzerindeyken de etiket hedefi adlandırır
+        // With the pointer on another element the tag still names the target
+        if let marked = chart.keyboardTarget,
+            let other = chart.scene?.elements.indices.first(where: { $0 != marked })
+        {
+            let move = NSEvent.mouseEvent(
+                with: .mouseMoved, location: chart.convert(chart.point(of: other), to: nil),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 0,
+                pressure: 0)!
+            chart.mouseMoved(with: move)
+            expect(chart.hovered == other, "the pointer is not on another element")
+            expect(chart.tagged == marked, "the tag names another element than the mark")
+            expect(chart.dashed == marked, "the dashed frame is not on the mark")
+        }
         press(.enter)
         pass(0.6)
         expect(
             chart.keyboardTarget == nil && browser.chartTarget == nil,
             "the mark jumped to \(String(describing: chart.keyboardTarget))")
         expect(chart.isUnplaced, "nothing shows that the keyboard is in the chart")
+        press(.escape)
+        expect(!chart.isUnplaced, "Escape leaves the frame round the chart")
+        wait("Escape from the frame did not give the list the keyboard") { isListFocused }
+        window.makeFirstResponder(chart)
         press(.right)
         expect(chart.keyboardTarget != nil && !chart.isUnplaced, "an arrow does not mark again")
         press(.escape)

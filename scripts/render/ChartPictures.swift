@@ -31,85 +31,98 @@ private func folder(_ english: String, _ turkish: String, _ children: [Item]) ->
     .folder(word(english, turkish), [], children)
 }
 
-private func ordinaryDisk() -> SampleTree {
-    SampleTree([
-        folder(
-            "Pictures", "Resimler",
-            [
-                folder(
-                    "Photo library", "Fotoğraf arşivi",
-                    [
-                        file("originals.bin", "asıllar.bin", 61 * gigabyte),
-                        file("previews.bin", "önizlemeler.bin", 14 * gigabyte),
-                    ]),
-                folder(
-                    "Scans", "Taramalar", [file("albums.zip", "albümler.zip", 9 * gigabyte)]),
-                file("panorama.tif", "panorama.tif", 2 * gigabyte),
-            ]),
-        folder(
-            "Films", "Filmler",
-            [
-                folder(
-                    "Summer trip", "Yaz gezisi",
-                    [
-                        file("coast.mov", "sahil.mov", 26 * gigabyte),
-                        file("old town.mov", "eski şehir.mov", 14 * gigabyte),
-                    ]),
-                folder(
-                    "Screen recordings", "Ekran kayıtları",
-                    [file("lesson.mov", "ders.mov", 17 * gigabyte)]),
-                file("concert.mp4", "konser.mp4", 8 * gigabyte),
-            ]),
-        folder(
-            "Applications", "Uygulamalar",
-            [
-                .folder(
-                    word("Film Editor.app", "Film Kurgu.app"), [.package],
-                    [.file("contents", 14 * gigabyte)]),
-                .folder(
-                    word("Sketchpad.app", "Çizim Defteri.app"), [.package],
-                    [.file("contents", 8 * gigabyte)]),
-                .folder(
-                    word("Map Atlas.app", "Harita Atlası.app"), [.package],
-                    [.file("contents", 6 * gigabyte)]),
-                folder("Utilities", "İzlenceler", [file("tools.bin", "araçlar.bin", gigabyte)]),
-            ]),
-        folder(
-            "Documents", "Belgeler",
-            [
-                folder(
-                    "Archive", "Arşiv",
-                    [
-                        file("2023.zip", "2023.zip", 13 * gigabyte),
-                        file("2024.zip", "2024.zip", 9 * gigabyte),
-                    ]),
-                folder(
-                    "Virtual machines", "Sanal makineler",
-                    [file("test.img", "deneme.img", 21 * gigabyte)]),
-                file("thesis.pdf", "tez.pdf", 300 * megabyte),
-            ]),
-        folder(
-            "System", "Sistem",
-            [
-                folder("Library", "Kitaplık", [file("data.bin", "veri.bin", 19 * gigabyte)]),
-                folder("Updates", "Güncellemeler", [file("next.pkg", "yeni.pkg", 12 * gigabyte)]),
-            ]),
-        folder(
-            "Downloads", "İndirilenler",
-            [
-                folder(
-                    "Disk images", "Disk imajları",
-                    [file("installer.dmg", "kurulum.dmg", 13 * gigabyte)]),
-                folder(
-                    "Compressed", "Sıkıştırılmış",
-                    [file("backup.zip", "yedek.zip", 8 * gigabyte)]),
-                file("dataset.csv", "veri kümesi.csv", 3 * gigabyte),
-            ]),
-        folder("Music", "Müzik", [file("collection.bin", "koleksiyon.bin", 11 * gigabyte)]),
-        folder("Projects", "Projeler", [file("builds.bin", "derlemeler.bin", 6 * gigabyte)]),
-        folder("Shared", "Paylaşılan", [file("team.bin", "ortak.bin", 3 * gigabyte)]),
-        file("sleep image", "uyku görüntüsü", 2 * gigabyte),
-    ])
+/// `withCopy`: yaz gezisindeki bir filmin APFS kopyası eklenir. Kopya yer tutmadığından diskin
+/// toplamları değişmez.
+///
+/// `withCopy`: adds an APFS copy of one film of the summer trip. A copy takes no space, so the
+/// totals of the disk stay the same.
+private func ordinaryDisk(withCopy: Bool = false, rootPath: String = "/Made Up") -> SampleTree {
+    let coast = 26 * gigabyte
+    var copy = Item.file(
+        word("coast copy.mov", "sahil kopyası.mov"), 0, [.countedElsewhere, .countedAsCopy])
+    copy.length = coast
+    return SampleTree(
+        [
+            folder(
+                "Pictures", "Resimler",
+                [
+                    folder(
+                        "Photo library", "Fotoğraf arşivi",
+                        [
+                            file("originals.bin", "asıllar.bin", 61 * gigabyte),
+                            file("previews.bin", "önizlemeler.bin", 14 * gigabyte),
+                        ]),
+                    folder(
+                        "Scans", "Taramalar", [file("albums.zip", "albümler.zip", 9 * gigabyte)]),
+                    file("panorama.tif", "panorama.tif", 2 * gigabyte),
+                ]),
+            folder(
+                "Films", "Filmler",
+                [
+                    folder(
+                        "Summer trip", "Yaz gezisi",
+                        [
+                            .file(
+                                word("coast.mov", "sahil.mov"), coast,
+                                withCopy ? .mayShareBlocks : []),
+                            file("old town.mov", "eski şehir.mov", 14 * gigabyte),
+                        ] + (withCopy ? [copy] : [])),
+                    folder(
+                        "Screen recordings", "Ekran kayıtları",
+                        [file("lesson.mov", "ders.mov", 17 * gigabyte)]),
+                    file("concert.mp4", "konser.mp4", 8 * gigabyte),
+                ]),
+            folder(
+                "Applications", "Uygulamalar",
+                [
+                    .folder(
+                        word("Film Editor.app", "Film Kurgu.app"), [.package],
+                        [.file("contents", 14 * gigabyte)]),
+                    .folder(
+                        word("Sketchpad.app", "Çizim Defteri.app"), [.package],
+                        [.file("contents", 8 * gigabyte)]),
+                    .folder(
+                        word("Map Atlas.app", "Harita Atlası.app"), [.package],
+                        [.file("contents", 6 * gigabyte)]),
+                    folder("Utilities", "İzlenceler", [file("tools.bin", "araçlar.bin", gigabyte)]),
+                ]),
+            folder(
+                "Documents", "Belgeler",
+                [
+                    folder(
+                        "Archive", "Arşiv",
+                        [
+                            file("2023.zip", "2023.zip", 13 * gigabyte),
+                            file("2024.zip", "2024.zip", 9 * gigabyte),
+                        ]),
+                    folder(
+                        "Virtual machines", "Sanal makineler",
+                        [file("test.img", "deneme.img", 21 * gigabyte)]),
+                    file("thesis.pdf", "tez.pdf", 300 * megabyte),
+                ]),
+            folder(
+                "System", "Sistem",
+                [
+                    folder("Library", "Kitaplık", [file("data.bin", "veri.bin", 19 * gigabyte)]),
+                    folder(
+                        "Updates", "Güncellemeler", [file("next.pkg", "yeni.pkg", 12 * gigabyte)]),
+                ]),
+            folder(
+                "Downloads", "İndirilenler",
+                [
+                    folder(
+                        "Disk images", "Disk imajları",
+                        [file("installer.dmg", "kurulum.dmg", 13 * gigabyte)]),
+                    folder(
+                        "Compressed", "Sıkıştırılmış",
+                        [file("backup.zip", "yedek.zip", 8 * gigabyte)]),
+                    file("dataset.csv", "veri kümesi.csv", 3 * gigabyte),
+                ]),
+            folder("Music", "Müzik", [file("collection.bin", "koleksiyon.bin", 11 * gigabyte)]),
+            folder("Projects", "Projeler", [file("builds.bin", "derlemeler.bin", 6 * gigabyte)]),
+            folder("Shared", "Paylaşılan", [file("team.bin", "ortak.bin", 3 * gigabyte)]),
+            file("sleep image", "uyku görüntüsü", 2 * gigabyte),
+        ], rootPath: rootPath)
 }
 
 /// Her özel durum bir arada: okunamayan, kısmen okunan, paylaşılan blok, kopya, bağ, sıfır
@@ -241,15 +254,22 @@ private func edgeDisk() -> SampleTree {
 private func chart(
     _ tree: SampleTree, kind: ChartKind, diskUse: DiskUse? = nil,
     name: String = word("Main disk", "Ana disk"),
+    panelWidth: Double = 0, canTrash: Bool = false,
     _ select: @MainActor (BrowserModel) -> Void = { _ in }
 ) -> AnyView {
     let browser = BrowserModel(
         tree: tree, rootName: name, rootIsDisk: true,
         unread: UnreadFolders(in: tree), diskUse: diskUse)
     select(browser)
+    // Sürüklenmiş ayırıcı; kayıt alanına yazılır, diske değil. 0: sürüklenmedi
+    // A dragged divider; goes to the registration domain, not to disk. 0: not dragged
+    UserDefaults.standard.register(defaults: ["detailPanelWidth": panelWidth])
+    let trash =
+        canTrash ? TrashCommand(refusal: { browser.selectionRefusal }) : TrashCommand()
     return AnyView(
         BrowseView(
-            browser: browser, reveal: Reveal { _ in false }, backToStart: {}, rescan: {}
+            browser: browser, reveal: Reveal { _ in false }, backToStart: {}, rescan: {},
+            trash: trash
         )
         .environment(\.chartKindOverride, kind))
 }
@@ -360,11 +380,18 @@ extension ChartView {
 @MainActor
 func chartPictures() -> [Picture] {
     let ordinary = ordinaryDisk()
+    // Yeni ürün resimlerinde yol görünür: açılış diskinin kökü
+    // The new product pictures show the path: the root of the startup disk
+    let copied = ordinaryDisk(withCopy: true, rootPath: "/")
+    let startup = ordinaryDisk(rootPath: "/")
     let states = statesDisk()
     let edge = edgeDisk()
     let partly = partlyReadDisk()
     let product = CGSize(width: 1280, height: 800)
     let smallest = CGSize(width: 900, height: 520)
+    // Web sayfasında yaklaşık 1000 piksel genişlikte okunabilsin diye
+    // So that it stays readable about 1000 pixels wide on a web page
+    let small = CGSize(width: 1000, height: 780)
     let wide = CGSize(width: 2000, height: 1100)
     var pictures: [Picture] = []
 
@@ -381,6 +408,24 @@ func chartPictures() -> [Picture] {
         add("product-\(suffix)", product) {
             chart(ordinary, kind: kind, diskUse: ordinaryUse(ordinary)) {
                 $0.setExpanded(ordinary.node(word("Pictures", "Resimler")), true)
+            }
+        }
+        add("product-copy-\(suffix)", CGSize(width: 1280, height: 900)) {
+            chart(copied, kind: kind, diskUse: ordinaryUse(copied), canTrash: true) {
+                $0.reveal(
+                    copied.node(
+                        word("Films", "Filmler"), word("Summer trip", "Yaz gezisi"),
+                        word("coast copy.mov", "sahil kopyası.mov")))
+            }
+        }
+        // Ayırıcı sürüklenmiş, grafikteki adlar kısalmasın diye
+        // The divider is dragged, so that no name in the chart is shortened
+        add("product-small-\(suffix)", small) {
+            chart(
+                startup, kind: kind, diskUse: ordinaryUse(startup), panelWidth: 512,
+                canTrash: true
+            ) {
+                $0.setExpanded(startup.node(word("Pictures", "Resimler")), true)
             }
         }
         add("smallest-\(suffix)", smallest) {

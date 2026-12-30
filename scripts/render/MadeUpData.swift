@@ -11,6 +11,9 @@ struct SampleTree: TreeReading {
         var size: UInt64
         var flags: NodeFlags
         var children: [Item]
+        /// Kopyanın dosya uzunluğu; `nil` ise bayraklardan gelir
+        /// The file length of a copy; taken from the flags if `nil`
+        var length: UInt64? = nil
 
         static func file(_ name: String, _ size: UInt64, _ flags: NodeFlags = []) -> Item {
             Item(name: name, size: size, flags: flags, children: [])
@@ -26,6 +29,7 @@ struct SampleTree: TreeReading {
     private var bytes: [UInt64] = []
     private var bits: [NodeFlags] = []
     private var parents: [Int] = []
+    private var lengths: [UInt64?] = []
     /// Çocuklar art arda durur, `ScanTree`'deki gibi / Children sit together, as in `ScanTree`
     private var ranges: [Range<Int>] = []
     private var indices: [NodeID: Int] = [:]
@@ -64,6 +68,7 @@ struct SampleTree: TreeReading {
         bytes.append(item.size)
         bits.append(item.flags)
         parents.append(parent)
+        lengths.append(item.length)
         ranges.append(0..<0)
     }
 
@@ -104,8 +109,9 @@ struct SampleTree: TreeReading {
             kind: bits[index(node)].contains(.directory) ? .folder : .file,
             // Başka yerde sayılanın uzunluğu panelde kimlikten gelir
             // The length of what is counted elsewhere comes from the identity in the panel
-            dataLength: bits[index(node)].contains(.countedAsCopy)
-                ? 23 * gigabyte : bits[index(node)].contains(.hardLink) ? 6 * gigabyte : 0)
+            dataLength: lengths[index(node)]
+                ?? (bits[index(node)].contains(.countedAsCopy)
+                    ? 23 * gigabyte : bits[index(node)].contains(.hardLink) ? 6 * gigabyte : 0))
     }
 }
 

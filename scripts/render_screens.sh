@@ -41,7 +41,7 @@ xcrun swiftc -O -swift-version 6 -parse-as-library -package-name core \
     -o "$bundle/Contents/MacOS/RenderScreens" \
     $sources "$root"/scripts/render/*.swift \
     "$products"/BrowseCore.o "$products"/ChartLayout.o "$products"/FileAccess.o \
-    "$products"/ScanCore.o "$products"/VolumeInfo.o
+    "$products"/ScanCore.o "$products"/TrashCore.o "$products"/VolumeInfo.o
 
 run() {
     "$bundle/Contents/MacOS/RenderScreens" "$mode" "$output" "$1" \

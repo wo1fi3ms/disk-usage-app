@@ -11,9 +11,12 @@ import SwiftUI
 struct OutlineList: NSViewRepresentable {
     let browser: BrowserModel
     let reveal: (NodeID) -> Void
+    var trash = TrashCommand()
 
     func makeCoordinator() -> OutlineCoordinator {
-        OutlineCoordinator(browser: browser, reveal: reveal)
+        let coordinator = OutlineCoordinator(browser: browser, reveal: reveal)
+        coordinator.trash = trash
+        return coordinator
     }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -22,6 +25,7 @@ struct OutlineList: NSViewRepresentable {
 
     func updateNSView(_ view: NSScrollView, context: Context) {
         context.coordinator.reveal = reveal
+        context.coordinator.trash = trash
         // Okunan her özellik değişince SwiftUI burayı yeniden çağırır
         // Every property read here makes SwiftUI call this again when it changes
         context.coordinator.sync(
@@ -47,6 +51,8 @@ final class ListOutlineView: NSOutlineView {
     var onLeft: () -> Void = {}
     var onRight: () -> Void = {}
     var onReturn: () -> Void = {}
+    /// Sağ tıklanan satırın menüsü / The menu of a right-clicked row
+    var menuForRow: (Int) -> NSMenu? = { _ in nil }
     /// Tıklamayı kendisi karşıladıysa `true` / `true` if it took the click itself
     var onClick: (_ row: Int, _ clickCount: Int) -> Bool = { _, _ in false }
     var onNewClick: () -> Void = {}
@@ -74,6 +80,11 @@ final class ListOutlineView: NSOutlineView {
             return self
         }
         return hit
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let clicked = row(at: convert(event.locationInWindow, from: nil))
+        return clicked < 0 ? nil : menuForRow(clicked)
     }
 
     override func keyDown(with event: NSEvent) {
@@ -131,6 +142,7 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
 
     private let browser: BrowserModel
     var reveal: (NodeID) -> Void
+    var trash = TrashCommand()
     let outline = ListOutlineView()
 
     private var items: [RowID: OutlineItem] = [:]
@@ -141,6 +153,10 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
     private var expanded: Set<NodeID> = []
     private var highlighted: Set<NodeID> = []
     private var scrolled = 0
+    private var treeRevision = 0
+    /// Tabloya en son verilen öncü satır; değişince ona kaydırılır
+    /// The lead row last given to the table; it is scrolled to when it changes
+    private var syncedLead: RowID?
     /// Son tıklama bir grup satırındaydı / The last click was on a group row
     private var clickedGroup = false
     /// Modelden tabloya aktarırken tablonun bildirimleri geri gönderilmez
@@ -163,7 +179,7 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
         outline.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
         outline.allowsColumnReordering = false
         outline.allowsColumnResizing = false
-        outline.allowsMultipleSelection = false
+        outline.allowsMultipleSelection = true
         outline.style = .plain
         outline.rowSizeStyle = .custom
         outline.rowHeight = 32
@@ -183,6 +199,7 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
         outline.onLeft = { [weak self] in self?.browser.moveLeft() }
         outline.onRight = { [weak self] in self?.browser.moveRight() }
         outline.onReturn = { [weak self] in self?.returnPressed() }
+        outline.menuForRow = { [weak self] row in self?.menu(for: row) }
         outline.setAccessibilityLabel(String(localized: "Contents by size"))
 
         let scroll = NSScrollView()
@@ -201,6 +218,7 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
         // Eski bir kaydırma isteği yeni kurulan listede yinelenmez
         // An old scroll request is not replayed in a list that is set up anew
         scrolled = browser.scrollRequest?.number ?? 0
+        treeRevision = browser.treeRevision
         sync(revision: browser.revision, selection: browser.selection, scroll: nil)
         DispatchQueue.main.async { [outline] in
             outline.window?.makeFirstResponder(outline)
@@ -235,6 +253,15 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
         isApplying = true
         defer { isApplying = false }
 
+        let selected = browser.selectedRows
+        // Ağaç değiştiyse liste baştan kurulur ve kaydırıldığı yerde kalır
+        // With a changed tree the list is built anew and stays where it was scrolled to
+        var origin: NSPoint?
+        if treeRevision != browser.treeRevision {
+            treeRevision = browser.treeRevision
+            origin = outline.enclosingScrollView?.contentView.bounds.origin
+            rebuild()
+        }
         // Sayfası değişen klasörler yeniden yüklenir / Folders with new pages are reloaded
         for (folder, count) in pages where browser.pageCount(of: folder) != count {
             pages[folder] = nil
@@ -257,11 +284,18 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
         }
         expanded = browser.expanded
 
+        let wanted = IndexSet(
+            selected.compactMap { items[$0].map { outline.row(forItem: $0) } }.filter { $0 >= 0 })
+        if !wanted.isEmpty, wanted != outline.selectedRowIndexes {
+            outline.selectRowIndexes(wanted, byExtendingSelection: false)
+        }
         if let item = items[selection] {
             let row = outline.row(forItem: item)
-            if row >= 0, outline.selectedRow != row {
-                outline.selectRowIndexes([row], byExtendingSelection: false)
+            if row >= 0, selection != syncedLead, origin == nil {
                 outline.scrollRowToVisible(row)
+            }
+            if row >= 0 {
+                syncedLead = selection
             }
         }
         if let scroll, scroll.number != scrolled, let item = items[scroll.row] {
@@ -271,7 +305,34 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
                 outline.scrollRowToVisible(row)
             }
         }
+        if let origin {
+            restore(origin)
+        }
         refreshHighlight()
+    }
+
+    private func rebuild() {
+        // Tablo öğeleri tutmaz; yeniden yüklenene dek eskiler yaşamalı
+        // The table does not retain its items; the old ones must live until it has reloaded
+        let old = items
+        defer { withExtendedLifetime(old) {} }
+        items = [:]
+        children = [:]
+        pages = [:]
+        expanded = []
+        highlighted = browser.highlighted
+        outline.reloadData()
+        _ = outline.item(atRow: 0)
+    }
+
+    private func restore(_ origin: NSPoint) {
+        guard let clip = outline.enclosingScrollView?.contentView else {
+            return
+        }
+        outline.tile()
+        let kept = clip.constrainBoundsRect(NSRect(origin: origin, size: clip.bounds.size))
+        clip.scroll(to: kept.origin)
+        outline.enclosingScrollView?.reflectScrolledClipView(clip)
     }
 
     /// Mavi çubuklar seçime bağlıdır / The blue bars depend on the selection
@@ -335,6 +396,49 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
         }
     }
 
+    // MARK: Bağlam menüsü / Context menu
+
+    /// Seçimin dışındaki bir satıra sağ tıklamak önce onu seçer
+    /// A right click on a row outside the selection selects it first
+    func menu(for row: Int) -> NSMenu? {
+        guard let item = outline.item(atRow: row) as? OutlineItem, isInModel(item.id) else {
+            return nil
+        }
+        if !browser.selectedRows.contains(item.id) {
+            outline.selectRowIndexes([row], byExtendingSelection: false)
+            browser.select(item.id)
+        }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        if browser.selectedRows.count == 1, case .item = item.id {
+            let finder = NSMenuItem(
+                title: String(localized: "Show in Finder"), action: #selector(showSelection),
+                keyEquivalent: "")
+            finder.target = self
+            menu.addItem(finder)
+        }
+        let move = NSMenuItem(
+            title: String(localized: "Move to Trash…"), action: #selector(moveToTrash),
+            keyEquivalent: "\u{8}")
+        move.keyEquivalentModifierMask = .command
+        move.target = self
+        let refusal = trash.refusal()
+        move.isEnabled = refusal == nil
+        move.subtitle = refusal?.phrase.map(Texts.phrase)
+        menu.addItem(move)
+        return menu
+    }
+
+    @objc private func showSelection() {
+        if case .item(let node) = browser.selection {
+            reveal(node)
+        }
+    }
+
+    @objc private func moveToTrash() {
+        trash.ask()
+    }
+
     /// Grup satırının her tıklaması 100 öğe daha getirir, hızlı art arda olanlar da. İlk
     /// tıklama satırı kaydırır; aynı yere gelen ikincisi altına giren klasörü açmaz.
     ///
@@ -387,10 +491,21 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
     }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
-        guard !isApplying, let id = selectedID, isInModel(id) else {
+        guard !isApplying else {
             return
         }
-        browser.select(id)
+        let rows = outline.selectedRowIndexes.compactMap {
+            (outline.item(atRow: $0) as? OutlineItem)?.id
+        }.filter(isInModel)
+        // Son seçilen öncüdür; kaldırıldıysa eskisi, o da yoksa ilki
+        // The row selected last leads; if one was taken out, the old lead, else the first
+        let last = selectedID.flatMap { rows.contains($0) ? $0 : nil }
+        guard let lead = last ?? (rows.contains(browser.selection) ? browser.selection : rows.first)
+        else {
+            return
+        }
+        syncedLead = lead
+        browser.select(rows, lead: lead)
     }
 
     func outlineViewItemDidExpand(_ notification: Notification) {

@@ -5,6 +5,9 @@ import SwiftUI
 /// Sonuç görünümünün alt parçalarına verilenler / What the parts of the result view are given
 struct UnreadContext {
     var unread = UnreadFolders()
+    /// Taramanınki; "görülemeyen" rakamının nedenleri bundan
+    /// That of the scan; the reasons of the "not seen" figure come from it
+    var scanned = UnreadFolders()
     var showList: () -> Void = {}
     var showGuide: () -> Void = {}
 }

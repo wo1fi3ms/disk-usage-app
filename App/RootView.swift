@@ -8,6 +8,7 @@ import SwiftUI
 struct RootView: View {
     let session: SessionModel
     var reveal: Reveal = .finder
+    var openTrash: @MainActor () -> Void = TrashFolder.open
     var opener: SettingsOpener = .system
     var guide = PermissionGuide.current
 
@@ -39,8 +40,9 @@ struct RootView: View {
                 }
             }
             .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
-                // Tarama sürerken bırakılan alınmaz / Nothing is taken while a scan runs
-                guard !session.isScanning else {
+                // Tarama ya da taşıma sürerken bırakılan alınmaz
+                // Nothing is taken while a scan or a move is on
+                guard session.canChooseLocation else {
                     return false
                 }
                 // Okuma bırakma sürerken başlar / Loading starts while the drop is still there
@@ -63,6 +65,7 @@ struct RootView: View {
                 }
                 refresh()
             }
+            .modifier(TrashSheetPresentation(session: session, openTrash: openTrash))
             // Başka uygulamada açılan ya da silinen dosyalar rakamları değiştirir
             // Files added or removed elsewhere change the figures
             .onReceive(
@@ -102,6 +105,9 @@ struct RootView: View {
                 backToStart: { session.backToStart() },
                 rescan: session.canRescan ? { session.rescan() } : nil,
                 withdrawChoice: session.isLookingAtChoice ? { session.cancel() } : nil,
+                trash: TrashCommand(
+                    refusal: { session.trashRefusal }, ask: { session.requestTrash() }),
+                openTrash: openTrash,
                 showGuide: { session.isGuideShown = true }
             )
             // Yeni sonuç yeni bir liste ister / A new result needs a new list

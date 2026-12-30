@@ -12,6 +12,8 @@ struct BrowseView: View {
     let rescan: (() -> Void)?
     /// Yeni bir seçime bakılırken onu geri alır / Takes a new choice back while it is looked at
     var withdrawChoice: (() -> Void)?
+    var trash = TrashCommand()
+    var openTrash: () -> Void = {}
     var showGuide: () -> Void = {}
 
     /// Finder'da gösterilemeyen, artık yerinde olmayan öğe
@@ -25,7 +27,7 @@ struct BrowseView: View {
             header
             Divider()
             HStack(spacing: 0) {
-                OutlineList(browser: browser, reveal: show)
+                OutlineList(browser: browser, reveal: show, trash: trash)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider()
                 Group {
@@ -40,15 +42,23 @@ struct BrowseView: View {
                             reveal: show,
                             diskUse: browser.selection == .item(browser.tree.root)
                                 ? browser.diskUse : nil,
-                            rescan: rescan)
+                            rescan: rescan,
+                            selection: browser.multipleSelection,
+                            moved: TrashStrip.size(of: browser),
+                            trash: trash
+                        )
                     }
                 }
                 .frame(width: Self.panelWidth)
                 .environment(
                     \.unreadContext,
                     UnreadContext(
-                        unread: browser.unread,
+                        unread: browser.unread, scanned: browser.scannedUnread,
                         showList: { browser.isUnreadListShown = true }, showGuide: showGuide))
+            }
+            if let moved = TrashStrip.size(of: browser) {
+                Divider()
+                TrashStrip(moved: moved, openTrash: openTrash)
             }
             if browser.unreadableFolderCount + browser.unread.otherCount > 0 {
                 Divider()

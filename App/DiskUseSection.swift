@@ -8,9 +8,15 @@ struct DiskUseSection: View {
     let use: DiskUse
     /// Sayılar tutmadığında sunulur / Offered when the numbers do not agree
     let rescan: (() -> Void)?
+    /// Taramadan sonra Çöp Sepeti'ne taşınanların boyutu
+    /// The size of what went to the Trash since the scan
+    var moved: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let moved {
+                TrashFiguresNote(moved: moved)
+            }
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 4) {
                 if let capacity = use.capacity {
                     row("Capacity", Texts.size(capacity.total))

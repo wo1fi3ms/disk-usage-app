@@ -6,13 +6,13 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 
 | Part | Contents |
 |---|---|
-| `App/` | The app: start, scanning, result and error screens, the outline list, the detail panel, the access guide, the list of unread folders and the string catalog (English and Turkish) |
-| `Packages/Core`, `BrowseCore` | What the screens show and do, without views: session and scan state, the list's rows and selection, error and item states, colour tones |
+| `App/` | The app: start, scanning, result and error screens, the outline list, the detail panel, the access guide, the list of unread folders, the sheet of a move to the Trash and the string catalog (English and Turkish) |
+| `Packages/Core`, `BrowseCore` | What the screens show and do, without views: session and scan state, the list's rows and selection, the flow of a move to the Trash, error and item states, colour tones |
 | `Packages/Core`, `FileAccess` | Location selection (system open panel, a dropped folder, a listed disk) and the access lease |
 | `Packages/Core`, `ScanCore` | Scan tree, read-only tree interface, directory reader and worker pool, progress and cancellation, size rules, the two passes over the start-up disk, volume figures, size formatting |
 | `Packages/Core`, `VolumeInfo` | Mount table, the local disks of the start screen, size, used and free space and purgeable estimate of a volume |
 | `Packages/Core`, `ChartLayout` | Grouping rule, node and half ring layouts, hit testing. No drawing; the app uses the grouping rule only |
-| `Packages/Core`, `TrashCore` | Trash policy, checks before and after a move, Trash service, overlay for moved items. The app does not use it yet |
+| `Packages/Core`, `TrashCore` | Trash policy, checks before and after a move, Trash service, overlay for moved items |
 | `Packages/Core`, `scan-bench` | Local command-line tool that times a scan. Not part of the app, not shipped |
 | `Packages/Core/Tests` | Tests and the fixture generator (`TestSupport`, not part of any product) |
 | `Config/App.xcconfig` | Product name, release slug, bundle identifier, version and deployment target |
@@ -186,7 +186,7 @@ macOS has no public way for an app to ask whether it has Full Disk Access, so th
 
 ## Screens
 
-The app turns downloading of dataless (iCloud) files off at launch, before anything is read. It does not link `TrashCore`: nothing in it can move or delete a file.
+The app turns downloading of dataless (iCloud) files off at launch, before anything is read, and then creates the one Trash service it uses. What it can change on a disk is moving items to the Trash, as described below.
 
 **Session** (`SessionModel`): one window that shows the start screen, a running scan, the result or an error.
 
@@ -204,7 +204,7 @@ The app turns downloading of dataless (iCloud) files off at launch, before anyth
 
 **Sizes in the panel.** The space on disk is shown for everything, the length of a file for files only: the total length of a folder or disk counts sparse files and files that are only in iCloud in full and can be larger than the disk. When a file is at least twice as long as its space on disk, and at least 100 kB longer, the panel says why if the scan knows: it is stored compressed (`UF_COMPRESSED`) or has empty parts (`EF_IS_SPARSE`; the `readdir` fallback does not see this one). For a file that is not local or is counted elsewhere the sentence of that state says it.
 
-**Browsing** (`BrowserModel`): the single owner of the selection and the open folders, shared by the list and the detail panel, and meant for the charts. It reads the tree through `TreeReading` only. The root is the first row, open and selected. Rows are the items of `FolderGrouping`, largest first, with the group row where its total falls. A group that holds an item with a missing size is marked "at least" and "partly read". It can also select an item and open the folders above it, and open a group of a folder and scroll to its largest item; the charts will use these.
+**Browsing** (`BrowserModel`): the single owner of the selection and the open folders, shared by the list and the detail panel, and meant for the charts. It reads the tree through `TreeReading` only. The root is the first row, open and selected. Several rows can be selected; the panel and the charts follow one of them, and rows hidden by closing a folder leave the selection. Rows are the items of `FolderGrouping`, largest first, with the group row where its total falls. A group that holds an item with a missing size is marked "at least" and "partly read". It can also select an item and open the folders above it, and open a group of a folder and scroll to its largest item; the charts will use these. After a move the tree is replaced by one without the moved items (`RemovableTree`): totals and selection follow, and `treeRevision` tells a view to build itself anew.
 
 **List** (`OutlineList`): an `NSOutlineView`, not a SwiftUI table, because selection is a grey row with an edge and no colour. Cells place their own views instead of using Auto Layout. The number of rows is bounded by the grouping rule, not by the size of a folder. The largest item of the shown folder, and the largest item in that one, have a blue bar. Special states are written in words (a copy counted elsewhere says so, and the panel adds that removing it frees little or nothing); unreadable items are also hatched and items that may share blocks dotted. VoiceOver reads name, size, share of the parent and state; the level and whether a row is open come from the outline view.
 
@@ -212,9 +212,20 @@ The app turns downloading of dataless (iCloud) files off at launch, before anyth
 
 **Text.** `BrowseCore` returns keys of the app's string catalog (the English sentence); a test checks that each has both languages.
 
+### Moving from the app
+
+`TrashFlow` (in `BrowseCore`) is the state of a move: idle, checking, confirmation, moving, result. The sheet that shows it belongs to the window, above the screens, so that a result stays when the scanned disk is ejected.
+
+- **Command.** "Move to Trash…" is in the File menu (Command-Delete), in the list's context menu and in the detail panel. It only asks for a review. It is off for the scanned location, a group row, a mount point, what is under "Other system data", view-only disks, while the list of unread folders is in place of the detail panel (what is selected is not written there), and while a location is being looked at, a scan runs, the access guide is shown or another move is open; the access guide does not open while the sheet of a move is up; where the reason is not obvious, the panel and the context menu say it (with the unread list open there is no panel, so only the context menu).
+- **Review.** `TrashService.review` runs off the main thread and can be cancelled. A selected item inside a selected folder that may be moved is not moved on its own. A selected folder that holds a selected item the review blocks is left in place too, unless the item is blocked only for being inside a package.
+- **Confirmation.** Number, names, locations and total size of what will be moved; warnings with a count and examples, items with a warning first; blocked items with their reason, which are never moved. The space that emptying the Trash frees is the "at least" figure read from disk, never the size in the list. Cancel is the default button, the move button has no key and it cannot be pressed during the first second. `TrashFlow.confirm` is the only code that turns a review into an order to move, and only that button calls it.
+- **Move.** Off the main thread. Meanwhile no other scan, choice or move starts, the sheet and the window cannot be closed, quitting is refused (also while an unclear result is open) and the system is told not to end the app by itself. The tree without the moved items is made off the main thread too.
+- **Result.** What was moved, what was not and why, and unclear outcomes first. Outcomes after which the list may be wrong offer a new scan; an item with a new warning can be reviewed again. Neither is offered once the scanned location has left the screen. The app never empties the Trash; "Open Trash" opens it in Finder.
+- **After a move.** A strip under the list says how much was moved to the Trash since the scan (data shared by hard links or copies counts once), and that space is freed only by emptying it; whether the Trash was emptied later is not read. The list of unread folders is collected again from the new tree and closes if it is open; the reasons under "Not seen by the scan" stay those of the scan, like its figure. The figures of the disk stay those of the scan, and the panel says so.
+
 ### Rendering the screens
 
-`make build`, then `scripts/render_screens.sh <folder>` draws every screen from made-up data into PNG files, in both languages and four appearances. `scripts/render_screens.sh <folder> timing` measures the list on a made-up tree with 100,000 items in one folder. `scripts/render_screens.sh <folder> clicks` clicks a group row with real mouse events: taken from the app's event queue, hit-tested and handed to the view's `mouseDown` (a window that is not shown gets no events of its own), and checks that 100 more items are listed. The tool compiles the app's sources without its entry point, shows no window, reads no files of the user and needs no permission.
+`make build`, then `scripts/render_screens.sh <folder>` draws every screen from made-up data into PNG files, in both languages and four appearances. `scripts/render_screens.sh <folder> timing` measures the list on a made-up tree with 100,000 items in one folder. `scripts/render_screens.sh <folder> clicks` clicks a group row with real mouse events: taken from the app's event queue, hit-tested and handed to the view's `mouseDown` (a window that is not shown gets no events of its own), and checks that 100 more items are listed. It also checks the context menu, a selection of several rows and that the list loses a moved row without jumping. The tool compiles the app's sources without its entry point, shows no window, reads no files of the user and needs no permission.
 
 ## Planned modules
 

@@ -32,7 +32,7 @@ struct UnreadNotSeenReasons: View {
         if case .notSeen(let bytes, let isAtLeast) = use.unseen, bytes > 0 || isAtLeast {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(
-                    NotSeenReason.likely(unread: context.unread, usedChange: use.usedChange),
+                    NotSeenReason.likely(unread: context.scanned, usedChange: use.usedChange),
                     id: \.self
                 ) { reason in
                     Text(verbatim: "• " + Texts.keyed(reason.labelKey))

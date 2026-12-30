@@ -15,7 +15,7 @@ import SwiftUI
 enum Clicks {
     private static var failures = 0
 
-    private static func expect(_ condition: Bool, _ message: String) {
+    static func expect(_ condition: Bool, _ message: String) {
         if !condition {
             failures += 1
             print("clicks: FAILED, \(message)")
@@ -65,7 +65,7 @@ enum Clicks {
         }
         let tree = Sample.tree
         let folder = tree.node("Workshop", "Build caches")
-        let browser = BrowserModel(tree: tree, rootName: "Clicks")
+        let browser = BrowserModel(tree: PictureTree(), rootName: "Clicks")
         browser.reveal(folder)
         browser.setExpanded(folder, true)
 
@@ -108,6 +108,8 @@ enum Clicks {
                 "click \(number) added \(outline.numberOfRows - shown) rows to the list")
             expect(browser.selection == .group(folder: folder), "the group row is not selected")
         }
+
+        trash(coordinator, browser: browser, folder: folder, scroll: scroll, sync: sync)
 
         window.contentView = nil
         if failures > 0 {

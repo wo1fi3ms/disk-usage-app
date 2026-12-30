@@ -1,9 +1,11 @@
 import BrowseCore
 import ScanCore
 import SwiftUI
+import TrashCore
 
 @main
 struct DiskUsageApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var session: SessionModel
 
     init() {
@@ -12,7 +14,11 @@ struct DiskUsageApp: App {
         // Before anything is read: iCloud files are never downloaded. If this fails, the scanner
         // refuses to start and the screen says so.
         DatalessPolicy.disableDownloads()
-        _session = State(initialValue: SessionModel())
+        // Bir kez, açılışta: uygulamanın kendi kimliği bu anda okunur
+        // Once, at launch: the identity of the app itself is read now
+        var environment = SessionEnvironment()
+        environment.trash = SystemTrashService()
+        _session = State(initialValue: SessionModel(environment: environment))
     }
 
     var body: some Scene {
@@ -20,11 +26,14 @@ struct DiskUsageApp: App {
         // The product name is not translated and comes from one place (Config/App.xcconfig)
         Window(Text(verbatim: Self.displayName), id: "main") {
             RootView(session: session)
+                .onAppear { delegate.session = session }
         }
         .defaultSize(width: 980, height: 640)
         .commands {
             CommandGroup(replacing: .newItem) {
                 SessionCommands(session: session)
+                Divider()
+                TrashCommands(session: session)
             }
         }
     }
@@ -43,7 +52,7 @@ private struct SessionCommands: View {
             Task { await session.chooseFolder() }
         }
         .keyboardShortcut("o")
-        .disabled(session.isScanning)
+        .disabled(!session.canChooseLocation)
         Button("Scan Again") {
             session.rescan()
         }
@@ -52,7 +61,7 @@ private struct SessionCommands: View {
         Button("Back to Start") {
             session.backToStart()
         }
-        .disabled(isAtStart)
+        .disabled(isAtStart || session.trash.isActive)
     }
 
     private var isAtStart: Bool {

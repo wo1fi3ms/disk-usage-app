@@ -3277,19 +3277,19 @@
         }
       }
     },
-    "macOS may ask for your password, and ask you to quit and reopen the app." : {
+    "macOS may ask for your password, and ask you to quit and reopen the app. If the app does not come back, open it yourself." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS may ask for your password, and ask you to quit and reopen the app."
+            "value" : "macOS may ask for your password, and ask you to quit and reopen the app. If the app does not come back, open it yourself."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS parolanızı ve uygulamayı kapatıp yeniden açmanızı isteyebilir."
+            "value" : "macOS parolanızı ve uygulamayı kapatıp yeniden açmanızı isteyebilir. Uygulama kendiliğinden geri gelmezse siz açın."
           }
         }
       }

@@ -8,6 +8,9 @@ struct StartView: View {
     let disks: [Disk]
     let scan: (Disk) -> Void
     let chooseFolder: () -> Void
+    /// Açıklama başlangıç diski için görülene kadar; sonra rehber Yardım menüsünde
+    /// Until the explanation was seen for the start-up disk; after that the guide is in Help
+    var showsGuideLink = true
     var showGuide: () -> Void = {}
 
     var body: some View {
@@ -19,8 +22,10 @@ struct StartView: View {
                     }
                 }
                 dropZone
-                Button("How to Allow Access…", action: showGuide)
-                    .buttonStyle(.link)
+                if showsGuideLink {
+                    Button("How to Allow Access…", action: showGuide)
+                        .buttonStyle(.link)
+                }
                 if disks.contains(where: { $0.purgeable != nil }) {
                     Text(
                         "Purgeable space is counted as used here. Finder may count it as available."

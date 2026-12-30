@@ -126,6 +126,8 @@ struct PermissionIntroView: View {
 struct PermissionGuideSheet: View {
     let guide: PermissionGuide
     let opener: SettingsOpener
+    /// Ayarlar açılmadan hemen önce / Just before the settings are opened
+    let didOpen: () -> Void
     /// Taranacak bir sonuç yoksa `nil` / `nil` if there is nothing to scan again
     let rescan: (() -> Void)?
     let close: () -> Void
@@ -165,6 +167,7 @@ struct PermissionGuideSheet: View {
                         .keyboardShortcut("r")
                 }
                 Button(Texts.keyed(guide.openButtonKey)) {
+                    didOpen()
                     failed = !opener.open(guide.settingsURL)
                 }
                 .buttonStyle(.borderedProminent)

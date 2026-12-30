@@ -136,6 +136,11 @@ public final class SessionModel {
         set { isGuideOpen = newValue && !trash.isActive }
     }
     private var isGuideOpen = false
+    /// Açıklama başlangıç diski için görüldü mü; başlangıç ekranındaki bağlantı buna bakar. İzin
+    /// verilip verilmediğini söylemez.
+    /// Whether the explanation was seen for the start-up disk; the link of the start screen goes
+    /// by it. It says nothing about whether access was given.
+    public private(set) var isStartupAccessExplained: Bool
     public private(set) var disks: [Disk] = []
     /// Ret ekranından dönülebilecek sonuç / A result to go back to from a refusal
     public private(set) var keptResult: BrowserModel?
@@ -171,6 +176,7 @@ public final class SessionModel {
     public init(environment: SessionEnvironment = SessionEnvironment()) {
         self.environment = environment
         trash = TrashFlow(service: environment.trash, measure: environment.measureFreed)
+        isStartupAccessExplained = environment.introMemory.wasShown(true)
     }
 
     public var canRescan: Bool {
@@ -473,7 +479,22 @@ public final class SessionModel {
         guard case .explainingAccess = screen else {
             return
         }
-        environment.introMemory.markShown(source?.path == "/")
+        rememberExplanation(isStartupDisk: source?.path == "/")
+    }
+
+    /// Rehber penceresinden Ayarlar açıldı: başlangıç diski için de görülmüş sayılır. Pencereyi
+    /// yalnızca açıp kapatmak sayılmaz.
+    /// The settings were opened from the guide sheet: that counts as seen for the start-up disk
+    /// too. Only opening and closing the sheet does not.
+    public func markGuideSettingsOpened() {
+        rememberExplanation(isStartupDisk: true)
+    }
+
+    private func rememberExplanation(isStartupDisk: Bool) {
+        environment.introMemory.markShown(isStartupDisk)
+        if isStartupDisk {
+            isStartupAccessExplained = true
+        }
     }
 
     /// Açıklamadan taramaya geçer / Goes on from the explanation to the scan

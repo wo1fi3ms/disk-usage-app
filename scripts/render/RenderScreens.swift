@@ -78,6 +78,12 @@ private func pictures() -> [Picture] {
         Picture(name: "start") {
             AnyView(StartView(disks: Sample.disks, scan: { _ in }, chooseFolder: {}))
         },
+        // Açıklama görüldükten sonra: bağlantı yok / After the explanation was seen: no link
+        Picture(name: "start-explained") {
+            AnyView(
+                StartView(
+                    disks: Sample.disks, scan: { _ in }, chooseFolder: {}, showsGuideLink: false))
+        },
         scanning("preparing", ScanStatus(title: "")),
         scanning(
             "disk",

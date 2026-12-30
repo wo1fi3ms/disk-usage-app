@@ -40,7 +40,10 @@ public struct PermissionGuide: Equatable, Sendable {
     }
 
     public var stepKeys: [String] {
-        let restart = "macOS may ask for your password, and ask you to quit and reopen the app."
+        // macOS kapattığı uygulamayı her zaman yeniden açmaz
+        // macOS does not always open the app again after quitting it
+        let restart =
+            "macOS may ask for your password, and ask you to quit and reopen the app. If the app does not come back, open it yourself."
         guard isFolderChoiceSystem else {
             return [
                 "Turn on this app in Full Disk Access.",

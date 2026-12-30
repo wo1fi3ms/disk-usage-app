@@ -30,6 +30,7 @@ struct RootView: View {
             ) {
                 PermissionGuideSheet(
                     guide: guide, opener: opener,
+                    didOpen: { session.markGuideSettingsOpened() },
                     rescan: session.canRescan
                         ? {
                             session.isGuideShown = false
@@ -116,6 +117,7 @@ struct RootView: View {
                     disks: session.disks,
                     scan: { disk in Task { await session.scanDisk(disk) } },
                     chooseFolder: { Task { await session.chooseFolder() } },
+                    showsGuideLink: !session.isStartupAccessExplained,
                     showGuide: { session.isGuideShown = true }
                 )
             }

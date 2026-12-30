@@ -244,20 +244,20 @@ The app turns downloading of dataless (iCloud) files off at launch, before anyth
 
 ### Rendering the screens
 
-`make build`, then `scripts/render_screens.sh <folder>` draws every screen from made-up data into PNG files, in both languages and four appearances. The two high contrast ones use the app's own high contrast tones: off screen macOS gives the plain appearance back, so the system's own colours stay ordinary there.
+`make build`, then `scripts/render_screens.sh <folder>` draws every screen from made-up data into PNG files, in both languages and four appearances. The two high contrast ones use the app's own high contrast tones: off screen macOS gives the plain appearance back, so the system's own colours stay ordinary there. They include the Settings window in each state and the strips of the update check, also in the smallest window.
 
 `scripts/render_screens.sh <folder> timing` measures the list on a made-up tree with 100,000 items in one folder, and the charts: drawing 1,499 arcs into an off-screen backing store at 2x, laying out, hit testing and hover.
 
 `scripts/render_screens.sh <folder> clicks` sends real events to views that are not shown:
 
 - Clicks: a group row with mouse events taken from the app's event queue, hit-tested and handed to the view's `mouseDown`; the context menu, a selection of several rows, and that the list loses a moved row without jumping; clicks, hovering, typing and dragging in the charts and on the divider.
-- Keys: in a process with the app's real menu bar, the whole flow is driven with key events, from the start screen through a stand-in scan, both charts, the Trash sheet with a stand-in service, the unread list, the access guide and a rescan. It also tries the chart's context menu and the VoiceOver actions, walks the accessibility tree of every screen and fails on a control without a name. The trees are written to `accessibility.txt` in the folder. The window is ordered in, unseen, so that sheets open.
+- Keys: in a process with the app's real menu bar, the whole flow is driven with key events, from the start screen through a stand-in scan, both charts, the Trash sheet with a stand-in service, the unread list, the access guide, a rescan, the Settings window and the update strips (with a stand-in network, clipboard, browser, Terminal and reopening; the menu's "Check for Updates…" and the restart are driven too). It also tries the chart's context menu and the VoiceOver actions, walks the accessibility tree of every screen and fails on a control without a name. The trees are written to `accessibility.txt` in the folder. The window is ordered in, unseen, so that sheets open.
 
-The tool compiles the app's sources without its entry point, shows nothing on screen, reads no files of the user and needs no permission.
+The tool compiles the app's sources without its entry point, shows nothing on screen, reads no files of the user, uses no network and needs no permission. The display has to be awake: asleep, scrolling takes no effect and the checks of a mark scrolled out of sight fail.
 
 ## Settings and language
 
-The Settings window (⌘,) has two groups. **Language:** System (default), Türkçe or English. The choice is the `AppleLanguages` key in the app's own preference domain, the key System Settings writes for a per-app language, so either place shows the other's choice; "System" removes it. Only that domain is read, because the global one holds the system's order of languages. Numbers and dates keep following the region of the system. The new language applies after a restart, which the window offers.
+The Settings window (⌘,) has two groups: language and, in a build with the update check, updates. **Language:** System (default), Türkçe or English. The choice is the `AppleLanguages` key in the app's own preference domain, the key System Settings writes for a per-app language, so either place shows the other's choice; "System" removes it. Only that domain is read, because the global one holds the system's order of languages. Numbers and dates keep following the region of the system. The new language applies after a restart, which the window offers.
 
 **Restart** is a quit followed by a new launch, so it obeys the rule of quitting: it is refused while a move runs or an unclear result is open. With a running scan or a result, it first says what is lost and asks again. The app is opened again only once quitting is certain (`applicationWillTerminate`), through Launch Services, so a refused quit never leaves two copies and no child process is started.
 

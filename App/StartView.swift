@@ -34,7 +34,9 @@ struct StartView: View {
             .padding(24)
             .frame(maxWidth: .infinity)
         }
-        .defaultScrollAnchor(.center)
+        // Sığınca ortalanır, sığmayınca baştan başlar: başlangıç diski görünür kalır
+        // Centred when it fits, from the top when it does not: the startup disk stays in sight
+        .defaultScrollAnchor(.center, for: .alignment)
     }
 
     private var dropZone: some View {

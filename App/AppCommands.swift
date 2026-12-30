@@ -1,6 +1,10 @@
 import BrowseCore
 import SwiftUI
 
+#if UPDATE_CHECK
+    import UpdateCheck
+#endif
+
 /// Menü çubuğu: fareyle yapılan her iş buradan da yapılır. Resim aracı da aynısını kurup tuşlarla
 /// sınar.
 ///
@@ -8,8 +12,21 @@ import SwiftUI
 /// and tries it with keys.
 struct AppCommands: Commands {
     let session: SessionModel
+    #if UPDATE_CHECK
+        var updates: UpdateModel?
+        /// Denetimin sonucunu gösteren pencereyi açar; `nil` ise Ayarlar
+        /// Opens the window that shows the outcome; Settings if `nil`
+        var showSettings: (@MainActor () -> Void)?
+    #endif
 
     var body: some Commands {
+        #if UPDATE_CHECK
+            CommandGroup(after: .appInfo) {
+                if let updates {
+                    CheckForUpdatesCommand(updates: updates, showSettings: showSettings)
+                }
+            }
+        #endif
         CommandGroup(replacing: .newItem) {
             SessionCommands(session: session)
             Divider()
@@ -27,6 +44,27 @@ struct AppCommands: Commands {
         }
     }
 }
+
+#if UPDATE_CHECK
+    /// Uygulama menüsü: elle güncelleme denetimi; sonucu Ayarlar gösterir
+    /// The app menu: a check for updates by hand; Settings shows its outcome
+    private struct CheckForUpdatesCommand: View {
+        let updates: UpdateModel
+        let showSettings: (@MainActor () -> Void)?
+        @Environment(\.openSettings) private var openSettings
+
+        var body: some View {
+            Button("Check for Updates…") {
+                if let showSettings {
+                    showSettings()
+                } else {
+                    openSettings()
+                }
+                updates.checkAndTell()
+            }
+        }
+    }
+#endif
 
 /// Dosya menüsü: konum / The File menu: the location
 private struct SessionCommands: View {

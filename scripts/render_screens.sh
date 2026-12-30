@@ -37,12 +37,12 @@ PLIST
 # Uygulamanın `@main` dosyası dışındaki her kaynağı / Every source of the app but its `@main`
 sources=$(find "$root/App" -name '*.swift' ! -name DiskUsageApp.swift)
 # shellcheck disable=SC2086
-xcrun swiftc -O -swift-version 6 -parse-as-library -package-name core \
+xcrun swiftc -O -swift-version 6 -parse-as-library -package-name core -D UPDATE_CHECK \
     -target "$(uname -m)-apple-macos15.0" -I "$products" \
     -o "$bundle/Contents/MacOS/RenderScreens" \
     $sources "$root"/scripts/render/*.swift \
     "$products"/BrowseCore.o "$products"/ChartLayout.o "$products"/FileAccess.o \
-    "$products"/ScanCore.o "$products"/TrashCore.o "$products"/VolumeInfo.o
+    "$products"/ScanCore.o "$products"/TrashCore.o "$products"/UpdateCheck.o "$products"/VolumeInfo.o
 
 run() {
     "$bundle/Contents/MacOS/RenderScreens" "$mode" "$output" "$1" \

@@ -2,15 +2,17 @@
 """Sürüm bilgisini `Config/App.xcconfig` dosyasından okur ve etiketi denetler.
 Reads the release facts from `Config/App.xcconfig` and checks a tag.
 
-Ad, paket kimliği, kısa ad ve sürüm yalnızca o dosyada durur. Çıktı
-`anahtar=değer` satırlarıdır; iş akışı ve betikler aynı çıktıyı okur. Kısa ad
-deponun, arşivlerin ve cask'ın adıdır.
-The name, bundle identifier, slug and version live only in that file. The output
-is `key=value` lines, read by the workflows and the scripts alike. The slug is
-the name of the repository, of the archives and of the cask.
+Ad, paket kimliği, kısa ad, deponun sahibi ve sürüm yalnızca o dosyada durur.
+Çıktı `anahtar=değer` satırlarıdır; iş akışı ve betikler aynı çıktıyı okur. Kısa
+ad deponun, arşivlerin ve cask'ın adıdır. Sahip ile kısa ad, uygulamanın
+güncelleme denetiminde sorduğu depodur.
+The name, bundle identifier, slug, owner of the repository and version live only
+in that file. The output is `key=value` lines, read by the workflows and the
+scripts alike. The slug is the name of the repository, of the archives and of the
+cask. Owner and slug are the repository the update check of the app asks.
 
     release_info.py                                    facts for the version in the file
-    release_info.py --tag v1.2.3 --repository o/slug --main <ref>
+    release_info.py --tag v1.2.3 --repository owner/slug --main <ref>
                                                        also checks the tag and its commit
 """
 
@@ -31,6 +33,7 @@ SETTINGS = {
     "name": ("PRODUCT_NAME", re.compile(r"[A-Za-z0-9]+")),
     "bundle_id": ("PRODUCT_BUNDLE_IDENTIFIER", re.compile(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")),
     "slug": ("RELEASE_SLUG", re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")),
+    "owner": ("RELEASE_OWNER", re.compile(r"[A-Za-z0-9](?:-?[A-Za-z0-9])*")),
     "app_version": ("MARKETING_VERSION", VERSION),
     "minimum_system": ("MACOSX_DEPLOYMENT_TARGET", re.compile(r"[0-9]+\.[0-9]+")),
 }
@@ -97,14 +100,19 @@ def check_commit(root, tag, main):
 
 
 def check_repository(facts, repository):
-    if repository.partition("/")[2] != facts["slug"]:
+    """Yayınlanan uygulama güncellemeyi bu adreste arar; başka bir depodan sürüm çıkarılmaz.
+    A released app looks for updates at this address; no release is made from another one."""
+    owner, _, name = repository.partition("/")
+    if name != facts["slug"]:
         raise ReleaseError(f"{CONFIG}: RELEASE_SLUG must be the name of the repository")
+    if owner != facts["owner"]:
+        raise ReleaseError(f"{CONFIG}: RELEASE_OWNER must be the owner of the repository")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     parser.add_argument("--tag")
-    parser.add_argument("--repository", help="owner/name; the name must be the slug")
+    parser.add_argument("--repository", help="owner/name, as in the settings file")
     parser.add_argument("--main", help="git ref of the main branch; checks the commit")
     options = parser.parse_args()
     root = Path(__file__).resolve().parent.parent

@@ -21,7 +21,9 @@ struct KeysApp: App {
         Window(Text(verbatim: "Keys"), id: "keys") { EmptyView() }
             .defaultLaunchBehavior(.suppressed)
             .restorationBehavior(.disabled)
-            .commands { AppCommands(session: KeyChecks.session) }
+            .commands { KeyChecks.commands }
+        // Menüdeki "Ayarlar…" için; hiç açılmaz / For "Settings…" in the menu; it is never opened
+        Settings { EmptyView() }
     }
 }
 
@@ -36,7 +38,7 @@ final class KeysDelegate: NSObject, NSApplicationDelegate {
 }
 
 /// Test bırakana dek bitmeyen tarama / A scan that does not end until the check lets it
-private final class HeldScan: RunningScan {
+final class HeldScan: RunningScan {
     let number = 1
     let progress = AsyncStream<ScanProgress> { $0.finish() }
     private let gate: AsyncStream<Void>
@@ -58,7 +60,7 @@ private final class HeldScan: RunningScan {
     }
 }
 
-private final class Scans: Sendable {
+final class Scans: Sendable {
     private let last = Mutex<HeldScan?>(nil)
 
     func begin() -> HeldScan {
@@ -72,7 +74,7 @@ private final class Scans: Sendable {
     }
 }
 
-private struct HeldStarter: ScanStarting {
+struct HeldStarter: ScanStarting {
     let scans: Scans
 
     func start(_ lease: AccessLease) throws(ScanError) -> any RunningScan {
@@ -80,7 +82,7 @@ private struct HeldStarter: ScanStarting {
     }
 }
 
-private struct MadeUpPicker: LocationAccess {
+struct MadeUpPicker: LocationAccess {
     @MainActor
     func selectLocation() async -> AccessLease? {
         .forTesting(directory: URL(filePath: "/Made Up"))
@@ -95,7 +97,7 @@ private final class Flag: Sendable {
 
 @MainActor
 enum KeyChecks {
-    private static let scans = Scans()
+    static let scans = Scans()
     static let session: SessionModel = {
         var environment = SessionEnvironment()
         environment.starter = HeldStarter(scans: scans)
@@ -119,19 +121,19 @@ enum KeyChecks {
     }()
 
     private static var failures = 0
-    private static var window: NSWindow!
-    private static var root: NSView!
+    static var window: NSWindow!
+    static var root: NSView!
     private static var shown: [String] = []
-    private static var said: [String] = []
+    static var said: [String] = []
 
-    private static func expect(_ condition: Bool, _ message: String) {
+    static func expect(_ condition: Bool, _ message: String) {
         if !condition {
             failures += 1
             print("key checks: FAILED, \(message)")
         }
     }
 
-    private static func pass(_ seconds: Double = 0.15) {
+    static func pass(_ seconds: Double = 0.15) {
         let end = Date(timeIntervalSinceNow: seconds)
         repeat {
             root.layoutSubtreeIfNeeded()
@@ -140,7 +142,7 @@ enum KeyChecks {
         } while Date() < end
     }
 
-    private static func wait(_ message: String, until condition: () -> Bool) {
+    static func wait(_ message: String, until condition: () -> Bool) {
         let end = Date(timeIntervalSinceNow: 5)
         while !condition(), Date() < end {
             pass(0.05)
@@ -204,7 +206,7 @@ enum KeyChecks {
             dequeue: true) ?? made
     }
 
-    private static func press(_ key: Key, _ flags: NSEvent.ModifierFlags = []) {
+    static func press(_ key: Key, _ flags: NSEvent.ModifierFlags = []) {
         let target = window.attachedSheet ?? window!
         // Donanım, üst karakterle Sekme için ayrı bir karakter verir
         // The hardware gives a character of its own for Tab with Shift
@@ -229,7 +231,7 @@ enum KeyChecks {
     /// `AppKit` menüyü açmadan ve bir kısayolu denemeden önce yapar; `SwiftUI` o an tazeler
     /// What `AppKit` does before it opens a menu or tries a key equivalent; `SwiftUI` refreshes it
     /// then
-    private static func refreshMenus() {
+    static func refreshMenus() {
         // İlk çağrı `SwiftUI`'ye sorar, yanıtı bir sonraki turda menüye yazılır
         // The first call asks `SwiftUI`; the answer is in the menu after another turn
         for _ in 0..<2 {
@@ -290,7 +292,7 @@ enum KeyChecks {
         "AXDisclosureTriangle", "AXTextField", "AXBusyIndicator",
     ]
 
-    private static func words(_ element: AnyObject) -> String {
+    static func words(_ element: AnyObject) -> String {
         let value = (element as? NSObject).flatMap {
             $0.responds(to: NSSelectorFromString("accessibilityValue"))
                 ? $0.value(forKey: "accessibilityValue") as? String : nil
@@ -322,7 +324,7 @@ enum KeyChecks {
 
     private static var trees: [String] = []
 
-    private static func audit(_ screen: String) {
+    static func audit(_ screen: String) {
         var lines = ["== \(screen)"]
         let view = window.attachedSheet?.contentView ?? root!
         walk(view, depth: 0, parent: "", screen: screen, into: &lines)
@@ -330,7 +332,7 @@ enum KeyChecks {
         trees.append(lines.joined(separator: "\n"))
     }
 
-    private static func elements(_ role: String, in element: AnyObject? = nil) -> [AnyObject] {
+    static func elements(_ role: String, in element: AnyObject? = nil) -> [AnyObject] {
         let element = element ?? window.attachedSheet?.contentView ?? root!
         var found: [AnyObject] = []
         if element.accessibilityRole?()?.rawValue == role {
@@ -342,7 +344,7 @@ enum KeyChecks {
         return found
     }
 
-    private static func button(_ name: String) -> AnyObject? {
+    static func button(_ name: String) -> AnyObject? {
         elements("AXButton").first { words($0).hasPrefix(name) }
     }
 
@@ -355,7 +357,7 @@ enum KeyChecks {
     private static var outline: NSOutlineView? { find(NSOutlineView.self, in: root) }
     private static var chart: ChartView? { find(ChartView.self, in: root) }
 
-    private static var isListFocused: Bool {
+    static var isListFocused: Bool {
         outline.map { window.firstResponder === $0 } == true
     }
 
@@ -383,13 +385,15 @@ enum KeyChecks {
             true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
         Announcer.say = { said.append($0) }
 
-        let view = RootView(
+        var view = RootView(
             session: session,
             reveal: Reveal { path in
                 shown.append(path)
                 return !path.hasSuffix("Harbour.mov")
             },
             openTrash: {}, opener: SettingsOpener { _ in true })
+        view.updates = updates
+        view.updateActions = updateActions
         let hosting = NSHostingView(
             rootView: view.environment(\.controlActiveState, .key))
         hosting.frame = CGRect(x: 0, y: 0, width: 1100, height: 720)
@@ -407,7 +411,10 @@ enum KeyChecks {
         window.orderBack(nil)
         pass(0.5)
 
+        updatesOnTheStartScreen()
+        settingsAtTheStart()
         startAndScan()
+        settingsDuringAScan()
         listAndCharts()
         voiceOver()
         chartMenu()
@@ -415,6 +422,8 @@ enum KeyChecks {
         markStays()
         moving()
         panels()
+        groupStaysPut()
+        settingsWithAResult()
         leaving()
 
         if let folder = CommandLine.arguments.dropFirst(2).first {
@@ -804,30 +813,17 @@ enum KeyChecks {
         browser.select(browser.rows(of: tree.root)[0])
         pass()
 
-        // Ortadaki düğüm ve grup: komut kapalı, ⌘⌫ hiçbir şey yapmaz
-        // The centre node and a group: the command is off and ⌘⌫ does nothing
-        for (what, matches) in [
-            ("the centre", { (element: ChartElement) in element.role == .centre }),
-            ("a group", { (element: ChartElement) in element.role == .group }),
-        ] {
-            guard focusInChart(matches) != nil else {
-                expect(what == "a group", "the arrows did not reach \(what)")
-                continue
-            }
-            expect(item("File", "Move to Trash…")?.isEnabled == false, "a move is on for \(what)")
-            expect(
-                item("File", "Move to Trash…")?.subtitle?.isEmpty == false,
-                "no reason in the File menu for \(what)")
-            press(.delete, .command)
-            expect(isIdle, "Command-Delete asked to move \(what) or the selection behind it")
-            press(.escape)
-        }
+        staysPut("the centre") { $0.role == .centre }
 
+        // Sonraki adımlar `Projects` içindekileri arar; taşınan o olmamalı
+        // Later steps look for what is inside `Projects`; it is not to be the one that moves
+        let needed = RowID.item(Sample.tree.node("Film Archive", "Projects"))
         let selected = browser.selection
         guard
             let marked = focusInChart({ element in
                 element.role != .centre && element.role != .group
-                    && .item(element.nodeID) != selected && element.level == 1
+                    && .item(element.nodeID) != selected && .item(element.nodeID) != needed
+                    && element.level == 1
             })
         else {
             expect(false, "no second item in the chart to mark")
@@ -883,6 +879,40 @@ enum KeyChecks {
         expect(browser.movedCount == 1, "not one item moved")
 
         movingTheNamedElement()
+    }
+
+    /// Ortadaki düğümde ve grupta komut kapalı, ⌘⌫ hiçbir şey yapmaz. Öğe grafikte yoksa adım
+    /// atlanmaz, başarısız sayılır.
+    ///
+    /// On the centre node and on a group the command is off and ⌘⌫ does nothing. A step whose
+    /// element is not in the chart is not skipped: it fails.
+    private static func staysPut(_ what: String, _ matches: (ChartElement) -> Bool) {
+        guard focusInChart(matches) != nil else {
+            expect(false, "the arrows did not reach \(what)")
+            return
+        }
+        expect(item("File", "Move to Trash…")?.isEnabled == false, "a move is on for \(what)")
+        expect(
+            item("File", "Move to Trash…")?.subtitle?.isEmpty == false,
+            "no reason in the File menu for \(what)")
+        press(.delete, .command)
+        expect(isIdle, "Command-Delete asked to move \(what) or the selection behind it")
+        press(.escape)
+    }
+
+    /// Grup, altıdan çok öğesi olan bir klasörün grafiğinde vardır
+    /// A group is in the chart of a folder with more than six items
+    private static func groupStaysPut() {
+        guard let browser else {
+            expect(false, "there is no result to try a group in")
+            return
+        }
+        let selected = browser.selection
+        browser.select(.item(Sample.tree.node("Workshop")))
+        pass()
+        staysPut("a group") { $0.role == .group }
+        browser.select(selected)
+        pass()
     }
 
     /// Sağ tık menüsü ve VoiceOver eylemi, başka bir satır seçili ve başka bir düğüm odaktayken,

@@ -3,10 +3,19 @@ import ScanCore
 import SwiftUI
 import TrashCore
 
+#if UPDATE_CHECK
+    import UpdateCheck
+#endif
+
 @main
 struct DiskUsageApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var session: SessionModel
+    @State private var language = LanguageSetting(
+        defaults: .standard, domain: Bundle.main.bundleIdentifier ?? "")
+    #if UPDATE_CHECK
+        @State private var updates = UpdateModel.ofBundle()
+    #endif
 
     init() {
         // Herhangi bir şey okunmadan önce: iCloud dosyaları hiçbir zaman indirilmez. Başarısız
@@ -25,13 +34,41 @@ struct DiskUsageApp: App {
         // Ürün adı çevrilmez, tek yerden gelir (Config/App.xcconfig)
         // The product name is not translated and comes from one place (Config/App.xcconfig)
         Window(Text(verbatim: Self.displayName), id: "main") {
-            RootView(session: session)
+            rootView
                 .onAppear { delegate.session = session }
         }
         .defaultSize(width: 980, height: 640)
         .commands {
-            AppCommands(session: session)
+            commands
         }
+        Settings {
+            settingsView
+        }
+    }
+
+    private var rootView: RootView {
+        var view = RootView(session: session)
+        #if UPDATE_CHECK
+            view.updates = updates
+        #endif
+        return view
+    }
+
+    private var commands: AppCommands {
+        var commands = AppCommands(session: session)
+        #if UPDATE_CHECK
+            commands.updates = updates
+        #endif
+        return commands
+    }
+
+    private var settingsView: SettingsView {
+        var view = SettingsView(session: session, language: language)
+        view.restart = { [delegate] in delegate.restart() }
+        #if UPDATE_CHECK
+            view.updates = updates
+        #endif
+        return view
     }
 
     private static var displayName: String {

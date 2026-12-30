@@ -43,7 +43,7 @@ private struct PermissionReasons: View {
             Text(
                 "macOS keeps some folders private from apps. With access this app can measure more of them; some places stay closed to every app."
             )
-            Text("Nothing leaves this Mac.")
+            Text("Nothing it reads leaves this Mac.")
             Text(
                 "You can scan without access. macOS may then ask you several questions while it scans, and some sizes may be minimums."
             )

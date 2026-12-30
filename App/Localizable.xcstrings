@@ -946,6 +946,70 @@
         }
       }
     },
+    "Check Automatically" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check Automatically"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kendiliğinden Denetle"
+          }
+        }
+      }
+    },
+    "Check automatically once a day" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check automatically once a day"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Günde bir kez kendiliğinden denetle"
+          }
+        }
+      }
+    },
+    "Check for new versions once a day?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check for new versions once a day?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni sürümler günde bir kez denetlensin mi?"
+          }
+        }
+      }
+    },
+    "Check for Updates…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check for Updates…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Güncellemeleri Denetle…"
+          }
+        }
+      }
+    },
     "Check that the disk is connected and the folder can be opened, then try again." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1015,6 +1079,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yeni konum denetleniyor…"
+          }
+        }
+      }
+    },
+    "Checking…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denetleniyor…"
           }
         }
       }
@@ -1117,6 +1197,38 @@
         }
       }
     },
+    "Copied" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopyalandı"
+          }
+        }
+      }
+    },
+    "Copy" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopyala"
+          }
+        }
+      }
+    },
     "Could not be read, or it changed during the scan." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1164,6 +1276,358 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Okunamadı: hesabınızın izni yok."
+          }
+        }
+      }
+    },
+    "Dismiss" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dismiss"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kapat"
+          }
+        }
+      }
+    },
+    "GitHub could not be reached. Check your connection and try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub could not be reached. Check your connection and try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub'a ulaşılamadı. Bağlantınızı denetleyip yeniden deneyin."
+          }
+        }
+      }
+    },
+    "GitHub is not taking more requests from this network for now. Try again later." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub is not taking more requests from this network for now. Try again later."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub şu an bu ağdan daha fazla istek kabul etmiyor. Daha sonra yeniden deneyin."
+          }
+        }
+      }
+    },
+    "GitHub’s answer was not understood. Try again later." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub’s answer was not understood. Try again later."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub'ın yanıtı anlaşılamadı. Daha sonra yeniden deneyin."
+          }
+        }
+      }
+    },
+    "Homebrew can be a little behind GitHub." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Homebrew can be a little behind GitHub."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Homebrew, yeni sürümü GitHub'dan biraz sonra sunabilir."
+          }
+        }
+      }
+    },
+    "Installed version: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installed version: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kurulu sürüm: %@"
+          }
+        }
+      }
+    },
+    "Installed with Homebrew. To update, run this in Terminal:" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installed with Homebrew. To update, run this in Terminal:"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Homebrew ile kurulmuş. Güncellemek için Terminal'de şunu çalıştırın:"
+          }
+        }
+      }
+    },
+    "Language" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Language"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dil"
+          }
+        }
+      }
+    },
+    "Last checked: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last checked: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son denetim: %@"
+          }
+        }
+      }
+    },
+    "Never checked" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Never checked"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz denetlenmedi"
+          }
+        }
+      }
+    },
+    "No version has been released yet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No version has been released yet."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz yayınlanmış bir sürüm yok."
+          }
+        }
+      }
+    },
+    "Not Now" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not Now"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Şimdi Değil"
+          }
+        }
+      }
+    },
+    "Nothing it reads leaves this Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing it reads leaves this Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulamanın okuduğu hiçbir şey bu Mac'ten dışarı çıkmaz."
+          }
+        }
+      }
+    },
+    "Numbers and dates follow the region of this Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Numbers and dates follow the region of this Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sayılar ve tarihler bu Mac'in bölge ayarına göre yazılır."
+          }
+        }
+      }
+    },
+    "Open Release Page" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Release Page"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sürüm Sayfasını Aç"
+          }
+        }
+      }
+    },
+    "Open Terminal" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Terminal"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminal'i Aç"
+          }
+        }
+      }
+    },
+    "Restart Anyway" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart Anyway"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yine de Yeniden Başlat"
+          }
+        }
+      }
+    },
+    "Restart Now" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart Now"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Şimdi Yeniden Başlat"
+          }
+        }
+      }
+    },
+    "System" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistem"
+          }
+        }
+      }
+    },
+    "The app asks GitHub for the number of the latest version. Nothing about this Mac or its disks is sent; GitHub sees your IP address, as with any connection." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app asks GitHub for the number of the latest version. Nothing about this Mac or its disks is sent; GitHub sees your IP address, as with any connection."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulama GitHub'dan son sürümün numarasını ister. Bu Mac ya da diskleri hakkında hiçbir şey gönderilmez; GitHub, her bağlantıda olduğu gibi IP adresinizi görür."
+          }
+        }
+      }
+    },
+    "The app cannot restart while items are moving to the Trash, or while an unclear result of a move is open." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app cannot restart while items are moving to the Trash, or while an unclear result of a move is open."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öğeler Çöp Sepeti'ne taşınırken ya da bir taşımanın belirsiz sonucu açıkken uygulama yeniden başlatılamaz."
+          }
+        }
+      }
+    },
+    "The app did not restart. Close the open dialog, or quit and open the app again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app did not restart. Close the open dialog, or quit and open the app again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulama yeniden başlatılmadı. Açık iletişim kutusunu kapatın ya da uygulamadan çıkıp yeniden açın."
           }
         }
       }
@@ -3189,22 +3653,6 @@
         }
       }
     },
-    "Nothing leaves this Mac." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nothing leaves this Mac."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hiçbir veri bu Mac’ten çıkmaz."
-          }
-        }
-      }
-    },
     "of which purgeable (estimate)" : {
       "localizations" : {
         "en" : {
@@ -4242,6 +4690,22 @@
         }
       }
     },
+    "The new language appears after the app restarts." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The new language appears after the app restarts."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni dil, uygulama yeniden başlatılınca görünür."
+          }
+        }
+      }
+    },
     "The numbers do not agree: the scanned volumes use %@ and the scan found %@." : {
       "localizations" : {
         "en" : {
@@ -4254,6 +4718,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sayılar birbirini tutmuyor: taranan birimlerde %1$@ dolu, taramada ise %2$@ bulundu."
+          }
+        }
+      }
+    },
+    "The running scan will be stopped." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The running scan will be stopped."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Süren tarama durdurulacak."
+          }
+        }
+      }
+    },
+    "The scan result will be lost. Nothing on your disks is changed." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The scan result will be lost. Nothing on your disks is changed."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarama sonucu kaybolacak. Disklerinizde hiçbir şey değişmez."
           }
         }
       }
@@ -4692,6 +5188,22 @@
         }
       }
     },
+    "Updates" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updates"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Güncellemeler"
+          }
+        }
+      }
+    },
     "Used" : {
       "localizations" : {
         "en" : {
@@ -4704,6 +5216,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dolu"
+          }
+        }
+      }
+    },
+    "Version %@ is available." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %@ is available."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sürümü yayınlandı."
           }
         }
       }
@@ -4834,6 +5362,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "İzin vermeden de tarayabilirsiniz. O zaman macOS tarama sırasında art arda izin isteyebilir ve bazı boyutlar “en az” diye görünebilir."
+          }
+        }
+      }
+    },
+    "You have the latest version." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You have the latest version."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En son sürümü kullanıyorsunuz."
           }
         }
       }

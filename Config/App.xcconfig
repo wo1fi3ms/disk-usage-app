@@ -2,6 +2,9 @@
 PRODUCT_NAME = DiskUsage
 // Deponun, sürüm arşivlerinin ve cask'ın adı / The name of the repository, the release archives and the cask
 RELEASE_SLUG = disk-usage-app
+// Deponun sahibi; sürüm betikleri ve uygulamanın güncelleme denetimi aynı adresi okur
+// The owner of the repository; the release scripts and the update check of the app read one address
+RELEASE_OWNER = wo1fi3ms
 PRODUCT_BUNDLE_IDENTIFIER = io.github.wo1fi3ms.disk-usage-app
 MARKETING_VERSION = 0.1.0
 CURRENT_PROJECT_VERSION = 1
@@ -14,3 +17,9 @@ SWIFT_VERSION = 6.0
 CODE_SIGN_STYLE = Manual
 CODE_SIGN_IDENTITY = -
 ENABLE_HARDENED_RUNTIME = YES
+
+// Üretilen Info.plist'e eklenenler / What is added to the generated Info.plist
+INFOPLIST_FILE = Config/Info.plist
+// Güncelleme denetimi yalnızca doğrudan kanalda derlenir; mağaza derlemesi bu koşulu kaldırır
+// The update check is compiled for the direct channel only; a store build drops this condition
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) UPDATE_CHECK

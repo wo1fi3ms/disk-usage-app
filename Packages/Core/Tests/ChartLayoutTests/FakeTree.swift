@@ -102,7 +102,14 @@ var testText: ChartText {
         measure: { CGSize(width: Double($0.count) * 7, height: 15) },
         groupName: { "\($0) smaller items" },
         shortGroupName: { "+\($0)" },
-        size: { "\($0 / 1_000_000) MB" })
+        size: { bytes, mark in
+            let number = "\(bytes / 1_000_000) MB"
+            return switch mark {
+            case .exact: [number]
+            case .atLeast: ["at least \(number)", "≥ \(number)"]
+            case .unknown: ["—"]
+            }
+        })
 }
 
 func randomItems(_ generator: inout SeededGenerator, depth: Int) -> [FakeTree.Item] {

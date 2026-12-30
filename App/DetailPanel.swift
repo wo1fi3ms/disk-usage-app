@@ -2,8 +2,8 @@ import BrowseCore
 import ScanCore
 import SwiftUI
 
-/// Seçili öğenin ayrıntıları. Grafik görünümü (sonraki adım) `chart` yerine gelir.
-/// The details of the selected item. The chart view (a later step) takes the place of `chart`.
+/// Seçili öğenin ayrıntıları; en üstte gösterilen klasörün grafiği
+/// The details of the selected item, with the chart of the shown folder on top
 struct DetailPanel: View {
     let detail: ItemDetail
     let isMissing: Bool
@@ -53,10 +53,8 @@ struct DetailPanel: View {
         }
     }
 
-    /// Grafiğin yeri; henüz boş, o yüzden hiçbir şey çizilmez
-    /// Where the chart goes; empty for now, so nothing is drawn
     private var chart: some View {
-        EmptyView()
+        ChartSection()
     }
 
     private var name: String {

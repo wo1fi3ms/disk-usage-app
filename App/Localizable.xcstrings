@@ -930,6 +930,22 @@
         }
       }
     },
+    "Chart of %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chart of %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ grafiği"
+          }
+        }
+      }
+    },
     "Check that the disk is connected and the folder can be opened, then try again." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1646,6 +1662,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "iCloud'da; tamamı bu Mac'te değil. Hiçbir şey indirilmedi."
+          }
+        }
+      }
+    },
+    "Inside %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inside %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ içindekiler"
+          }
+        }
+      }
+    },
+    "Inside %@ · blue: the largest item and the largest inside it" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inside %@ · blue: the largest item and the largest inside it"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ içindekiler · mavi: en büyük öğe ve içindeki en büyük"
           }
         }
       }
@@ -2977,6 +3025,22 @@
         }
       }
     },
+    "Nodes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nodes"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düğüm"
+          }
+        }
+      }
+    },
     "No space has been freed yet. To undo, use “Put Back” in Finder." : {
       "localizations" : {
         "en" : {
@@ -3071,6 +3135,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hiçbir şey okunamadı"
+          }
+        }
+      }
+    },
+    "Nothing here takes space on disk." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing here takes space on disk."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Burada diskte yer tutan bir şey yok."
           }
         }
       }
@@ -3451,6 +3531,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Okunamadı. Diski denetleyip yeniden deneyin."
+          }
+        }
+      }
+    },
+    "Ring" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ring"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Halka"
+          }
+        }
+      }
+    },
+    "ring %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ring %lld"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld. halka"
           }
         }
       }
@@ -4558,6 +4670,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dolu"
+          }
+        }
+      }
+    },
+    "View" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Görünüm"
+          }
+        }
+      }
+    },
+    "Width of the detail panel" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Width of the detail panel"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayrıntı panelinin genişliği"
           }
         }
       }

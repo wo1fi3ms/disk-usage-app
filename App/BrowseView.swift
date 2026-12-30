@@ -20,16 +20,13 @@ struct BrowseView: View {
     /// The item that could not be shown in Finder because it is gone
     @State private var missing: NodeID?
 
-    static let panelWidth: CGFloat = 372
-
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
-            HStack(spacing: 0) {
+            ChartSplit(browser: browser, reveal: show) {
                 OutlineList(browser: browser, reveal: show, trash: trash)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                Divider()
+            } panel: {
                 Group {
                     if browser.isUnreadListShown {
                         UnreadListView(
@@ -49,7 +46,6 @@ struct BrowseView: View {
                         )
                     }
                 }
-                .frame(width: Self.panelWidth)
                 .environment(
                     \.unreadContext,
                     UnreadContext(

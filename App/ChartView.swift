@@ -43,6 +43,9 @@ final class ChartView: NSView {
         wantsLayer = true
         addSubview(drawing)
         addSubview(marks)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(panelScrolled), name: NSScrollView.didLiveScrollNotification,
+            object: nil)
         addTrackingArea(
             NSTrackingArea(
                 rect: .zero,
@@ -112,6 +115,39 @@ final class ChartView: NSView {
     /// The command applies only to what a visible focus shows
     private func publishAim() {
         onAim(isFocused && window != nil ? marks.cursor.flatMap { scene?.target(of: $0) } : nil)
+    }
+
+    /// Kullanıcı paneli kaydırıp işaretli öğeyi görünmez yaparsa işaret bırakılır ve klavye
+    /// listeye döner: ⌘⌫ görünmeyen bir öğeye uygulanmaz. Uygulamanın kendi kaydırması (ok
+    /// tuşuyla öğeyi görünür yapmak) canlı kaydırma bildirmez.
+    ///
+    /// When the person scrolls the panel so that the marked item goes out of sight, the mark is
+    /// dropped and the keyboard goes back to the list: ⌘⌫ never applies to an item out of sight.
+    /// The app's own scrolling, which brings an item into sight, is not a live scroll.
+    @objc private func panelScrolled(_ notification: Notification) {
+        guard isFocused, let index = marks.cursor,
+            notification.object as? NSScrollView === enclosingScrollView
+        else {
+            return
+        }
+        let item = viewFrame(of: index)
+        if !visibleRect.contains(NSPoint(x: item.midX, y: item.midY)) {
+            hover(nil)
+            setCursor(nil)
+            onLeave()
+        }
+    }
+
+    /// Öğenin görünümün koordinatındaki dikdörtgeni
+    /// The rectangle of an element in the view's coordinates
+    private func viewFrame(of index: Int) -> NSRect {
+        guard let scene, scene.elements.indices.contains(index) else {
+            return .zero
+        }
+        let box = ChartRenderer.path(of: scene.elements[index], fan: scene.fan).boundingBox
+        return NSRect(
+            x: box.minX * scale + ChartPanel.margin, y: box.minY * scale + ChartPanel.margin,
+            width: box.width * scale, height: box.height * scale)
     }
 
     /// Görünümden çıkan grafik hiçbir şeyi göstermez / A chart taken off screen points at nothing
@@ -252,6 +288,11 @@ final class ChartView: NSView {
 
     private func focus(_ index: Int) {
         setCursor(index)
+        // Klavyenin işaretlediği görünür olmalı. Önce işaret konur, yoksa kaydırma eskisini
+        // görünmez bulup bırakır.
+        // What the keyboard marks has to be in sight. The mark is set first: the scroll would
+        // otherwise find the old one out of sight and drop it.
+        scrollToVisible(viewFrame(of: index))
         if let element = accessibleElement(at: index) {
             NSAccessibility.post(element: element, notification: .focusedUIElementChanged)
         }
@@ -416,11 +457,7 @@ final class ChartView: NSView {
         guard let scene, scene.elements.indices.contains(index), let window else {
             return .zero
         }
-        let box = ChartRenderer.path(of: scene.elements[index], fan: scene.fan).boundingBox
-        let rect = NSRect(
-            x: box.minX * scale + ChartPanel.margin, y: box.minY * scale + ChartPanel.margin,
-            width: box.width * scale, height: box.height * scale)
-        return window.convertToScreen(convert(rect, to: nil))
+        return window.convertToScreen(convert(viewFrame(of: index), to: nil))
     }
 
     fileprivate func isFramed(_ index: Int) -> Bool {

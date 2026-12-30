@@ -411,6 +411,7 @@ enum KeyChecks {
         listAndCharts()
         voiceOver()
         chartMenu()
+        scrolledAway()
         moving()
         panels()
         leaving()
@@ -634,6 +635,51 @@ enum KeyChecks {
             chart.menuDidClose(menu)
         }
         expect(checked.count >= 2, "the context menu was tried on \(checked) only")
+    }
+
+    /// Kaydırılıp görünmez olan bir işaret bırakılır / A mark scrolled out of sight is dropped
+    private static func scrolledAway() {
+        guard let chart, let scroll = chart.enclosingScrollView,
+            let document = scroll.documentView, let browser
+        else {
+            return
+        }
+        // Diskin rakamları paneli uzatır / The figures of the disk make the panel long
+        let selected = browser.selection
+        browser.select(.item(browser.tree.root))
+        window.setContentSize(NSSize(width: 1100, height: 520))
+        pass(0.4)
+        window.makeFirstResponder(chart)
+        press(.right)
+        expect(browser.chartTarget != nil, "the chart does not aim with its mark in sight")
+        let end = max(0, document.frame.height - scroll.contentView.bounds.height)
+        expect(
+            end > chart.frame.height / 2,
+            "the panel does not scroll far enough to try this: \(end), chart \(chart.frame.height)")
+        // Kullanıcının tekerleği gibi / As the person's scroll wheel
+        for _ in 0..<12 {
+            let wheel = CGEvent(
+                scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -10, wheel2: 0,
+                wheel3: 0)!
+            chart.scrollWheel(with: NSEvent(cgEvent: wheel)!)
+            pass(0.05)
+        }
+        pass(0.4)
+        expect(chart.keyboardTarget == nil, "a mark out of sight stays")
+        expect(browser.chartTarget == nil, "a mark out of sight can still be moved")
+        wait("the keyboard did not go back to the list") { isListFocused }
+
+        // Grafiğe dönünce işaret görünür hâle kaydırılır
+        // Back in the chart the mark is scrolled into sight
+        window.makeFirstResponder(chart)
+        press(.right)
+        expect(
+            chart.keyboardTarget.map { chart.visibleRect.contains(chart.point(of: $0)) } == true,
+            "the new mark is not in sight")
+        press(.escape)
+        window.setContentSize(NSSize(width: 1100, height: 720))
+        browser.select(selected)
+        pass(0.4)
     }
 
     private static func moving() {

@@ -227,16 +227,24 @@ struct DetailPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .font(.callout)
+            // Seçilebilir yazı kendini iki öğe olarak sunar; ad ve yol tek öğedir
+            // Selectable text shows up as two elements; the name and the path are one
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isStaticText)
         }
     }
 
     private func fact(_ label: LocalizedStringKey, _ value: String) -> some View {
+        // `GridRow` tek öğe olamaz; adı değerin öğesi taşır
+        // A `GridRow` cannot be one element; the element of the value carries the name
         GridRow {
             Text(label)
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             Text(verbatim: value)
                 .monospacedDigit()
+                .accessibilityLabel(Text(label))
+                .accessibilityValue(Text(verbatim: value))
         }
-        .accessibilityElement(children: .combine)
     }
 }

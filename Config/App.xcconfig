@@ -1,5 +1,7 @@
 // Ürün adı ve kimliği yalnızca burada durur / The product name and identity live only here
 PRODUCT_NAME = DiskUsage
+// Deponun, sürüm arşivlerinin ve cask'ın adı / The name of the repository, the release archives and the cask
+RELEASE_SLUG = disk-usage-app
 PRODUCT_BUNDLE_IDENTIFIER = io.github.wo1fi3ms.disk-usage-app
 MARKETING_VERSION = 0.1.0
 CURRENT_PROJECT_VERSION = 1

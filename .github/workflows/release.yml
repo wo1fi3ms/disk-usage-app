@@ -1,0 +1,165 @@
+# Sürüm etiketi push edilince uygulamayı imzasız derler, derleme kanıtı üretir ve TASLAK release açar.
+# İmza, Apple onayı ve yayın burada yapılmaz: bkz. docs/releasing.md. Hiçbir iş sır kullanmaz.
+#
+# On a version tag push: builds the unsigned app, attests the build and opens a DRAFT release.
+# Signing, notarization and publishing do not happen here: see docs/releasing.md. No job uses a secret.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+# Varsayılan yetki yok; her iş gerekeni kendisi ister
+# No permissions by default; each job asks for what it needs
+permissions: {}
+
+# Açıkça yazılınca pipefail da açılır / Naming the shell turns pipefail on as well
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  check:
+    name: Check the tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      unsigned: ${{ steps.facts.outputs.unsigned_archive }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Biçim, uygulama sürümü ve commit'in main'de olması / Format, app version, and the commit being on main
+      - name: Check format, version and commit
+        id: facts
+        run: |
+          python3 scripts/release_info.py --tag "$TAG" --repository "$GITHUB_REPOSITORY" \
+            --main refs/remotes/origin/main | tee -a "$GITHUB_OUTPUT"
+
+      - name: Personal data check
+        run: python3 scripts/check_personal_data.py
+
+  # Depo kodunu çalıştırır; bu yüzden yazma yetkisi ve kimlik belirteci yoktur
+  # Runs code of the repository, so it has no write permission and no identity token
+  build:
+    name: Test and build
+    needs: check
+    runs-on: xcode-27
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      ARCHIVE: ${{ needs.check.outputs.unsigned }}
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Toolchain
+        run: xcodebuild -version
+
+      - name: Tests
+        run: make test
+
+      - name: Build
+        run: make build
+
+      - name: Check and pack the app
+        id: pack
+        run: |
+          scripts/package-app.sh "dist/$ARCHIVE"
+          echo "sha256=$(shasum -a 256 "dist/$ARCHIVE" | cut -d ' ' -f 1)" | tee -a "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-app
+          path: dist/${{ needs.check.outputs.unsigned }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # Yazma yetkisi yalnızca burada; bu iş depo kodunu almaz ve çalıştırmaz
+  # Write permission exists only here; this job neither checks out nor runs code of the repository
+  draft:
+    name: Attest and draft
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write      # taslak release / the draft release
+      id-token: write      # Sigstore imzası için kimlik / identity for the Sigstore signature
+      attestations: write  # kanıtı saklama / storing the attestation
+      actions: read        # derleme işinin makinesini sorma / asking which machine the build ran on
+    env:
+      ARCHIVE: ${{ needs.check.outputs.unsigned }}
+      SHA256: ${{ needs.build.outputs.sha256 }}
+    steps:
+      # Önceki işler depo kodu çalıştırdı; değerleri burada yeniden denetlenir
+      # The earlier jobs ran code of the repository, so their values are checked again here
+      - name: Check the values
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || { echo "::error::Unexpected tag"; exit 1; }
+          [[ "$ARCHIVE" =~ ^[a-z0-9-]+-${TAG#v}-unsigned\.zip$ ]] || { echo "::error::Unexpected archive name"; exit 1; }
+          [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Unexpected digest"; exit 1; }
+
+      # Kanıt, derlemenin değil bu işin makinesini yazar; derlemeninki burada denetlenir.
+      # GitHub'ın kendi makineleri 0 numaralı gruptadır; depoya eklenen bir makine orada olamaz.
+      # The attestation names the machine of this job, not that of the build, so the build's is checked here.
+      # GitHub's own machines are in group 0; a machine added to the repository cannot be.
+      - name: Require a build machine of GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          group="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == "Test and build") | "\(.runner_group_id) \(.runner_group_name)"')"
+          [ "$group" = "0 GitHub Actions" ] || { echo "::error::The build did not run on a machine of GitHub"; exit 1; }
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-app
+          path: dist
+
+      - name: Verify the digest
+        run: |
+          [ "$(ls -A dist)" = "$ARCHIVE" ] || { echo "::error::Unexpected files in the artifact"; exit 1; }
+          echo "$SHA256  dist/$ARCHIVE" | shasum -a 256 --check --strict
+
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/${{ needs.check.outputs.unsigned }}
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$TAG\") | .id")"
+          [ -z "$existing" ] || { echo "::error::A release for $TAG exists already"; exit 1; }
+          signed="${ARCHIVE%-unsigned.zip}.zip"
+          {
+            echo "**\`$signed\`** is the app to install. The maintainer signs it and has Apple notarize it on their own Mac, outside GitHub Actions."
+            echo
+            echo "**\`$ARCHIVE\`** is the build it was made from, for checking only. GitHub Actions built it from \`$TAG\` (commit \`$GITHUB_SHA\`); it has no identity in its signature, so macOS will not open it like a normal app."
+            echo
+            echo "SHA-256 of the unsigned build: \`$SHA256\`"
+            echo
+            echo "[What you can and cannot verify](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/releasing.md)"
+          } > notes.md
+          options=()
+          if [[ "$TAG" == *-rc.* ]]; then options+=(--prerelease); fi
+          gh release create "$TAG" "dist/$ARCHIVE" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "$TAG" --notes-file notes.md ${options[@]+"${options[@]}"}

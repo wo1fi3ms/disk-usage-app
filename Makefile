@@ -1,10 +1,11 @@
 DERIVED_DATA := build/DerivedData
-APP := $(DERIVED_DATA)/Build/Products/Release/DiskUsage.app
+PRODUCT_NAME := $(shell sed -n 's/^PRODUCT_NAME = //p' Config/App.xcconfig)
+APP := $(DERIVED_DATA)/Build/Products/Release/$(PRODUCT_NAME).app
 SWIFT_SOURCES := App Packages/Core/Package.swift Packages/Core/Sources Packages/Core/Tests scripts/render
 CATALOGS := $(wildcard App/*.xcstrings)
 export PYTHONDONTWRITEBYTECODE := 1
 
-.PHONY: build test check format format-check strings-check personal-data-check
+.PHONY: build test test-package test-scripts check format format-check strings-check personal-data-check
 
 # Evrensel uygulamayı imza kimliği olmadan derler / Builds the universal app without a signing identity
 build:
@@ -12,9 +13,14 @@ build:
 		-derivedDataPath $(DERIVED_DATA) -destination 'generic/platform=macOS' -quiet build
 	@echo "Built $(APP)"
 
-test:
+# İkisi birbirinden bağımsız: `make -j2 test` / The two are independent: `make -j2 test`
+test: test-package test-scripts
+
+test-package:
 	swift test --package-path Packages/Core
-	python3 -m unittest discover -s scripts -p 'test_*.py'
+
+test-scripts:
+	python3 scripts/run_tests.py
 
 check: format-check strings-check personal-data-check
 

@@ -73,12 +73,10 @@ jobs:
       - name: Build and translation check
         run: make strings-check
 
-      - name: Universal binary and minimum system version
-        run: |
-          app=build/DerivedData/Build/Products/Release/DiskUsage.app
-          lipo "$app/Contents/MacOS/DiskUsage" -verify_arch arm64
-          lipo "$app/Contents/MacOS/DiskUsage" -verify_arch x86_64
-          test "$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")" = "15.0"
+      # Sürüm iş akışıyla aynı denetim: evrensel, doğru sürüm ve kimlik
+      # The same check as in the release workflow: universal, right versions and identifier
+      - name: Check and pack the app
+        run: scripts/package-app.sh build/app-unsigned.zip
 
       - name: Tests
         run: make test

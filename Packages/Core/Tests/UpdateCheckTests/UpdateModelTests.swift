@@ -216,6 +216,35 @@ func aClockSetBackDoesNotStopTheCheck(back: TimeInterval) async {
     #expect(!model.isCheckingByHand)
 }
 
+/// Süren kendiliğinden denetime katılan elle denetimin sonucu ekranda kalır
+/// The outcome of a check by hand that joins an automatic one stays on screen
+@MainActor
+@Test(arguments: [
+    (ReleaseResponse(status: 404), UpdateResult.noRelease),
+    (published("v1.2.3"), .upToDate),
+])
+func aCheckByHandThatJoinsAnAutomaticOneKeepsItsOutcome(
+    answer: ReleaseResponse, expected: UpdateResult
+) async {
+    let fixture = Fixture()
+    fixture.network.answers(.success(answer))
+    fixture.network.hold()
+    let model = fixture.model(consent: true)
+    async let automatic: Void = model.checkIfDue()
+    while fixture.network.requests.isEmpty {
+        await Task.yield()
+    }
+    async let byHand = model.checkNow()
+    while !model.isCheckingByHand {
+        await Task.yield()
+    }
+    fixture.network.answerHeld()
+    _ = await automatic
+    #expect(await byHand == expected)
+    #expect(model.shownResult == expected)
+    #expect(fixture.network.requests.count == 1)
+}
+
 @MainActor
 @Test(arguments: [
     (Result<ReleaseResponse, TransportFailure>.failure(.unreachable), UpdateResult.offline),

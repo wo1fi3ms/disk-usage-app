@@ -56,6 +56,13 @@ public final class LanguageSetting {
         let stored = Self.stored(defaults, domain)
         choice = stored
         atLaunch = stored
+        // Uygulamada olmayan bir dil için kalmış anahtar, "Sistem" görünürken sistemin dilini
+        // ezerdi ve seçimle kaldırılamazdı
+        // A key left over for a language the app does not have would override the system's
+        // language while "System" is shown, and choosing could not remove it
+        if stored == .system, defaults.persistentDomain(forName: domain)?[Self.key] != nil {
+            defaults.removeObject(forKey: Self.key)
+        }
     }
 
     /// Seçim açılıştakinden farklı: uygulama yeniden açılmalı

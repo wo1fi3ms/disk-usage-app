@@ -68,6 +68,14 @@ func aChoiceIsStoredAndSystemRemovesIt(choice: LanguageChoice, code: String) {
     #expect(!setting.needsRestart)
 }
 
+@MainActor @Test func aKeyForALanguageTheAppLacksIsRemovedAtLaunch() {
+    let domain = Domain()
+    domain.defaults.set(["de"], forKey: "AppleLanguages")
+    let setting = domain.setting()
+    #expect(setting.choice == .system)
+    #expect(domain.stored == nil)
+}
+
 /// Sistem Ayarları aynı anahtarı bölge ekiyle yazabilir
 /// System Settings writes the same key, possibly with a region
 @MainActor @Test func aChoiceMadeInSystemSettingsIsShown() {

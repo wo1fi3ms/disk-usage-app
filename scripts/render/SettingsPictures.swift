@@ -31,6 +31,16 @@ func settingsPictures() -> [Picture] {
             checked(pictureUpdates(PictureNetwork(answer), cask: cask))
         }
     }
+    // Yeni sürüm bilinirken başarısız bir denetim / A failed check while a newer version is known
+    pictures.append(
+        settings("check-offline-known") {
+            let network = PictureNetwork()
+            let updates = checked(pictureUpdates(network, cask: true))
+            network.answers(.offline)
+            updates.checkAndTell()
+            spin { network.count == 2 && !updates.isCheckingByHand }
+            return updates
+        })
     pictures.append(
         settings("check-running") {
             let updates = pictureUpdates(PictureNetwork(.silence))

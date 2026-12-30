@@ -59,6 +59,10 @@
     }
 
     extension UpdateResult {
+        var isNewer: Bool {
+            if case .newer = self { true } else { false }
+        }
+
         /// Sonucun yazısı; yanıttan hiçbir metin girmez
         /// The text of the outcome; no text of the answer goes into it
         var message: String {
@@ -127,15 +131,18 @@
                     Text("Checking…")
                         .accessibilityHidden(true)
                 }
-            } else if let result = model.shownResult {
+            } else if let result = model.shownResult, !result.isNewer {
                 Text(verbatim: result.message)
-                if case .newer(let version) = result {
-                    Button("Open Release Page") {
-                        actions.openPage(model.repository.releasePage(version))
-                    }
-                    if model.isCaskInstalled {
-                        CaskUpgrade(command: model.repository.upgradeCommand, actions: actions)
-                    }
+            }
+            // Bilinen yeni sürüm, başarısız bir denetimin yanında da elde kalır
+            // A newer version already known stays in reach, beside a failed check too
+            if let version = model.availableVersion {
+                Text(verbatim: UpdateResult.newer(version).message)
+                Button("Open Release Page") {
+                    actions.openPage(model.repository.releasePage(version))
+                }
+                if model.isCaskInstalled {
+                    CaskUpgrade(command: model.repository.upgradeCommand, actions: actions)
                 }
             }
         }

@@ -116,12 +116,7 @@ public final class UpdateModel {
         guard consent == .allowed, isDue else {
             return
         }
-        let result = await check()
-        // Yanıt geldiyse elle alınmış eski sonuç artık geçersiz
-        // With an answer, an older outcome of a check by hand no longer holds
-        if result.isAnswer, !isCheckingByHand {
-            resultByHand = nil
-        }
+        _ = await check()
     }
 
     /// Düğmeyle denetim; sonucu her zaman söylenir / The check by button; it always tells
@@ -174,6 +169,11 @@ public final class UpdateModel {
         guard result.isAnswer else {
             return
         }
+        // Yanıt geldiyse elle alınmış eski sonuç geçersiz. Denetimi bekleyenlerden önce silinir:
+        // düğmeyle bekleyen kendi sonucunu sonra yazar
+        // With an answer an older outcome by hand no longer holds. Cleared before any waiter
+        // resumes, so that one who waits by button writes its own outcome afterwards
+        resultByHand = nil
         lastCheck = now()
         defaults.set(lastCheck, forKey: Keys.check)
         if case .newer(let version) = result {

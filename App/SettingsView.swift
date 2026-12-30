@@ -45,6 +45,12 @@ struct SettingsView: View {
         .onReceive(
             NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
         ) { _ in language.refresh() }
+        // Söylenen engel kaldırılıp pencereye dönülünce eski yazı kalmasın
+        // Once the obstacle is gone and the window is back, the old message is not to stay
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
+        ) { _ in didFail = false }
+        .onChange(of: session.restartCost) { didFail = false }
     }
 
     @ViewBuilder

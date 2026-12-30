@@ -1483,7 +1483,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Okudukları bu Mac'ten dışarı çıkmaz."
+            "value" : "Uygulamanın okuduğu hiçbir şey bu Mac'ten dışarı çıkmaz."
           }
         }
       }
@@ -1627,7 +1627,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uygulama yeniden başlatılmadı. Açık pencereyi kapatın ya da uygulamadan çıkıp yeniden açın."
+            "value" : "Uygulama yeniden başlatılmadı. Açık iletişim kutusunu kapatın ya da uygulamadan çıkıp yeniden açın."
           }
         }
       }

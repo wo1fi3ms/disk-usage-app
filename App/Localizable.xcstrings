@@ -1168,6 +1168,40 @@
         }
       }
     },
+    "The marked item is out of sight. Scroll to it to move it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The marked item is out of sight. Scroll to it to move it."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İşaretli öğe görünmüyor. Taşımak için ona kaydırın."
+          }
+        }
+      }
+    },
+    "and %lld more" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "and %lld more"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ve %lld öğe daha"
+          }
+        }
+      }
+    },
     "data of the file system itself" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5051,6 +5085,199 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hesabınızın bunları okuma izni yok. Çoğunlukla başka bir kullanıcıya ya da sisteme aittirler."
+          }
+        }
+      }
+    },
+    "The folder in the middle cannot be moved from the chart. Select it in the list." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The folder in the middle cannot be moved from the chart. Select it in the list."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ortadaki klasör grafikten taşınamaz. Onu listeden seçin."
+          }
+        }
+      }
+    },
+    "Select" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seç"
+          }
+        }
+      }
+    },
+    "Select Enclosing Folder" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select Enclosing Folder"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Üst Klasörü Seç"
+          }
+        }
+      }
+    },
+    "List More" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "List More"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daha Fazla Listele"
+          }
+        }
+      }
+    },
+    "“%@” is no longer there. Scan again to update the list." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is no longer there. Scan again to update the list."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” artık yerinde değil. Listeyi güncellemek için yeniden tarayın."
+          }
+        }
+      }
+    },
+    "Inside %@ · blue with a line inside: the largest item and the largest inside it" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inside %@ · blue with a line inside: the largest item and the largest inside it"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ içinde · içinde çizgi olan mavi: en büyük öğe ve içindeki en büyük"
+          }
+        }
+      }
+    },
+    "Wider Detail Panel" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wider Detail Panel"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayrıntı Panelini Genişlet"
+          }
+        }
+      }
+    },
+    "Narrower Detail Panel" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Narrower Detail Panel"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayrıntı Panelini Daralt"
+          }
+        }
+      }
+    },
+    "Automatic Panel Width" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic Panel Width"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panel Genişliği Otomatik"
+          }
+        }
+      }
+    },
+    "About %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yaklaşık %@"
+          }
+        }
+      }
+    },
+    "Scan finished. %@, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan finished. %1$@, %2$@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarama bitti. %1$@, %2$@"
+          }
+        }
+      }
+    },
+    "Scan cancelled" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan cancelled"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarama iptal edildi"
           }
         }
       }

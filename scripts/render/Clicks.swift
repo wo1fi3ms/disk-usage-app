@@ -90,6 +90,22 @@ enum Clicks {
         }
         sync()
 
+        // Grup satırı VoiceOver ile de basılır / A group row is pressed with VoiceOver too
+        if let row = groupRow() {
+            let listed = browser.rows(of: folder).count
+            let view = outline.rowView(atRow: row, makeIfNecessary: true)
+            expect(
+                view?.accessibilityCustomActions()?.map(\.name) == ["List More"],
+                "the actions of a group row are \(view?.accessibilityCustomActions()?.map(\.name) ?? [])"
+            )
+            expect(view?.accessibilityPerformPress() == true, "a group row cannot be pressed")
+            sync()
+            expect(
+                browser.rows(of: folder).count == listed + 100, "a press did not list more")
+        } else {
+            expect(false, "there is no group row")
+        }
+
         for number in 1...3 {
             guard let row = groupRow() else {
                 expect(false, "there is no group row")

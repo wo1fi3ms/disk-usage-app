@@ -31,6 +31,7 @@ struct OutlineList: NSViewRepresentable {
         context.coordinator.sync(
             revision: browser.revision, selection: browser.selection,
             scroll: browser.scrollRequest)
+        context.coordinator.takeFocus(request: browser.listFocusRequest)
     }
 
     static func dismantleNSView(_ view: NSScrollView, coordinator: OutlineCoordinator) {
@@ -58,6 +59,23 @@ final class ListOutlineView: NSOutlineView {
     var onNewClick: () -> Void = {}
     var isAfterGroupClick: () -> Bool = { false }
     private var newClickTime: TimeInterval = 0
+    /// Klavye odağı çerçevesi; yalnızca odak klavyeyle geldiyse ya da klavye kullanılıyorsa
+    /// The frame of the keyboard focus; only while the focus came by keyboard or is used by it
+    let focusFrame = FocusFrameView()
+    var showsKeyboardFocus: Bool { !focusFrame.isHidden }
+
+    override func becomeFirstResponder() -> Bool {
+        let taken = super.becomeFirstResponder()
+        if taken, NSApp.currentEvent?.type == .keyDown {
+            focusFrame.isHidden = false
+        }
+        return taken
+    }
+
+    override func resignFirstResponder() -> Bool {
+        focusFrame.isHidden = true
+        return super.resignFirstResponder()
+    }
 
     /// Grup satırındaki tıklamadan hemen sonraki tıklama, altına kayan açma okuna ya da düğmeye
     /// gitmez. Her yeni tıklama, açma okundaki de, buradan geçer.
@@ -91,7 +109,12 @@ final class ListOutlineView: NSOutlineView {
         guard !event.modifierFlags.contains(.command) else {
             return super.keyDown(with: event)
         }
+        focusFrame.isHidden = false
         switch event.specialKey {
+        // Tablo Sekme'yi kendisi yutar; odak sıradaki görünüme buradan geçer
+        // The table swallows Tab itself; the focus moves on to the next view from here
+        case .tab? where !event.modifierFlags.contains(.shift): window?.selectNextKeyView(self)
+        case .tab?, .backTab?: window?.selectPreviousKeyView(self)
         case .leftArrow?: onLeft()
         case .rightArrow?: onRight()
         case .carriageReturn?, .enter?, .newline?: onReturn()
@@ -122,6 +145,7 @@ final class ListOutlineView: NSOutlineView {
 
     /// Boş alana tıklamak seçimi kaldırmaz / A click on empty space keeps the selection
     override func mouseDown(with event: NSEvent) {
+        focusFrame.isHidden = true
         let clicked = row(at: convert(event.locationInWindow, from: nil))
         // Denetim, komut ve üst karakterli tıklamalar tabloya kalır
         // Clicks with Control, Command or Shift are left to the table
@@ -131,6 +155,56 @@ final class ListOutlineView: NSOutlineView {
             return
         }
         super.mouseDown(with: event)
+    }
+}
+
+/// Odağı olan görünümün çevresindeki çerçeve / The frame around the view that has the focus
+private final class ListScrollView: NSScrollView {
+    private var frameOnTop: NSView?
+
+    func add(_ view: NSView) {
+        frameOnTop = view
+        addSubview(view)
+        view.frame = bounds
+    }
+
+    // Kaydırma görünümü eklenen görünümü kendisi boyutlandırmaz
+    // A scroll view does not resize a view added to it
+    override func tile() {
+        super.tile()
+        frameOnTop?.frame = bounds
+    }
+}
+
+final class FocusFrameView: NSView {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        isHidden = true
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("not used")
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.keyboardFocusIndicatorColor.withAlphaComponent(1).setStroke()
+        let path = NSBezierPath(rect: bounds.insetBy(dx: 1, dy: 1))
+        path.lineWidth = 2
+        path.stroke()
+    }
+}
+
+/// Saydam olmayan başlık: kaydırılan satırlar ardından görünmez
+/// A header that is not see-through: rows scrolled under it do not show
+final class ListHeaderView: NSTableHeaderView {
+    override func draw(_ dirtyRect: NSRect) {
+        Palette.background.nsColor.setFill()
+        dirtyRect.fill()
+        super.draw(dirtyRect)
     }
 }
 
@@ -153,6 +227,7 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
     private var expanded: Set<NodeID> = []
     private var highlighted: Set<NodeID> = []
     private var scrolled = 0
+    private var focusRequest = 0
     private var treeRevision = 0
     /// Tabloya en son verilen öncü satır; değişince ona kaydırılır
     /// The lead row last given to the table; it is scrolled to when it changes
@@ -201,13 +276,18 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
         outline.onReturn = { [weak self] in self?.returnPressed() }
         outline.menuForRow = { [weak self] row in self?.menu(for: row) }
         outline.setAccessibilityLabel(String(localized: "Contents by size"))
+        if let header = outline.headerView {
+            outline.headerView = ListHeaderView(frame: header.frame)
+        }
+        DisplayOptions.observe(self, #selector(displayOptionsChanged))
 
-        let scroll = NSScrollView()
+        let scroll = ListScrollView()
         scroll.documentView = outline
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.drawsBackground = true
         scroll.backgroundColor = Palette.background.nsColor
+        scroll.add(outline.focusFrame)
 
         isApplying = true
         outline.reloadData()
@@ -219,6 +299,7 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
         // An old scroll request is not replayed in a list that is set up anew
         scrolled = browser.scrollRequest?.number ?? 0
         treeRevision = browser.treeRevision
+        focusRequest = browser.listFocusRequest
         sync(revision: browser.revision, selection: browser.selection, scroll: nil)
         DispatchQueue.main.async { [outline] in
             outline.window?.makeFirstResponder(outline)
@@ -245,6 +326,24 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
         outline.target = nil
         items = [:]
         children = [:]
+    }
+
+    /// Komut ya da kapanan bir panel odağı listeye geri istediğinde
+    /// When a command or a closed panel asks for the focus to be back in the list
+    func takeFocus(request: Int) {
+        guard request != focusRequest else {
+            return
+        }
+        focusRequest = request
+        DispatchQueue.main.async { [outline] in
+            outline.window?.makeFirstResponder(outline)
+        }
+    }
+
+    @objc private func displayOptionsChanged() {
+        outline.enumerateAvailableRowViews { view, _ in
+            (view.view(atColumn: 1) as? BarCellView)?.bar.needsDisplay = true
+        }
     }
 
     // MARK: Modelden tabloya / From the model to the table
@@ -396,6 +495,78 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
         }
     }
 
+    // MARK: VoiceOver eylemleri / VoiceOver actions
+
+    /// Grup satırına basmak Return gibidir: daha fazlasını listeler ya da Finder'da gösterir
+    /// A press on a group row is as Return: it lists more, or shows the folder in Finder
+    private func press(_ id: RowID) -> Bool {
+        guard case .group = id, isInModel(id) else {
+            return false
+        }
+        if case .revealInFinder(let folder) = browser.activate(id) {
+            reveal(folder)
+        }
+        return true
+    }
+
+    /// Satırın eylemleri; kök ve grup satırında taşıma yoktur
+    /// The actions of a row; the root and a group row offer no move
+    private func actions(for id: RowID) -> [NSAccessibilityCustomAction] {
+        guard case .item(let node) = id else {
+            return [
+                NSAccessibilityCustomAction(
+                    name: browser.row(id).canShowMore
+                        ? String(localized: "List More") : String(localized: "Show in Finder")
+                ) { [weak self] in
+                    MainActor.assumeIsolated { self?.press(id) ?? false }
+                }
+            ]
+        }
+        var actions = [
+            NSAccessibilityCustomAction(name: String(localized: "Show in Finder")) { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.reveal(node)
+                    return self != nil
+                }
+            }
+        ]
+        if node != browser.tree.root {
+            actions.append(
+                NSAccessibilityCustomAction(name: String(localized: "Move to Trash…")) {
+                    [weak self] in
+                    MainActor.assumeIsolated { self?.move(id) ?? false }
+                })
+        }
+        return actions
+    }
+
+    /// Sağ tık gibi: seçimin dışındaki satır önce tek seçim olur. Kapalıysa nedeni söylenir.
+    /// As a right click: a row outside the selection is selected first. If the command is off,
+    /// the reason is said.
+    private func move(_ id: RowID) -> Bool {
+        guard isInModel(id), let item = items[id], case let row = outline.row(forItem: item),
+            row >= 0
+        else {
+            return false
+        }
+        selectIfOutside(id, at: row)
+        if let refusal = trash.refusal() {
+            if let phrase = refusal.phrase {
+                Announcer.say(Texts.phrase(phrase))
+            }
+            return false
+        }
+        trash.ask()
+        return true
+    }
+
+    private func selectIfOutside(_ id: RowID, at row: Int) {
+        if !browser.selectedRows.contains(id) {
+            outline.selectRowIndexes([row], byExtendingSelection: false)
+            browser.select(id)
+        }
+    }
+
     // MARK: Bağlam menüsü / Context menu
 
     /// Seçimin dışındaki bir satıra sağ tıklamak önce onu seçer
@@ -404,10 +575,7 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
         guard let item = outline.item(atRow: row) as? OutlineItem, isInModel(item.id) else {
             return nil
         }
-        if !browser.selectedRows.contains(item.id) {
-            outline.selectRowIndexes([row], byExtendingSelection: false)
-            browser.select(item.id)
-        }
+        selectIfOutside(item.id, at: row)
         let menu = NSMenu()
         menu.autoenablesItems = false
         if browser.selectedRows.count == 1, case .item = item.id {
@@ -560,7 +728,12 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
     // MARK: NSOutlineViewDelegate
 
     func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
-        ListRowView()
+        let view = ListRowView()
+        if let id = (item as? OutlineItem)?.id {
+            view.onPress = { [weak self] in self?.press(id) ?? false }
+            view.setAccessibilityCustomActions(actions(for: id))
+        }
+        return view
     }
 
     func outlineView(
@@ -585,6 +758,8 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
                     self?.reveal(folder)
                 }
             }
+            let id = item.id
+            cell.offer(actions(for: id)) { [weak self] in self?.press(id) ?? false }
             return cell
         case Self.barColumn:
             let cell = reused as? BarCellView ?? BarCellView(identifier: identifier)
@@ -607,12 +782,9 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
         } else {
             bar.tone = row.groupCount > 0 ? Palette.group : Palette.item
         }
-        let unreadable: Set<ItemState> = [
-            .permissionDenied, .privacyDenied, .readFailed, .partlyRead,
-        ]
-        bar.isHatched = row.states.contains { unreadable.contains($0) }
+        bar.pattern = UnreadPattern(row.states)
         bar.isDotted = row.states.contains(.mayShareBlocks)
-        bar.fillsTrack = bar.isHatched && row.isSizeUnknown
+        bar.fillsTrack = bar.pattern != nil && row.isSizeUnknown
         bar.needsDisplay = true
     }
 

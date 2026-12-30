@@ -1,3 +1,4 @@
+import ChartLayout
 import FileAccess
 import Foundation
 import ScanCore
@@ -793,4 +794,193 @@ func anUnclearOrChangedItemAsksForANewScan(_ outcome: TrashOutcome) async throws
     try harness.select("notes.txt")
     harness.browser.isUnreadListShown = false
     #expect(harness.session.trashRefusal == nil)
+}
+
+// MARK: Grafikten taşıma / Moving from a chart
+
+@MainActor
+private func chart(_ kind: ChartKind, _ browser: BrowserModel) -> ChartScene {
+    ChartScene.make(
+        kind, of: browser, size: CGSize(width: 352, height: 390),
+        text: ChartText(
+            measure: { CGSize(width: Double($0.count) * 7, height: 15) },
+            groupName: { "\($0) smaller items" }, shortGroupName: { "+\($0)" },
+            size: { bytes, _ in ["\(bytes)"] }),
+        otherDataName: "Other data")
+}
+
+private func target(
+    in scene: ChartScene, _ matches: @escaping (ChartElement) -> Bool
+) throws -> ChartTarget {
+    let index = try #require(scene.elements.firstIndex(where: matches))
+    return try #require(scene.target(of: index))
+}
+
+private func manyFiles(_ fixture: FixtureTree) throws {
+    try standardFiles(fixture)
+    try fixture.directory("Many")
+    for number in 0..<30 {
+        try fixture.file("Many/file \(number)", size: 100_000 + number * 10_000)
+    }
+}
+
+@MainActor
+@Test func theCommandMovesTheItemMarkedInAChartAndNotTheSelection() async throws {
+    let harness = try await Harness()
+    try harness.select("notes.txt")
+    let projects = try harness.node("Projects")
+    let marked = try target(in: chart(.nodes, harness.browser)) { $0.content == .item(projects) }
+
+    harness.browser.aimChart(marked)
+    #expect(harness.session.trashRefusal == nil)
+    let confirmation = try await harness.review()
+
+    #expect(confirmation.movable.map(\.item.name) == ["Projects"])
+    // Onaydan önce öğe listede de işaretlidir / Before the confirmation the list marks it too
+    #expect(harness.browser.selection == .item(projects))
+    #expect(harness.browser.selectedRows == [.item(projects)])
+    #expect(harness.browser.chartTarget == nil)
+    #expect(harness.service.requestedPaths.isEmpty)
+}
+
+@MainActor
+@Test(arguments: [["notes.txt", "Exports"], ["notes.txt", "Projects"]])
+func anItemMarkedInAChartMovesAloneWhateverElseIsSelected(selected: [String]) async throws {
+    let harness = try await Harness()
+    let rows = try selected.map { RowID.item(try harness.node($0)) }
+    harness.browser.select(rows, lead: rows[0])
+    let projects = try harness.node("Projects")
+    let marked = try target(in: chart(.nodes, harness.browser)) { $0.content == .item(projects) }
+    harness.browser.aimChart(marked)
+
+    let confirmation = try await harness.review()
+
+    #expect(confirmation.movable.map(\.item.name) == ["Projects"])
+    #expect(harness.browser.selectedRows == [.item(projects)])
+}
+
+@MainActor
+@Test func aMarkedItemIsNotMovedWhileTheUnreadListIsShown() async throws {
+    let harness = try await Harness()
+    try harness.select("notes.txt")
+    let projects = try harness.node("Projects")
+    let marked = try target(in: chart(.nodes, harness.browser)) { $0.content == .item(projects) }
+    harness.browser.aimChart(marked)
+    harness.browser.isUnreadListShown = true
+
+    #expect(harness.session.trashRefusal == .unreadListShown)
+    harness.session.requestTrash()
+    harness.session.requestTrash(marked)
+    await harness.session.trash.work?.value
+    #expect(harness.isIdle)
+}
+
+/// Görünümden kaydırılmış işaret taşınmaz; komut seçime de geçmez
+/// A mark scrolled out of sight is not moved, and the command does not turn to the selection
+@MainActor
+@Test func aMarkOutOfSightIsNotMovedAndTheSelectionIsNotTakenInstead() async throws {
+    let harness = try await Harness()
+    try harness.select("notes.txt")
+    let selected = harness.browser.selection
+    let projects = try harness.node("Projects")
+    var marked = try target(in: chart(.nodes, harness.browser)) { $0.content == .item(projects) }
+    marked.isOutOfSight = true
+    harness.browser.aimChart(marked)
+
+    #expect(harness.session.trashRefusal == .markOutOfSight)
+    harness.session.requestTrash()
+    harness.session.requestTrash(marked)
+    await harness.session.trash.work?.value
+    #expect(harness.isIdle)
+    #expect(harness.browser.selection == selected)
+    // "Finder'da Göster" seçimi gösterir / "Show in Finder" shows the selection
+    #expect(RowID.item(harness.browser.finderNode) == selected)
+}
+
+@MainActor
+@Test func aGroupAGroupArcAndTheCentreAreNeverMoved() async throws {
+    let harness = try await Harness(build: manyFiles)
+    // Seçim taşınabilir bir klasördür: ona dönülseydi test görürdü
+    // The selection is a folder that can be moved: a fallback to it would show
+    try harness.select("Many")
+    let many = try harness.node("Many")
+    let nodes = chart(.nodes, harness.browser)
+    let ring = chart(.ring, harness.browser)
+    let isGroup: (ChartElement) -> Bool = {
+        if case .group = $0.content { true } else { false }
+    }
+    let refused: [(ChartTarget, TrashRefusal)] = [
+        (try target(in: nodes, isGroup), .groupRow),
+        (try target(in: ring, isGroup), .groupRow),
+        (try target(in: nodes) { $0.role == .centre }, .chartCentre),
+    ]
+
+    for (marked, reason) in refused {
+        harness.browser.aimChart(marked)
+        #expect(harness.session.trashRefusal == reason)
+        harness.session.requestTrash()
+        harness.session.requestTrash(marked)
+        await harness.session.trash.work?.value
+        #expect(harness.isIdle)
+        #expect(harness.browser.selection == .item(many))
+    }
+    // Kökün ortadaki düğümü taranan konumdur / The centre node of the root is the scanned location
+    try harness.select("notes.txt")
+    let root = try target(in: chart(.nodes, harness.browser)) { $0.role == .centre }
+    #expect(harness.session.trashRefusal(for: root) == .scannedLocation)
+}
+
+@MainActor
+@Test func anOldOrForeignTargetMovesNothing() async throws {
+    let harness = try await Harness()
+    let other = try await Harness()
+    let projects = try harness.node("Projects")
+    let old = try target(in: chart(.nodes, harness.browser)) { $0.content == .item(projects) }
+    let theirs = try other.node("Projects")
+    let foreign = try target(in: chart(.nodes, other.browser)) { $0.content == .item(theirs) }
+    #expect(harness.session.trashRefusal(for: foreign) == .notAvailable)
+
+    try harness.select("Exports/one.zip")
+    harness.browser.aimChart(old)
+    harness.session.requestSelectionTrash()
+    await harness.session.trash.work?.value
+    _ = try await harness.confirmAndWait()
+    harness.session.trash.dismiss()
+
+    // Taşımadan sonra işaret kalkar; eski hedef bir şeye dönüşmez
+    // After a move the mark is gone; the old target does not turn into anything
+    #expect(harness.browser.chartTarget == nil)
+    #expect(harness.session.trashRefusal(for: old) == .notAvailable)
+    try harness.select("notes.txt")
+    harness.browser.aimChart(old)
+    #expect(harness.session.trashRefusal == .notAvailable)
+    harness.session.requestTrash()
+    await harness.session.trash.work?.value
+    #expect(harness.isIdle)
+}
+
+@MainActor
+@Test func theButtonOfThePanelMovesTheSelectionWhileAChartIsAimed() async throws {
+    let harness = try await Harness()
+    try harness.select("notes.txt")
+    let projects = try harness.node("Projects")
+    let marked = try target(in: chart(.nodes, harness.browser)) { $0.content == .item(projects) }
+    harness.browser.aimChart(marked)
+
+    harness.session.requestSelectionTrash()
+    await harness.session.trash.work?.value
+
+    #expect(harness.confirmation?.movable.map(\.item.name) == ["notes.txt"])
+}
+
+@MainActor
+@Test func theMenuCommandsActOnAResultWithNoSheetUp() async throws {
+    let harness = try await Harness()
+    #expect(harness.session.commandBrowser === harness.browser)
+    harness.session.isGuideShown = true
+    #expect(harness.session.commandBrowser == nil)
+    harness.session.isGuideShown = false
+    try harness.select("notes.txt")
+    _ = try await harness.review()
+    #expect(harness.session.commandBrowser == nil)
 }

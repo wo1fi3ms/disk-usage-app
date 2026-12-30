@@ -24,6 +24,9 @@ struct TrashSelectionSummary: View {
 /// confirmation opens first.
 struct TrashButton: View {
     let trash: TrashCommand
+    /// Sabit çubukta neden düğmelerin altında yazılır
+    /// In the pinned bar the reason is written below the buttons
+    var showsReason = true
 
     var body: some View {
         let refusal = trash.refusal()
@@ -32,6 +35,17 @@ struct TrashButton: View {
                 .frame(maxWidth: .infinity)
         }
         .disabled(refusal != nil)
+        if showsReason {
+            TrashReason(refusal: refusal)
+        }
+    }
+}
+
+/// Komutun kapalı olma nedeni / Why the command is off
+struct TrashReason: View {
+    let refusal: TrashRefusal?
+
+    var body: some View {
         if let phrase = refusal?.phrase {
             Text(verbatim: Texts.phrase(phrase))
                 .font(.callout)

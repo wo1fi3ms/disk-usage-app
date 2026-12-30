@@ -42,7 +42,8 @@ struct BrowseView: View {
                             rescan: rescan,
                             selection: browser.multipleSelection,
                             moved: TrashStrip.size(of: browser),
-                            trash: trash
+                            trash: trash,
+                            missingName: missing.map { browser.name(of: $0) }
                         )
                     }
                 }
@@ -61,6 +62,22 @@ struct BrowseView: View {
                 footer
             }
         }
+        .onChange(of: browser.finderRequest) { _, request in
+            if let request {
+                show(request.node)
+            }
+        }
+        // Kapanan listenin odağı ana listeye döner / The focus of a closed list goes back to the
+        // main one
+        .onChange(of: browser.isUnreadListShown) { _, isShown in
+            if !isShown {
+                browser.focusList()
+            }
+        }
+        // Başka bir seçim ya da ağaç eski uyarıyı bırakır
+        // Another selection or tree drops the old note
+        .onChange(of: browser.selection) { missing = nil }
+        .onChange(of: browser.treeRevision) { missing = nil }
     }
 
     private var header: some View {
@@ -153,8 +170,17 @@ struct BrowseView: View {
 
     private func show(_ node: NodeID) {
         let path = browser.tree.path(of: node)
+        let name = browser.name(of: node)
         Task {
-            missing = await reveal.show(path) ? nil : node
+            if await reveal.show(path) {
+                missing = nil
+            } else {
+                missing = node
+                Announcer.say(
+                    String(
+                        localized:
+                            "“\(name)” is no longer there. Scan again to update the list."))
+            }
         }
     }
 }

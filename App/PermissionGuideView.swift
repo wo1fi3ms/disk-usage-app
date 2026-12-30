@@ -96,6 +96,7 @@ struct PermissionIntroView: View {
                     }
                     Spacer()
                     Button("Scan Now", action: scan)
+                        .keyboardShortcut(.return, modifiers: .command)
                     Button(Texts.keyed(guide.openButtonKey), action: openSettings)
                         .buttonStyle(.borderedProminent)
                         .tint(Palette.primaryButton.color)
@@ -161,6 +162,7 @@ struct PermissionGuideSheet: View {
                 Spacer()
                 if let rescan {
                     Button("Scan Again", action: rescan)
+                        .keyboardShortcut("r")
                 }
                 Button(Texts.keyed(guide.openButtonKey)) {
                     failed = !opener.open(guide.settingsURL)

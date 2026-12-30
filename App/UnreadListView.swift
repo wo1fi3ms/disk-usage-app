@@ -74,6 +74,7 @@ struct UnreadListView: View {
                         Label("Show in Finder", systemImage: "folder")
                             .frame(maxWidth: .infinity)
                     }
+                    .keyboardShortcut("r", modifiers: [.command, .shift])
                     if missing == node {
                         Text("This item is no longer there. Scan again to update the list.")
                             .font(.callout)

@@ -147,3 +147,25 @@ extension ItemState {
         return result
     }
 }
+
+/// Eksik okumanın deseni: hiç okunmayan sık, kısmen okunan seyrek taralıdır. İkisi renk olmadan da
+/// ayrılır.
+///
+/// The pattern of a missing reading: what was not read at all is hatched closely, what was partly
+/// read faintly. The two differ without colour too.
+public enum UnreadPattern: Hashable, Sendable {
+    case notRead
+    case partlyRead
+
+    public init?(_ states: [ItemState]) {
+        if states.contains(where: {
+            [.permissionDenied, .privacyDenied, .readFailed].contains($0)
+        }) {
+            self = .notRead
+        } else if states.contains(.partlyRead) {
+            self = .partlyRead
+        } else {
+            return nil
+        }
+    }
+}

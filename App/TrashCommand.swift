@@ -1,17 +1,21 @@
 import AppKit
 import BrowseCore
 
-/// Listenin ve panelin taşıma komutu: neden kapalı olduğu ve istendiğinde yapılacak iş. İş
-/// yalnızca onay penceresini açar.
+/// Listenin, panelin ve grafiğin taşıma komutu: neden kapalı olduğu ve istendiğinde yapılacak iş.
+/// İş yalnızca onay penceresini açar.
 ///
-/// The move command of the list and panel: why it is off and what asking does. Asking only opens
-/// the confirmation.
+/// The move command of the list, panel and chart: why it is off and what asking does. Asking only
+/// opens the confirmation.
 struct TrashCommand {
     /// Her soruluşta yeniden okunur: sağ tık, menü kurulmadan hemen önce seçimi değiştirir
     /// Read anew at every asking: a right click changes the selection just before the menu is
     /// built
     var refusal: @MainActor () -> TrashRefusal? = { .notAvailable }
     var ask: () -> Void = {}
+    /// Grafikte adı verilen öğe için; seçime hiçbir zaman dönülmez
+    /// For the item named in a chart; never falls back to the selection
+    var targetRefusal: @MainActor (ChartTarget) -> TrashRefusal? = { _ in .notAvailable }
+    var askFor: @MainActor (ChartTarget) -> Void = { _ in }
 }
 
 /// "Çöp Sepeti'ni Aç": Finder'da açar, hiçbir zaman boşaltmaz; resimler boş bir iş koyar

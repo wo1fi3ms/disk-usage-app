@@ -66,6 +66,13 @@ struct RootView: View {
                 refresh()
             }
             .modifier(TrashSheetPresentation(session: session, openTrash: openTrash))
+            // Taramanın bitişi ekran değişiminden söylenir / The end of a scan is told from the
+            // change of screen
+            .onChange(of: session.isScanning) { _, isScanning in
+                if !isScanning {
+                    announceEndOfScan()
+                }
+            }
             // Başka uygulamada açılan ya da silinen dosyalar rakamları değiştirir
             // Files added or removed elsewhere change the figures
             .onReceive(
@@ -106,7 +113,10 @@ struct RootView: View {
                 rescan: session.canRescan ? { session.rescan() } : nil,
                 withdrawChoice: session.isLookingAtChoice ? { session.cancel() } : nil,
                 trash: TrashCommand(
-                    refusal: { session.trashRefusal }, ask: { session.requestTrash() }),
+                    refusal: { session.selectionTrashRefusal },
+                    ask: { session.requestSelectionTrash() },
+                    targetRefusal: { session.trashRefusal(for: $0) },
+                    askFor: { session.requestTrash($0) }),
                 openTrash: openTrash,
                 showGuide: { session.isGuideShown = true }
             )
@@ -120,6 +130,23 @@ struct RootView: View {
                 chooseFolder: { Task { await session.chooseFolder() } },
                 backToStart: { session.backToStart() },
                 showGuide: { session.isGuideShown = true })
+        }
+    }
+
+    private func announceEndOfScan() {
+        switch session.screen {
+        case .browsing(let browser):
+            let root = browser.row(.item(browser.tree.root))
+            let size = Texts.size(
+                root.size, isLowerBound: root.isLowerBound, isUnknown: root.isSizeUnknown)
+            Announcer.say(
+                String(localized: "Scan finished. \(displayName(browser.rootName)), \(size)"))
+        case .problem(let problem):
+            Announcer.say(Texts.keyed(problem.titleKey))
+        case .start:
+            Announcer.say(String(localized: "Scan cancelled"))
+        case .explainingAccess, .scanning:
+            break
         }
     }
 

@@ -7,9 +7,12 @@ struct ScanningView: View {
     let status: ScanStatus
     let cancel: () -> Void
 
+    @State private var announcements = ScanAnnouncements()
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             heading
+                .accessibilityAddTraits(.isHeader)
                 .font(.title3.weight(.medium))
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -51,6 +54,20 @@ struct ScanningView: View {
             RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: status, initial: true) {
+            if let message = announcements.next(status, at: .now) {
+                Announcer.say(words(for: message))
+            }
+        }
+    }
+
+    private func words(for message: ScanAnnouncements.Message) -> String {
+        switch message {
+        case .started(let title): String(localized: "Scanning \(displayName(title))")
+        case .percent(let percent): String(localized: "About \(Texts.wholePercent(percent))")
+        case .found(let items): String(localized: "\(items) items")
+        case .finishing: String(localized: "Putting the results together…")
+        }
     }
 
     private var heading: Text {
@@ -74,6 +91,9 @@ struct ScanningView: View {
                 .accessibilityLabel(Text("Putting the results together…"))
         } else if let fraction = status.fraction {
             UsageBar(fraction: fraction, tone: Palette.largest)
+                .accessibilityRepresentation {
+                    ProgressView(value: fraction) { Text("Scanning") }
+                }
         } else {
             // Klasör taramasında yüzde yoktur / A folder scan has no percentage
             ProgressView()

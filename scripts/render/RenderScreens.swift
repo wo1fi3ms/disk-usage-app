@@ -13,6 +13,8 @@ struct Picture {
     let view: @MainActor () -> AnyView
     /// Çizimden hemen önce / Just before drawing
     var prepare: @MainActor (NSView) -> Void = { _ in }
+    /// Yalnızca bu resimde açık ekran ayarı / A display setting on for this picture only
+    var options = DisplayOptions()
 }
 
 @MainActor
@@ -172,12 +174,19 @@ private func pictures() -> [Picture] {
         problem(.cannotOpen(code: 5)),
         problem(.scanFailed(code: 24)),
         problem(.downloadsNotOff),
-    ] + trashPictures() + permissionPictures() + chartPictures()
+    ] + trashPictures() + permissionPictures() + chartPictures() + polishPictures()
 }
 
-private let appearances: [(String, NSAppearance.Name)] = [
-    ("light", .aqua), ("dark", .darkAqua), ("light-contrast", .accessibilityHighContrastAqua),
-    ("dark-contrast", .accessibilityHighContrastDarkAqua),
+/// Ekran görünmeden yüksek karşıtlıklı görünüm istenemez: `NSAppearance(named:)` düz görünümü
+/// geri verir. Tonlar uygulamanın kendi yüksek karşıtlık yolundan seçtirilir; sistemin kendi
+/// renkleri (yazı, ayırıcı) bu resimlerde olağan kalır.
+///
+/// The high contrast appearance cannot be had off screen: `NSAppearance(named:)` gives the plain
+/// one back. The tones are picked through the app's own high contrast path; the system's colours
+/// (text, separators) stay the ordinary ones in these pictures.
+private let appearances: [(String, NSAppearance.Name, isHighContrast: Bool)] = [
+    ("light", .aqua, false), ("dark", .darkAqua, false), ("light-contrast", .aqua, true),
+    ("dark-contrast", .darkAqua, true),
 ]
 
 @MainActor
@@ -227,8 +236,11 @@ private func write(_ image: NSBitmapImageRep, to url: URL) throws {
 
 @MainActor
 private func render(into folder: URL, language: String) throws {
-    for (appearanceName, appearance) in appearances {
+    for (appearanceName, appearance, isHighContrast) in appearances {
         for picture in pictures() {
+            var options = picture.options
+            options.increaseContrast = isHighContrast
+            DisplayOptions.forced = options
             NSAppearance(named: appearance)!.performAsCurrentDrawingAppearance {
                 MainActor.assumeIsolated {
                     let (window, view) = host(
@@ -263,6 +275,8 @@ enum RenderScreens {
         } else if arguments[1] == "clicks" {
             ChartChecks.clicks()
             Clicks.run()
+        } else if arguments[1] == "keys" {
+            KeysApp.main()
         } else {
             try render(into: folder, language: arguments[3])
         }

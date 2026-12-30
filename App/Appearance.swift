@@ -3,20 +3,53 @@ import BrowseCore
 import ScanCore
 import SwiftUI
 
+/// macOS'un erişilebilirlik görüntü ayarları. `forced` yalnızca resimler ve testler içindir:
+/// ekran dışı çizimde sistem yüksek karşıtlık görünümünü vermez.
+///
+/// The accessibility display settings of macOS. `forced` is for the pictures and tests only: off
+/// screen the system gives no high contrast appearance.
+struct DisplayOptions: Equatable {
+    var increaseContrast = false
+    var differentiateWithoutColour = false
+    var reduceMotion = false
+
+    nonisolated(unsafe) static var forced: DisplayOptions?
+
+    static var current: DisplayOptions {
+        if let forced {
+            return forced
+        }
+        let workspace = NSWorkspace.shared
+        return DisplayOptions(
+            increaseContrast: workspace.accessibilityDisplayShouldIncreaseContrast,
+            differentiateWithoutColour: workspace
+                .accessibilityDisplayShouldDifferentiateWithoutColor,
+            reduceMotion: workspace.accessibilityDisplayShouldReduceMotion)
+    }
+
+    /// Ayar değişince `view` yeniden çizdirilir / Calls `selector` of `observer` on a change
+    static func observe(_ observer: Any, _ selector: Selector) {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            observer, selector: selector,
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+    }
+}
+
 extension Tone {
     /// Görünüme göre kendiliğinden değişen renk / A colour that follows the appearance
     var nsColor: NSColor {
         NSColor(name: nil) { appearance in
+            let match = appearance.bestMatch(from: [
+                .aqua, .darkAqua, .accessibilityHighContrastAqua,
+                .accessibilityHighContrastDarkAqua,
+            ])
+            let isDark = match == .darkAqua || match == .accessibilityHighContrastDarkAqua
+            let isContrast =
+                match == .accessibilityHighContrastAqua
+                || match == .accessibilityHighContrastDarkAqua
+                || DisplayOptions.current.increaseContrast
             let value: Value =
-                switch appearance.bestMatch(from: [
-                    .aqua, .darkAqua, .accessibilityHighContrastAqua,
-                    .accessibilityHighContrastDarkAqua,
-                ]) {
-                case .darkAqua: dark
-                case .accessibilityHighContrastAqua: lightContrast
-                case .accessibilityHighContrastDarkAqua: darkContrast
-                default: light
-                }
+                isDark ? (isContrast ? darkContrast : dark) : (isContrast ? lightContrast : light)
             return NSColor(
                 srgbRed: CGFloat((value.rgb >> 16) & 0xFF) / 255,
                 green: CGFloat((value.rgb >> 8) & 0xFF) / 255,

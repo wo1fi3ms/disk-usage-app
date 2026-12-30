@@ -175,6 +175,7 @@ private func pictures() -> [Picture] {
         problem(.scanFailed(code: 24)),
         problem(.downloadsNotOff),
     ] + trashPictures() + permissionPictures() + chartPictures() + polishPictures()
+        + settingsPictures()
 }
 
 /// Ekran görünmeden yüksek karşıtlıklı görünüm istenemez: `NSAppearance(named:)` düz görünümü

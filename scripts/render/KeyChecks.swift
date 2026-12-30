@@ -74,7 +74,7 @@ final class Scans: Sendable {
     }
 }
 
-private struct HeldStarter: ScanStarting {
+struct HeldStarter: ScanStarting {
     let scans: Scans
 
     func start(_ lease: AccessLease) throws(ScanError) -> any RunningScan {
@@ -82,7 +82,7 @@ private struct HeldStarter: ScanStarting {
     }
 }
 
-private struct MadeUpPicker: LocationAccess {
+struct MadeUpPicker: LocationAccess {
     @MainActor
     func selectLocation() async -> AccessLease? {
         .forTesting(directory: URL(filePath: "/Made Up"))

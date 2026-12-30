@@ -39,6 +39,7 @@ struct SettingsView: View {
         .padding(20)
         .frame(width: Self.width)
         .fixedSize(horizontal: false, vertical: true)
+        .background(Palette.background.color)
         .onAppear { language.refresh() }
         // Dil Sistem Ayarları'ndan da değişebilir / The language can change in System Settings too
         .onReceive(

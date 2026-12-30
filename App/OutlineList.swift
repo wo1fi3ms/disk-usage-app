@@ -544,7 +544,9 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
     /// As a right click: a row outside the selection is selected first. If the command is off,
     /// the reason is said.
     private func move(_ id: RowID) -> Bool {
-        guard let item = items[id], case let row = outline.row(forItem: item), row >= 0 else {
+        guard isInModel(id), let item = items[id], case let row = outline.row(forItem: item),
+            row >= 0
+        else {
             return false
         }
         selectIfOutside(id, at: row)

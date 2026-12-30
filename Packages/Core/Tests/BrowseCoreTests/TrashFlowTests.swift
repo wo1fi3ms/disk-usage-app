@@ -844,6 +844,38 @@ private func manyFiles(_ fixture: FixtureTree) throws {
 }
 
 @MainActor
+@Test(arguments: [["notes.txt", "Exports"], ["notes.txt", "Projects"]])
+func anItemMarkedInAChartMovesAloneWhateverElseIsSelected(selected: [String]) async throws {
+    let harness = try await Harness()
+    let rows = try selected.map { RowID.item(try harness.node($0)) }
+    harness.browser.select(rows, lead: rows[0])
+    let projects = try harness.node("Projects")
+    let marked = try target(in: chart(.nodes, harness.browser)) { $0.content == .item(projects) }
+    harness.browser.aimChart(marked)
+
+    let confirmation = try await harness.review()
+
+    #expect(confirmation.movable.map(\.item.name) == ["Projects"])
+    #expect(harness.browser.selectedRows == [.item(projects)])
+}
+
+@MainActor
+@Test func aMarkedItemIsNotMovedWhileTheUnreadListIsShown() async throws {
+    let harness = try await Harness()
+    try harness.select("notes.txt")
+    let projects = try harness.node("Projects")
+    let marked = try target(in: chart(.nodes, harness.browser)) { $0.content == .item(projects) }
+    harness.browser.aimChart(marked)
+    harness.browser.isUnreadListShown = true
+
+    #expect(harness.session.trashRefusal == .unreadListShown)
+    harness.session.requestTrash()
+    harness.session.requestTrash(marked)
+    await harness.session.trash.work?.value
+    #expect(harness.isIdle)
+}
+
+@MainActor
 @Test func aGroupAGroupArcAndTheCentreAreNeverMoved() async throws {
     let harness = try await Harness(build: manyFiles)
     // Seçim taşınabilir bir klasördür: ona dönülseydi test görürdü

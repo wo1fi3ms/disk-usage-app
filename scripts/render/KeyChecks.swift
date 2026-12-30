@@ -721,6 +721,70 @@ enum KeyChecks {
         wait("Return did not close the result") { isIdle && window.attachedSheet == nil }
         wait("the list lost the focus after a move") { isListFocused }
         expect(browser.movedCount == 1, "not one item moved")
+
+        movingTheNamedElement()
+    }
+
+    /// Sağ tık menüsü ve VoiceOver eylemi, başka bir satır seçili ve başka bir düğüm odaktayken,
+    /// yalnızca adı verilen öğeyi sorar
+    ///
+    /// The context menu and the VoiceOver action ask about the named item alone, while another
+    /// row is selected and another node has the focus
+    private static func movingTheNamedElement() {
+        for way in ["the context menu", "VoiceOver"] {
+            guard let browser, let chart else {
+                return
+            }
+            browser.select(.item(browser.tree.root))
+            pass()
+            guard let scene = chart.scene else {
+                return
+            }
+            let items = scene.elements.filter { $0.role != .centre && $0.role != .group }
+            guard
+                let focused = focusInChart({ $0.role != .centre && $0.role != .group }),
+                let named = items.first(where: { $0.content != focused.content }),
+                let element = chart.accessibilityChildren()?
+                    .compactMap({ $0 as? ChartAccessibilityElement })
+                    .first(where: { $0.content == named.content })
+            else {
+                let shape = scene.elements.map { "\($0.role) \($0.name)" }
+                expect(false, "no two items in the chart for \(way): \(shape)")
+                press(.escape)
+                return
+            }
+            if way == "VoiceOver" {
+                let action = element.accessibilityCustomActions()?
+                    .first { $0.name == "Move to Trash…" }
+                expect(action?.handler?() == true, "VoiceOver cannot move from the chart")
+            } else {
+                let frame = element.accessibilityFrame()
+                let click = NSEvent.mouseEvent(
+                    with: .rightMouseDown,
+                    location: window.convertPoint(
+                        fromScreen: NSPoint(x: frame.midX, y: frame.midY)),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                    clickCount: 1, pressure: 1)!
+                if let menu = chart.menu(for: click), let move = menu.items.last {
+                    chart.menuDidClose(menu)
+                    menu.performActionForItem(at: menu.index(of: move))
+                }
+            }
+            wait("\(way) did not open the confirmation") { confirmation != nil }
+            expect(
+                confirmation?.movable.map(\.item.name) == [named.name],
+                "\(way) asked about something else than \(named.name)")
+            expect(
+                browser.selectedRows == [.item(named.nodeID)],
+                "\(way) left something else selected")
+            wait("no sheet for \(way)") { window.attachedSheet != nil }
+            press(.escape)
+            wait("Escape did not cancel after \(way)") {
+                isIdle && window.attachedSheet == nil
+            }
+            wait("no focus on the list after \(way)") { isListFocused }
+        }
     }
 
     private static var isFinished: Bool {

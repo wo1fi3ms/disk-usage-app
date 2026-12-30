@@ -171,6 +171,15 @@ final class ChartView: NSView {
         window?.makeFirstResponder(self)
         // Fare klavye odağının yerini alır / The mouse takes over from the keyboard focus
         setCursor(nil)
+        // Denetim tuşuyla tıklama sağ tıktır; öğeye basmaz
+        // A click with Control is a right click; it does not press the element
+        if event.modifierFlags.contains(.control) {
+            pressed = nil
+            if let menu = menu(for: event) {
+                NSMenu.popUpContextMenu(menu, with: event, for: self)
+            }
+            return
+        }
         // İkinci tıklama, ilkinin yeni kurduğu grafikte başka bir şeye denk gelir; ortadaki düğüm
         // ise yerinde durur ve art arda tıklanınca yukarı çıkar
         // A second click would land on something else in the chart the first one brought up; the

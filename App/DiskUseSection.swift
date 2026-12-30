@@ -42,10 +42,13 @@ struct DiskUseSection: View {
                     .accessibilityElement(children: .combine)
                 }
             }
-            explanation
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 4) {
+                explanation
+                    .fixedSize(horizontal: false, vertical: true)
+                UnreadNotSeenReasons(use: use)
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
         }
     }
 

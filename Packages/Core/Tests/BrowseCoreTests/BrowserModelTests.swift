@@ -360,7 +360,7 @@ private func names(_ browser: BrowserModel, _ folder: NodeID) -> [String] {
             .file("broken", 0, [.readFailed, .sizeIsLowerBound]),
         ], flags: .sizeIsLowerBound)
 
-    #expect(BrowserModel.unreadableFolders(in: tree) == 2)
+    #expect(UnreadFolders(in: tree).count == 2)
 }
 
 @Test func namesThatWouldBreakALineAreReplaced() {

@@ -6,7 +6,7 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 
 | Part | Contents |
 |---|---|
-| `App/` | The app: start, scanning, result and error screens, the outline list, the detail panel and the string catalog (English and Turkish) |
+| `App/` | The app: start, scanning, result and error screens, the outline list, the detail panel, the access guide, the list of unread folders and the string catalog (English and Turkish) |
 | `Packages/Core`, `BrowseCore` | What the screens show and do, without views: session and scan state, the list's rows and selection, error and item states, colour tones |
 | `Packages/Core`, `FileAccess` | Location selection (system open panel, a dropped folder, a listed disk) and the access lease |
 | `Packages/Core`, `ScanCore` | Scan tree, read-only tree interface, directory reader and worker pool, progress and cancellation, size rules, the two passes over the start-up disk, volume figures, size formatting |
@@ -175,6 +175,15 @@ The path is read back from the open descriptor of the parent folder. To be block
 
 Tests make real moves only inside disk images they mount themselves, after checking that the Trash of the image is inside the image. Everything else uses a stand-in. No step of a test image can ask for a password: images are made and attached unmounted with `hdiutil`, mounted with `/sbin/mount` and let go with `umount` and `hdiutil detach`, one at a time, and `diskutil` is not used. ExFAT cannot be mounted that way unless its kernel extension is already loaded, so its cases are left out otherwise.
 
+## Access guide and unread folders
+
+macOS has no public way for an app to ask whether it has Full Disk Access, so the app never asks and never says that access was given. It reports what a scan could not read.
+
+- **Explanation.** Before the first scan of a whole volume the app explains why access helps, that nothing leaves the Mac and that scanning without it works. Going on without access is a button of the same size. It is shown once for the start-up disk and once for other disks, and not for other disks once it was seen for the start-up disk (flags in the user defaults, set when the user goes on or opens the settings) and the same text is reachable later from the start screen, the footer, the unread list, the "not seen" line, an unread row's detail and the "nothing could be read" screen.
+- **By system version** (`PermissionGuide`, the version is its input): before macOS 27.3 the button opens the Full Disk Access page. From 27.3 on, that link is no longer supported ([release notes](https://developer.apple.com/documentation/macos-release-notes/macos-27_3-release-notes)), so it opens Privacy & Security and the steps are written out, following [Apple's article](https://support.apple.com/149699) on choosing folders or bypassing protections.
+- **Unread folders** (`UnreadFolders`) are collected off the main thread when a scan ends, by reason: privacy or system protection (`EPERM`), file permission (`EACCES`) and read errors. The two permission kinds are never merged: access settings cannot lift file permissions. Folders are all counted and up to 1,000 paths per reason are listed, in path order; unread files and items of unknown type are only counted. No size is estimated. The list takes the place of the detail panel, and choosing an entry selects it in the main list.
+- **Not seen by the scan** names only the reasons that the result shows (kinds of unread items, a rise in use during the scan), plus snapshots and file system data, which cannot be checked. No share is claimed for any of them.
+
 ## Screens
 
 The app turns downloading of dataless (iCloud) files off at launch, before anything is read. It does not link `TrashCore`: nothing in it can move or delete a file.
@@ -208,12 +217,6 @@ The app turns downloading of dataless (iCloud) files off at launch, before anyth
 `make build`, then `scripts/render_screens.sh <folder>` draws every screen from made-up data into PNG files, in both languages and four appearances. `scripts/render_screens.sh <folder> timing` measures the list on a made-up tree with 100,000 items in one folder. `scripts/render_screens.sh <folder> clicks` clicks a group row with real mouse events: taken from the app's event queue, hit-tested and handed to the view's `mouseDown` (a window that is not shown gets no events of its own), and checks that 100 more items are listed. The tool compiles the app's sources without its entry point, shows no window, reads no files of the user and needs no permission.
 
 ## Planned modules
-
-Each is added to `Packages/Core` when it has real content.
-
-| Module | Planned responsibility |
-|---|---|
-| `FileAccess` | Also: permission guidance |
 
 The two chart views will live in the app target.
 

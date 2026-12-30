@@ -159,11 +159,27 @@ final class ListOutlineView: NSOutlineView {
 }
 
 /// Odağı olan görünümün çevresindeki çerçeve / The frame around the view that has the focus
+private final class ListScrollView: NSScrollView {
+    private var frameOnTop: NSView?
+
+    func add(_ view: NSView) {
+        frameOnTop = view
+        addSubview(view)
+        view.frame = bounds
+    }
+
+    // Kaydırma görünümü eklenen görünümü kendisi boyutlandırmaz
+    // A scroll view does not resize a view added to it
+    override func tile() {
+        super.tile()
+        frameOnTop?.frame = bounds
+    }
+}
+
 final class FocusFrameView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         isHidden = true
-        autoresizingMask = [.width, .height]
         setAccessibilityElement(false)
     }
 
@@ -265,14 +281,13 @@ final class OutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineView
         }
         DisplayOptions.observe(self, #selector(displayOptionsChanged))
 
-        let scroll = NSScrollView()
+        let scroll = ListScrollView()
         scroll.documentView = outline
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.drawsBackground = true
         scroll.backgroundColor = Palette.background.nsColor
-        outline.focusFrame.frame = scroll.bounds
-        scroll.addSubview(outline.focusFrame)
+        scroll.add(outline.focusFrame)
 
         isApplying = true
         outline.reloadData()

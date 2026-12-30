@@ -26,7 +26,7 @@ struct DetailPanel: View {
     /// Bundan alçak panelde ad, boyut ve eylemler altta sabit durur
     /// In a panel lower than this the name, size and actions stay pinned at the bottom
     static let pinnedBelow = 780.0
-    private static let barHeight = 96.0
+    private static let barHeight = 64.0
 
     private var isPinned: Bool { place.size.height < Self.pinnedBelow }
 

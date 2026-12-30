@@ -35,7 +35,9 @@ func polishPictures() -> [Picture] {
             name: "polish-list-scrolled", size: CGSize(width: 900, height: 520),
             view: { result() },
             prepare: { root in
-                find(NSOutlineView.self, in: root)?.scrollRowToVisible(11)
+                if let outline = find(NSOutlineView.self, in: root) {
+                    outline.scrollRowToVisible(outline.numberOfRows - 1)
+                }
             }),
     ]
     for kind in ChartKind.allCases {

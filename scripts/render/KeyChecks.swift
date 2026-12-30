@@ -501,6 +501,11 @@ enum KeyChecks {
         }
         expect(isListFocused, "Shift-Tab did not come back to the list")
         expect((outline as? ListOutlineView)?.showsKeyboardFocus == true, "no focus frame on list")
+        expect(
+            (outline as? ListOutlineView)?.focusFrame.frame.size
+                == outline.enclosingScrollView?.bounds.size,
+            "the focus frame does not cover the list: \(String(describing: (outline as? ListOutlineView)?.focusFrame.frame)) in \(String(describing: outline.enclosingScrollView?.bounds))"
+        )
         expect(browser.chartTarget == nil, "a chart without the focus still aims")
 
         window.makeFirstResponder(chart)

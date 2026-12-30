@@ -223,9 +223,13 @@ private struct ConfirmationContent: View {
     }
 
     var body: some View {
-        title
+        Text(verbatim: title)
             .font(.system(size: 16, weight: .medium))
             .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+            // Aynı pencerede içerik değişir; VoiceOver'a söylenir
+            // The content changes within the same sheet; VoiceOver is told
+            .onAppear { Announcer.say(title) }
         Scrolling(note: scrollNote) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(confirmation.movable) { entry in
@@ -274,11 +278,11 @@ private struct ConfirmationContent: View {
             : Text("Scroll to see the whole list, including what will not be moved.")
     }
 
-    private var title: Text {
+    private var title: String {
         let count = confirmation.movable.count
         return count > 0
-            ? Text("Move \(count) items to the Trash?")
-            : Text("\(confirmation.blocked.count) items cannot be moved to the Trash")
+            ? String(localized: "Move \(count) items to the Trash?")
+            : String(localized: "\(confirmation.blocked.count) items cannot be moved to the Trash")
     }
 
     private var facts: some View {
@@ -383,9 +387,11 @@ private struct ResultContent: View {
     let actions: TrashSheetActions
 
     var body: some View {
-        title
+        Text(verbatim: title)
             .font(.system(size: 16, weight: .medium))
             .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+            .onAppear { Announcer.say(title) }
         Scrolling {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(result.entries) { entry in
@@ -419,7 +425,7 @@ private struct ResultContent: View {
         buttons
     }
 
-    private var title: Text {
+    private var title: String {
         let moved = result.entries(.moved).count
         let notMoved = result.entries(.notMoved).count
         let unclear = result.entries(.unclear).count
@@ -433,7 +439,7 @@ private struct ResultContent: View {
         if unclear > 0 {
             parts.append(String(localized: "\(unclear) items to check"))
         }
-        return Text(verbatim: parts.formatted(.list(type: .and, width: .narrow)))
+        return parts.formatted(.list(type: .and, width: .narrow))
     }
 
     private func row(_ entry: TrashResult.Entry) -> some View {

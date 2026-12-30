@@ -96,6 +96,9 @@ private struct DiskCard: View {
         .overlay {
             RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary)
         }
+        // Kart diskin adıyla bir gruptur / A card is a group named after its disk
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(verbatim: displayName(disk.name)))
     }
 
     private var usage: Text {
@@ -121,6 +124,8 @@ private struct DiskCard: View {
             button
                 .buttonStyle(.borderedProminent)
                 .tint(Palette.primaryButton.color)
+                // Return başlangıç diskini tarar / Return scans the startup disk
+                .keyboardShortcut(.defaultAction)
         } else {
             button
         }

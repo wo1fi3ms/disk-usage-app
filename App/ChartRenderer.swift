@@ -67,23 +67,29 @@ enum ChartRenderer {
     ///
     /// The outline that is filled. A point of the background shows between arcs; no line is
     /// stroked, as stroking hundreds of outlines takes far longer than filling.
-    private static func body(of element: ChartElement, fan: ChartScene.Fan?) -> CGPath {
-        if case .arc(let start, let end, let inner, let outer) = element.shape {
-            return sector(fan?.centre ?? .zero, start, end, inner, outer, gap: 0.5)
+    private static func body(
+        of element: ChartElement, fan: ChartScene.Fan?, inset: Double = 0
+    ) -> CGPath {
+        switch element.shape {
+        case .arc(let start, let end, let inner, let outer):
+            sector(fan?.centre ?? .zero, start, end, inner, outer, gap: 0.5 + inset)
+        case .circle(_, let radius):
+            path(of: element, fan: fan, outset: -min(inset, radius))
         }
-        return path(of: element, fan: fan)
     }
 
-    /// Dolgunun tonu. Okunamayan, onaylanan çizimdeki gibi açık zeminde taralıdır; en büyük mavi
-    /// kalır. Ortadaki taranmaz: içindeki yazı okunmalıdır.
+    /// Dolgunun tonu. Hiç okunamayan, onaylanan çizimdeki gibi açık zeminde sık taralıdır; kısmen
+    /// okunan kendi düzeyinin tonunda kalır ve seyrek taranır; en büyük mavi kalır. Ortadaki
+    /// taranmaz: içindeki yazı okunmalıdır.
     ///
-    /// The tone of the fill. What could not be read is hatched on the light ground, as in the
-    /// approved drawing; the largest stays blue. The centre is never hatched: its text must read.
+    /// The tone of the fill. What could not be read at all is hatched closely on the light ground,
+    /// as in the approved drawing; what was partly read keeps the tone of its level and is hatched
+    /// faintly; the largest stays blue. The centre is never hatched: its text must read.
     static func tone(of element: ChartElement) -> Tone {
         if element.role == .largest {
             return Palette.largest
         }
-        if element.isHatched, element.role != .centre {
+        if element.pattern == .notRead, element.role != .centre {
             return Palette.chartRest
         }
         return switch element.role {
@@ -112,7 +118,9 @@ enum ChartRenderer {
 
     // MARK: Desenler / Patterns
 
-    private static func hatch(_ paths: CGPath, _ colour: CGColor, _ context: CGContext) {
+    private static func hatch(
+        _ paths: CGPath, _ colour: CGColor, width: CGFloat, step: CGFloat, _ context: CGContext
+    ) {
         guard !paths.isEmpty else {
             return
         }
@@ -121,13 +129,13 @@ enum ChartRenderer {
         context.clip()
         let box = paths.boundingBox
         var lines: [CGPoint] = []
-        // 45 derece, 6 puanda bir / 45 degrees, one in 6 points
-        for x in stride(from: box.minX - box.height, through: box.maxX, by: 8.5) {
+        // 45 derece / 45 degrees
+        for x in stride(from: box.minX - box.height, through: box.maxX, by: step) {
             lines.append(CGPoint(x: x, y: box.maxY))
             lines.append(CGPoint(x: x + box.height, y: box.minY))
         }
         context.setStrokeColor(colour)
-        context.setLineWidth(2.5)
+        context.setLineWidth(width)
         context.strokeLineSegments(between: lines)
         context.restoreGState()
     }
@@ -154,24 +162,45 @@ enum ChartRenderer {
 
     /// Dolgular ton başına, desenler tek seferde / Fills by tone, each pattern in one go
     private static func fill(_ scene: ChartScene, _ context: CGContext) {
+        let options = DisplayOptions.current
         var tones: [Tone: CGMutablePath] = [:]
-        let hatched = CGMutablePath()
-        let hatchedLargest = CGMutablePath()
+        // Seyrek çizgiler altındaki tona göre renklenir / Faint lines are coloured by the tone
+        var partly: [Tone: CGMutablePath] = [:]
+        let notRead = CGMutablePath()
+        let notReadLargest = CGMutablePath()
         let dotted = CGMutablePath()
+        let largest = CGMutablePath()
+        func add(_ path: CGPath, to paths: inout [Tone: CGMutablePath], _ tone: Tone) {
+            if let kept = paths[tone] {
+                kept.addPath(path)
+            } else {
+                let new = CGMutablePath()
+                new.addPath(path)
+                paths[tone] = new
+            }
+        }
         for element in scene.elements {
             let path = body(of: element, fan: scene.fan)
             let tone = tone(of: element)
-            if let paths = tones[tone] {
-                paths.addPath(path)
-            } else {
-                let paths = CGMutablePath()
-                paths.addPath(path)
-                tones[tone] = paths
+            add(path, to: &tones, tone)
+            if element.role == .largest, options.differentiateWithoutColour {
+                largest.addPath(body(of: element, fan: scene.fan, inset: 2.5))
             }
-            if element.isHatched, element.role != .centre {
-                (element.role == .largest ? hatchedLargest : hatched).addPath(path)
+            guard element.role != .centre else {
+                continue
             }
-            if element.isDotted, element.role != .centre {
+            switch element.pattern {
+            case .notRead:
+                // Sık çizgiler kenardan içeride biter; komşu yaylar birbirine karışmaz
+                // Close lines end inside the edge, so neighbouring arcs do not run together
+                (element.role == .largest ? notReadLargest : notRead).addPath(
+                    body(of: element, fan: scene.fan, inset: 1))
+            case .partlyRead:
+                add(path, to: &partly, tone)
+            case nil:
+                break
+            }
+            if element.isDotted {
                 dotted.addPath(path)
             }
         }
@@ -180,11 +209,24 @@ enum ChartRenderer {
             context.setFillColor(tone.nsColor.cgColor)
             context.fillPath()
         }
-        hatch(hatched, Palette.chartPattern.nsColor.cgColor, context)
+        hatch(notRead, Palette.chartPattern.nsColor.cgColor, width: 2.5, step: 8.5, context)
         // Mavi her görünümde aynıdır, üstündeki çizgiler de koyu kalır
         // The blue is the same in every appearance, so its lines stay dark
-        hatch(hatchedLargest, largestLines, context)
+        hatch(notReadLargest, largestLines, width: 2.5, step: 8.5, context)
+        for (tone, paths) in partly {
+            let colour = textColour(on: tone).withAlphaComponent(
+                options.increaseContrast ? 0.85 : 0.5)
+            hatch(paths, colour.cgColor, width: 1, step: 7, context)
+        }
         dot(dotted, context)
+        // Renk olmadan da "en büyük": içinde zemin renginde bir hat
+        // "Largest" without colour too: a line of the background inside it
+        if !largest.isEmpty {
+            context.addPath(largest)
+            context.setStrokeColor(Palette.background.nsColor.cgColor)
+            context.setLineWidth(1.5)
+            context.strokePath()
+        }
     }
 
     // MARK: Düğüm görünümü / The node view
@@ -230,7 +272,7 @@ enum ChartRenderer {
                 if element.sizeIsInside {
                     write(
                         size, colour: textColour(on: tone),
-                        halo: (element.isHatched || element.isDotted) && !isCentre
+                        halo: (element.pattern != nil || element.isDotted) && !isCentre
                             ? tone.nsColor : nil, context)
                 } else {
                     write(size, colour: .textColor, halo: background, context)

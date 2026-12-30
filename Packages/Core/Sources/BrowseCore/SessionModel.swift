@@ -193,10 +193,37 @@ public final class SessionModel {
         !isScanning && !trash.isActive
     }
 
+    /// Menü komutlarının uygulandığı sonuç; bir pencere açıkken ve tarama ekranında yoktur
+    /// The result the menu commands act on; none while a sheet is up and off the result screen
+    public var commandBrowser: BrowserModel? {
+        guard case .browsing(let browser) = screen, !trash.isActive, !isGuideShown else {
+            return nil
+        }
+        return browser
+    }
+
     // MARK: Çöp Sepeti / Trash
 
-    /// Komut açıksa `nil` / `nil` while the command is on
+    /// Menü komutu ve ⌘⌫ açıksa `nil`. Grafikte klavye odağı varken oradaki öğe, yoksa seçim.
+    /// `nil` while the menu command and ⌘⌫ are on. With the keyboard focus in a chart it is about
+    /// the item marked there, otherwise about the selection.
     public var trashRefusal: TrashRefusal? {
+        refusal { $0.commandRefusal }
+    }
+
+    /// Paneldeki düğme ve listenin menüsü açıksa `nil`
+    /// `nil` while the button of the panel and the menu of the list are on
+    public var selectionTrashRefusal: TrashRefusal? {
+        refusal { $0.selectionRefusal }
+    }
+
+    /// Grafikteki bir öğenin menüsü ve VoiceOver eylemi açıksa `nil`
+    /// `nil` while the menu and the VoiceOver action of a chart element are on
+    public func trashRefusal(for target: ChartTarget) -> TrashRefusal? {
+        refusal { $0.refusal(of: target) }
+    }
+
+    private func refusal(_ ofTree: (BrowserModel) -> TrashRefusal?) -> TrashRefusal? {
         guard case .browsing(let browser) = screen else {
             return .busy
         }
@@ -206,16 +233,48 @@ public final class SessionModel {
         if keptResult != nil || isChoosing || trash.isActive || isGuideShown {
             return .busy
         }
-        return browser.selectionRefusal
+        return ofTree(browser)
     }
 
-    /// Seçili öğeler için onay ister; hiçbir şey taşımaz
-    /// Asks for a confirmation for the selected items; moves nothing
+    /// Menü komutu ve ⌘⌫. Onay ister; hiçbir şey taşımaz.
+    /// The menu command and ⌘⌫. Asks for a confirmation; moves nothing.
     public func requestTrash() {
-        guard trashRefusal == nil, case .browsing(let browser) = screen, let source else {
+        guard case .browsing(let browser) = screen else {
+            return
+        }
+        if let target = browser.chartTarget {
+            requestTrash(target)
+        } else {
+            requestSelectionTrash()
+        }
+    }
+
+    /// Seçili öğeler için onay ister / Asks for a confirmation for the selected items
+    public func requestSelectionTrash() {
+        guard selectionTrashRefusal == nil, case .browsing(let browser) = screen, let source else {
             return
         }
         trash.review(browser.selectedItems, of: browser, lease: source.lease)
+    }
+
+    /// Grafikteki bir öğe için: önce öğe tek seçim olur, böylece listede ve panelde işaretli
+    /// görünür, sonra yalnızca o incelenir. Başka hiçbir şeye dönülmez.
+    ///
+    /// For an item of a chart: it first becomes the only selection, so the list and panel show it
+    /// marked, and then it alone is reviewed. There is no fallback to anything else.
+    public func requestTrash(_ target: ChartTarget) {
+        guard trashRefusal(for: target) == nil, case .browsing(let browser) = screen, let source,
+            case .item(let node) = target.content
+        else {
+            return
+        }
+        browser.reveal(node)
+        browser.aimChart(nil)
+        guard browser.selection == .item(node), browser.selectedRows == [.item(node)] else {
+            return
+        }
+        browser.focusList()
+        trash.review([node], of: browser, lease: source.lease)
     }
 
     /// Sonuç ekranından, onaydan sonra yeni nedeni çıkan öğeleri yeniden inceler

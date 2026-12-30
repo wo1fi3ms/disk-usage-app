@@ -41,6 +41,18 @@ struct ChartSplit<Leading: View, Panel: View>: View {
                     )
                     .frame(width: width)
             }
+            // Menüden genişletme ve daraltma / Widening and narrowing from the menu
+            .onChange(of: browser.panelRequest) { _, request in
+                guard let request else {
+                    return
+                }
+                chosen =
+                    switch request.change {
+                    case .wider: ChartPanel.width(available: available, chosen: width + 48)
+                    case .narrower: ChartPanel.width(available: available, chosen: width - 48)
+                    case .automatic: 0
+                    }
+            }
         }
     }
 }

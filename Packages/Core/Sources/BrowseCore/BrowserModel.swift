@@ -27,6 +27,20 @@ public final class BrowserModel {
         case revealInFinder(NodeID)
     }
 
+    public struct FinderRequest: Equatable, Sendable {
+        public let node: NodeID
+        public let number: Int
+    }
+
+    public enum PanelChange: Equatable, Sendable {
+        case wider, narrower, automatic
+    }
+
+    public struct PanelRequest: Equatable, Sendable {
+        public let change: PanelChange
+        public let number: Int
+    }
+
     public struct SelectionSummary: Equatable, Sendable {
         public let count: Int
         public let size: UInt64
@@ -59,6 +73,15 @@ public final class BrowserModel {
     /// Listede seçili bütün satırlar; hiç boş değildir
     /// Every row selected in the list; never empty
     public private(set) var selectedRows: Set<RowID>
+    /// Her taramanın modeli ayrıdır: eski bir hedef yenisinde hiçbir şey göstermez
+    /// Every scan has a model of its own: an old target shows nothing in a new one
+    let serial = BrowserModel.nextSerial()
+    private static var serials = 0
+    private static func nextSerial() -> Int {
+        serials += 1
+        return serials
+    }
+
     /// Ağaç değişince artar: liste baştan kurulur / Rises when the tree changes: the list is rebuilt
     public private(set) var treeRevision = 0
     /// Bu taramadan sonra Çöp Sepeti'ne taşınan öğe sayısı ve toplam boyutu
@@ -74,6 +97,16 @@ public final class BrowserModel {
     /// Açık klasörler ya da sayfalar değişince artar / Rises when open folders or pages change
     public private(set) var revision = 0
     public private(set) var scrollRequest: ScrollRequest?
+    /// Klavye odağı grafikteyken orada işaretli olan: taşıma komutu seçime değil buna uygulanır
+    /// What is marked in a chart that has the keyboard focus: the move command applies to it and
+    /// not to the selection
+    public private(set) var chartTarget: ChartTarget?
+    /// Listeye odak verilmesi istendikçe artar / Rises each time the list is asked to take focus
+    public private(set) var listFocusRequest = 0
+    /// Menüden "Finder'da Göster" / "Show in Finder" asked for from a menu
+    public private(set) var finderRequest: FinderRequest?
+    /// Menüden panel genişliği / The panel width, asked for from a menu
+    public private(set) var panelRequest: PanelRequest?
 
     @ObservationIgnored private var pages: [NodeID: Int] = [:]
     @ObservationIgnored private var groupings: [NodeID: FolderGrouping] = [:]
@@ -466,10 +499,8 @@ public final class BrowserModel {
     /// Seçim için taşıma komutunun ağaçtan bilinen kapalı olma nedeni
     /// Why the command is off for the selection, as far as the tree tells
     public var selectionRefusal: TrashRefusal? {
-        switch viewOnly {
-        case .format(let name): return .viewOnlyFormat(name)
-        case .readOnly: return .readOnlyDisk
-        case nil: break
+        if let viewRefusal {
+            return viewRefusal
         }
         var refusals: [TrashRefusal] = []
         for row in selectedRows {
@@ -477,12 +508,8 @@ public final class BrowserModel {
                 refusals.append(.groupRow)
                 continue
             }
-            if node == tree.root {
-                refusals.append(.scannedLocation)
-            } else if isOtherSystemData(node) {
-                refusals.append(.otherSystemData)
-            } else if tree.flags(of: node).contains(.mountPoint) {
-                refusals.append(.mountPoint)
+            if let refusal = itemRefusal(node) {
+                refusals.append(refusal)
             }
         }
         // Hangi satırın önce geldiğine bağlı olmasın / Not to depend on which row comes first
@@ -493,6 +520,105 @@ public final class BrowserModel {
         // lasting reason is told first.
         return order.first(where: refusals.contains)
             ?? (isUnreadListShown ? .unreadListShown : nil)
+    }
+
+    private var viewRefusal: TrashRefusal? {
+        switch viewOnly {
+        case .format(let name): .viewOnlyFormat(name)
+        case .readOnly: .readOnlyDisk
+        case nil: nil
+        }
+    }
+
+    /// Tek bir öğenin ağaçtan bilinen reddi / What the tree alone refuses a single item for
+    private func itemRefusal(_ node: NodeID) -> TrashRefusal? {
+        if node == tree.root {
+            .scannedLocation
+        } else if isOtherSystemData(node) {
+            .otherSystemData
+        } else if tree.flags(of: node).contains(.mountPoint) {
+            .mountPoint
+        } else {
+            nil
+        }
+    }
+
+    /// Grafikte işaretli olan şeyin reddi. Grup ve ortadaki düğüm hiçbir zaman taşınmaz; eski bir
+    /// ağaçtan kalan hedef de.
+    ///
+    /// Why what is marked in a chart cannot be moved. A group and the centre node never are, nor a
+    /// target left from an earlier tree.
+    public func refusal(of target: ChartTarget) -> TrashRefusal? {
+        if let viewRefusal {
+            return viewRefusal
+        }
+        guard isCurrent(target) else {
+            return .notAvailable
+        }
+        guard case .item(let node) = target.content else {
+            return .groupRow
+        }
+        if let refusal = itemRefusal(node) {
+            return refusal
+        }
+        if target.isCentre {
+            return .chartCentre
+        }
+        return isUnreadListShown ? .unreadListShown : nil
+    }
+
+    /// Menü komutu ve ⌘⌫ neyi taşırdı: grafikte işaretli olan varsa onu, yoksa seçimi
+    /// What the menu command and ⌘⌫ would move: what a chart marks, or else the selection
+    public var commandRefusal: TrashRefusal? {
+        if let chartTarget {
+            refusal(of: chartTarget)
+        } else {
+            selectionRefusal
+        }
+    }
+
+    /// Hedef bu modelin şimdiki ağacından mı okundu
+    /// Whether the target was read from the tree this model has now
+    private func isCurrent(_ target: ChartTarget) -> Bool {
+        target.model == serial && target.treeRevision == treeRevision
+    }
+
+    public func aimChart(_ target: ChartTarget?) {
+        if chartTarget != target {
+            chartTarget = target
+        }
+    }
+
+    // MARK: Menüden istekler / Requests from the menus
+
+    public func focusList() {
+        listFocusRequest += 1
+    }
+
+    /// "Finder'da Göster" neyi gösterir: grafikte işaretli olanı, yoksa seçimi. Grubun klasörü
+    /// gösterilir.
+    ///
+    /// What "Show in Finder" shows: what a chart marks, or else the selection. A group shows its
+    /// folder.
+    public var finderNode: NodeID {
+        if let chartTarget, isCurrent(chartTarget) {
+            return switch chartTarget.content {
+            case .item(let node): node
+            case .group(let folder, _): folder
+            }
+        }
+        return switch selection {
+        case .item(let node): node
+        case .group(let folder): folder
+        }
+    }
+
+    public func showInFinder() {
+        finderRequest = FinderRequest(node: finderNode, number: (finderRequest?.number ?? 0) + 1)
+    }
+
+    public func changePanel(_ change: PanelChange) {
+        panelRequest = PanelRequest(change: change, number: (panelRequest?.number ?? 0) + 1)
     }
 
     private func isOtherSystemData(_ node: NodeID) -> Bool {
@@ -657,6 +783,7 @@ public final class BrowserModel {
         unread = removal.unread
         ranks = [:]
         isUnreadListShown = false
+        chartTarget = nil
         revision += 1
         treeRevision += 1
     }

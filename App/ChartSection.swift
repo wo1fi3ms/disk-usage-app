@@ -12,6 +12,9 @@ struct ChartPlace {
 
 extension EnvironmentValues {
     @Entry var chartPlace = ChartPlace()
+    /// Grafiğin menüsünün ve VoiceOver eyleminin taşıma komutu
+    /// The move command of the chart's menu and VoiceOver action
+    @Entry var chartTrash = TrashCommand()
     /// Saklanan seçim yerine; resimler için / In place of the stored choice, for the pictures
     @Entry var chartKindOverride: ChartKind?
 }
@@ -22,6 +25,7 @@ struct ChartSection: View {
     @Environment(BrowserModel.self) private var browser: BrowserModel?
     @Environment(\.chartPlace) private var place
     @Environment(\.chartKindOverride) private var override
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiate
     @AppStorage(ChartKind.storageKey) private var stored: String?
     @State private var cache = ChartSceneCache()
 
@@ -61,7 +65,13 @@ struct ChartSection: View {
     private func caption(_ scene: ChartScene) -> some View {
         let name = Self.short(scene.folderName)
         return VStack(spacing: 2) {
-            if scene.hasLargest {
+            if scene.hasLargest,
+                differentiate || DisplayOptions.current.differentiateWithoutColour
+            {
+                Text(
+                    "Inside \(name) · blue with a line inside: the largest item and the largest inside it"
+                )
+            } else if scene.hasLargest {
                 Text("Inside \(name) · blue: the largest item and the largest inside it")
             } else {
                 Text("Inside \(name)")

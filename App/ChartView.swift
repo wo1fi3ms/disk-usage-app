@@ -20,7 +20,14 @@ final class ChartView: NSView {
     /// What an element does; nothing if the scene is out of date
     var onAct: (Int) -> Void = { _ in }
     var onReveal: (Int) -> Void = { _ in }
+    /// Taşıma komutunun neyi göstereceği: klavye odağı varsa oradaki öğe
+    /// What the move command is to point at: the item with the keyboard focus, if any
+    var onAim: (ChartTarget?) -> Void = { _ in }
+    /// Escape odağı listeye geri verir / Escape gives the focus back to the list
+    var onLeave: () -> Void = {}
+    var trash = TrashCommand()
 
+    private var isFocused = false
     private var pressed: Int?
     private var elements: [ChartAccessibilityElement]?
 
@@ -74,6 +81,7 @@ final class ChartView: NSView {
         if !isSame {
             let focused = marks.cursor.flatMap { previous?.elements[$0].content }
             marks.hovered = nil
+            marks.menuTarget = nil
             marks.cursor = focused.map { next.index(of: $0) ?? framed ?? 0 }
                 .flatMap { next.elements.indices.contains($0) ? $0 : nil }
             pressed = nil
@@ -89,12 +97,36 @@ final class ChartView: NSView {
             marks.framed = framed
             marks.needsDisplay = true
         }
+        publishAim()
+    }
+
+    private func setCursor(_ index: Int?) {
+        if marks.cursor != index {
+            marks.cursor = index
+            marks.needsDisplay = true
+        }
+        publishAim()
+    }
+
+    /// Komut yalnızca görünen bir odağın gösterdiğine uygulanır
+    /// The command applies only to what a visible focus shows
+    private func publishAim() {
+        onAim(isFocused && window != nil ? marks.cursor.flatMap { scene?.target(of: $0) } : nil)
+    }
+
+    /// Görünümden çıkan grafik hiçbir şeyi göstermez / A chart taken off screen points at nothing
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            isFocused = false
+            setCursor(nil)
+        }
     }
 
     /// Klasör değişince kısa bir geçiş; "Hareketi Azalt" açıksa yok
     /// A short transition on a change of folder; none with Reduce Motion
     private func animate() {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+        guard !DisplayOptions.current.reduceMotion else {
             return
         }
         let transition = CATransition()
@@ -138,10 +170,7 @@ final class ChartView: NSView {
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         // Fare klavye odağının yerini alır / The mouse takes over from the keyboard focus
-        if marks.cursor != nil {
-            marks.cursor = nil
-            marks.needsDisplay = true
-        }
+        setCursor(nil)
         // İkinci tıklama, ilkinin yeni kurduğu grafikte başka bir şeye denk gelir; ortadaki düğüm
         // ise yerinde durur ve art arda tıklanınca yukarı çıkar
         // A second click would land on something else in the chart the first one brought up; the
@@ -182,6 +211,13 @@ final class ChartView: NSView {
             if let target = marks.cursor {
                 onAct(target)
             }
+        } else if event.charactersIgnoringModifiers == "\u{1b}",
+            marks.cursor != nil || marks.hovered != nil
+        {
+            // Bir Escape yalnızca bunu kapatır / One Escape closes this only
+            hover(nil)
+            setCursor(nil)
+            onLeave()
         } else {
             super.keyDown(with: event)
         }
@@ -202,8 +238,7 @@ final class ChartView: NSView {
     }
 
     private func focus(_ index: Int) {
-        marks.cursor = index
-        marks.needsDisplay = true
+        setCursor(index)
         if let element = accessibleElement(at: index) {
             NSAccessibility.post(element: element, notification: .focusedUIElementChanged)
         }
@@ -211,6 +246,7 @@ final class ChartView: NSView {
 
     /// Klavyeyle gelindiyse odak hemen görünür / A focus that came by keyboard shows at once
     override func becomeFirstResponder() -> Bool {
+        isFocused = true
         if NSApp.currentEvent?.type == .keyDown, let index = marks.framed ?? scene?.order.first {
             focus(index)
         }
@@ -218,9 +254,76 @@ final class ChartView: NSView {
     }
 
     override func resignFirstResponder() -> Bool {
-        marks.cursor = nil
-        marks.needsDisplay = true
+        isFocused = false
+        setCursor(nil)
         return true
+    }
+
+    // MARK: Sağ tık menüsü / The context menu
+
+    /// Sağ tık seçimi değiştirmez; öğe menü açıkken kesikli çerçeveyle işaretlenir ve komutlar
+    /// yalnızca ona uygulanır
+    ///
+    /// A right click does not change the selection; the item is marked with a dashed frame while
+    /// the menu is up, and the commands apply to it alone
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let index = element(at: event), let scene, let target = scene.target(of: index)
+        else {
+            return nil
+        }
+        hover(nil)
+        marks.menuTarget = index
+        marks.needsDisplay = true
+
+        let menu = NSMenu()
+        menu.delegate = self
+        menu.autoenablesItems = false
+        func item(_ title: String, _ action: Selector) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.representedObject = MenuTarget(target: target, folder: scene.folder)
+            menu.addItem(item)
+            return item
+        }
+        let isUp = target.isCentre && scene.hasEnclosingFolder
+        _ = item(
+            isUp ? String(localized: "Select Enclosing Folder") : String(localized: "Select"),
+            #selector(selectFromMenu))
+        _ = item(String(localized: "Show in Finder"), #selector(showFromMenu))
+        menu.addItem(.separator())
+        let move = item(String(localized: "Move to Trash…"), #selector(moveFromMenu))
+        move.keyEquivalent = "\u{8}"
+        move.keyEquivalentModifierMask = .command
+        let refusal = trash.targetRefusal(target)
+        move.isEnabled = refusal == nil
+        move.subtitle = refusal?.phrase.map(Texts.phrase)
+        return menu
+    }
+
+    private func current(_ item: NSMenuItem) -> Int? {
+        (item.representedObject as? MenuTarget).flatMap {
+            index(of: $0.target.content, in: $0.folder)
+        }
+    }
+
+    @objc private func selectFromMenu(_ item: NSMenuItem) {
+        if let index = current(item) {
+            onAct(index)
+        }
+    }
+
+    @objc private func showFromMenu(_ item: NSMenuItem) {
+        if let index = current(item) {
+            onReveal(index)
+        }
+    }
+
+    /// Menü kurulurken okunan hedef gider; eskimişse oturum reddeder
+    /// The target read when the menu was built goes; the session refuses a stale one
+    @objc private func moveFromMenu(_ item: NSMenuItem) {
+        if let target = (item.representedObject as? MenuTarget)?.target {
+            trash.askFor(target)
+        }
     }
 
     // MARK: Erişilebilirlik / Accessibility
@@ -310,6 +413,30 @@ final class ChartView: NSView {
     fileprivate func isFramed(_ index: Int) -> Bool {
         marks.framed == index
     }
+
+    /// Taşınabilir bir öğenin VoiceOver eylemi; grup ve ortadaki düğümde yoktur
+    /// The VoiceOver action of an item that can be moved; there is none for a group or the centre
+    fileprivate func moveTarget(of index: Int) -> ChartTarget? {
+        scene?.target(of: index).flatMap { trash.targetRefusal($0) == nil ? $0 : nil }
+    }
+}
+
+extension ChartView: NSMenuDelegate {
+    func menuDidClose(_ menu: NSMenu) {
+        marks.menuTarget = nil
+        marks.needsDisplay = true
+    }
+}
+
+/// Menü satırının gösterdiği öğe / The item a line of the menu is about
+private final class MenuTarget {
+    let target: ChartTarget
+    let folder: NodeID
+
+    init(target: ChartTarget, folder: NodeID) {
+        self.target = target
+        self.folder = folder
+    }
 }
 
 /// Bir düğümün ya da yayın erişilebilirlik öğesi. Sıra numarasını değil gösterdiği öğeyi tutar:
@@ -358,7 +485,7 @@ final class ChartAccessibilityElement: NSAccessibilityElement {
     }
 
     override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
-        [
+        var actions = [
             NSAccessibilityCustomAction(name: String(localized: "Show in Finder")) { [weak self] in
                 self?.current { view, index in
                     view.onReveal(index)
@@ -366,6 +493,20 @@ final class ChartAccessibilityElement: NSAccessibilityElement {
                 } ?? false
             }
         ]
+        if current({ $0.moveTarget(of: $1) != nil }) == true {
+            actions.append(
+                NSAccessibilityCustomAction(name: String(localized: "Move to Trash…")) {
+                    [weak self] in
+                    self?.current { view, index in
+                        guard let target = view.moveTarget(of: index) else {
+                            return false
+                        }
+                        view.trash.askFor(target)
+                        return true
+                    } ?? false
+                })
+        }
+        return actions
     }
 }
 
@@ -379,6 +520,7 @@ private final class ChartDrawingView: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
+        DisplayOptions.observe(self, #selector(displayOptionsChanged))
     }
 
     @available(*, unavailable)
@@ -390,6 +532,10 @@ private final class ChartDrawingView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func viewDidChangeEffectiveAppearance() {
+        needsDisplay = true
+    }
+
+    @objc func displayOptionsChanged() {
         needsDisplay = true
     }
 
@@ -414,6 +560,8 @@ private final class ChartMarksView: NSView {
     var framed: Int?
     var hovered: Int?
     var cursor: Int?
+    /// Sağ tık menüsü açık olan / The one the context menu is up for
+    var menuTarget: Int?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -449,8 +597,10 @@ private final class ChartMarksView: NSView {
                 hovered, of: scene, width: 1.5,
                 colour: NSColor.textColor.withAlphaComponent(0.6), context)
         }
-        if let cursor {
-            stroke(cursor, of: scene, width: 2, colour: .textColor, dash: [3, 3], context)
+        // Kesikli çizgi düz çerçeveden kalındır: seçili öğede de görünür
+        // The dashed line is thicker than the solid frame, so it shows on the selected item too
+        for target in [cursor, menuTarget].compactMap({ $0 }) {
+            stroke(target, of: scene, width: 3.5, colour: .textColor, dash: [4, 3], context)
         }
         context.restoreGState()
         if let target = hovered ?? cursor, scene.elements.indices.contains(target) {
@@ -519,6 +669,7 @@ private final class ChartMarksView: NSView {
 
 /// `ChartView`'ün SwiftUI'deki yeri / Where `ChartView` sits in SwiftUI
 struct ChartCanvas: NSViewRepresentable {
+    @Environment(\.chartTrash) private var trash
     let browser: BrowserModel
     let scene: ChartScene
     let scale: Double
@@ -545,6 +696,13 @@ struct ChartCanvas: NSViewRepresentable {
             case .group(let folder, _): reveal(folder)
             }
         }
+        view.trash = trash
+        view.onAim = { browser.aimChart($0) }
+        view.onLeave = { browser.focusList() }
         view.show(scene, scale: scale, framed: framed)
+    }
+
+    static func dismantleNSView(_ view: ChartView, coordinator: ()) {
+        view.onAim(nil)
     }
 }

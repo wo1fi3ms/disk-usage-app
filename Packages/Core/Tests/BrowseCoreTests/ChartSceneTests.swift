@@ -327,7 +327,7 @@ func aChartNeverDisagreesWithTheList(kind: ChartKind) {
         element(nodes, states.node(name)).map { nodes.elements[$0] }
     }
 
-    #expect(node("Mail")?.isHatched == true)
+    #expect(node("Mail")?.pattern == .notRead)
     #expect(node("Mail")?.role == .largest)
     // Uzunu sığmazsa kısa biçim / The short form when the long one does not fit
     #expect(node("Mail")?.sizeText?.text == "≥ 30000000")

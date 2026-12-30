@@ -30,44 +30,11 @@ struct DiskUsageApp: App {
         }
         .defaultSize(width: 980, height: 640)
         .commands {
-            CommandGroup(replacing: .newItem) {
-                SessionCommands(session: session)
-                Divider()
-                TrashCommands(session: session)
-            }
+            AppCommands(session: session)
         }
     }
 
     private static var displayName: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ""
-    }
-}
-
-/// Dosya menüsü / The File menu
-private struct SessionCommands: View {
-    let session: SessionModel
-
-    var body: some View {
-        Button("Choose Folder…") {
-            Task { await session.chooseFolder() }
-        }
-        .keyboardShortcut("o")
-        .disabled(!session.canChooseLocation)
-        Button("Scan Again") {
-            session.rescan()
-        }
-        .keyboardShortcut("r")
-        .disabled(!session.canRescan)
-        Button("Back to Start") {
-            session.backToStart()
-        }
-        .disabled(isAtStart || session.trash.isActive)
-    }
-
-    private var isAtStart: Bool {
-        if case .start = session.screen {
-            return true
-        }
-        return false
     }
 }

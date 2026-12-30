@@ -5,6 +5,11 @@ import BrowseCore
 /// A row that shows selection as a grey row with a 3 point edge, not a colour
 final class ListRowView: NSTableRowView {
     static let edgeWidth: CGFloat = 3
+    var onPress: () -> Bool = { false }
+
+    override func accessibilityPerformPress() -> Bool {
+        onPress()
+    }
 
     override var isEmphasized: Bool {
         get { false }
@@ -28,9 +33,22 @@ final class ListRowView: NSTableRowView {
     }
 }
 
+/// VoiceOver ile basılabilen ad / A name VoiceOver can press
+private final class PressableLabel: NSTextField {
+    var onPress: () -> Bool = { false }
+
+    override func accessibilityPerformPress() -> Bool {
+        onPress()
+    }
+}
+
 @MainActor
 private func label(secondary: Bool = false) -> NSTextField {
-    let field = NSTextField(labelWithString: "")
+    configured(NSTextField(labelWithString: ""), secondary: secondary)
+}
+
+@MainActor
+private func configured<Field: NSTextField>(_ field: Field, secondary: Bool = false) -> Field {
     field.font = .systemFont(ofSize: NSFont.systemFontSize)
     field.textColor = secondary ? .secondaryLabelColor : .labelColor
     field.lineBreakMode = .byTruncatingMiddle
@@ -46,7 +64,7 @@ private func label(secondary: Bool = false) -> NSTextField {
 final class NameCellView: NSTableCellView {
     private static let spacing: CGFloat = 8
 
-    private let name = label()
+    private let name = configured(PressableLabel(labelWithString: ""))
     private let state = label(secondary: true)
     /// Yalnızca gereken satırda kurulur / Built only for a row that needs it
     private var finder: NSButton?
@@ -99,6 +117,11 @@ final class NameCellView: NSTableCellView {
     /// VoiceOver'ın satır için okuduğu / What VoiceOver reads for the row
     func speak(_ text: String) {
         name.setAccessibilityLabel(text)
+    }
+
+    func offer(_ actions: [NSAccessibilityCustomAction], press: @escaping () -> Bool) {
+        name.setAccessibilityCustomActions(actions)
+        name.onPress = press
     }
 
     private func showButton(_ isShown: Bool) {
@@ -171,7 +194,9 @@ final class NameCellView: NSTableCellView {
 final class ShareBarView: NSView {
     var share = 0.0
     var tone = Palette.item
-    var isHatched = false
+    /// Okunmayan sık, kısmen okunan seyrek taralıdır
+    /// Not read is hatched closely, partly read faintly
+    var pattern: UnreadPattern?
     var isDotted = false
     /// Boyutu bilinmeyen okunamayan öğe: desen bütün yolu kaplar
     /// An unreadable item of unknown size: the pattern covers the whole track
@@ -182,7 +207,8 @@ final class ShareBarView: NSView {
         let shape = NSBezierPath(roundedRect: track, xRadius: 3, yRadius: 3)
         Palette.track.nsColor.setFill()
         shape.fill()
-        if NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
+        let options = DisplayOptions.current
+        if options.increaseContrast {
             NSColor.secondaryLabelColor.setStroke()
             shape.stroke()
         }
@@ -202,21 +228,34 @@ final class ShareBarView: NSView {
             tone.nsColor.setFill()
             filled.fill()
         }
-        if isHatched {
-            hatch(filled, color: fillsTrack ? tone.nsColor : Palette.background.nsColor)
-        } else if isDotted {
-            dot(filled)
+        switch pattern {
+        case .notRead:
+            hatch(
+                filled, color: fillsTrack ? tone.nsColor : Palette.background.nsColor, width: 1.5,
+                step: 4)
+        case .partlyRead:
+            hatch(filled, color: Palette.background.nsColor, width: 1, step: 7)
+        case nil:
+            if isDotted {
+                dot(filled)
+            }
+        }
+        // Renk olmadan ayırt et: "en büyük" çubuğun ortasında bir çizgi taşır
+        // Differentiate Without Colour: the bar of "largest" carries a line along its middle
+        if options.differentiateWithoutColour, tone == Palette.largest {
+            Palette.background.nsColor.setFill()
+            NSRect(x: filled.minX, y: filled.midY - 0.75, width: filled.width, height: 1.5).fill()
         }
     }
 
-    private func hatch(_ rect: NSRect, color: NSColor) {
+    private func hatch(_ rect: NSRect, color: NSColor, width: CGFloat, step: CGFloat) {
         let lines = NSBezierPath()
-        lines.lineWidth = 1.5
+        lines.lineWidth = width
         var x = rect.minX - rect.height
         while x < rect.maxX {
             lines.move(to: NSPoint(x: x, y: rect.minY))
             lines.line(to: NSPoint(x: x + rect.height, y: rect.maxY))
-            x += 4
+            x += step
         }
         color.setStroke()
         lines.stroke()

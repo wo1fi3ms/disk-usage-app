@@ -14,6 +14,9 @@ public enum TrashRefusal: Hashable, Sendable {
     case unreadListShown
     case scannedLocation
     case groupRow
+    /// Grafiğin ortasındaki klasör grafikten taşınmaz
+    /// The folder in the middle of a chart is not moved from the chart
+    case chartCentre
     case mountPoint
     case otherSystemData
     /// APFS ya da HFS+ olmayan disk; dosya sisteminin adıyla
@@ -32,6 +35,9 @@ public enum TrashRefusal: Hashable, Sendable {
             Phrase("This is the scanned location itself, so it cannot be moved.")
         case .groupRow:
             Phrase("A group of smaller items cannot be moved. Open it and select items.")
+        case .chartCentre:
+            Phrase(
+                "The folder in the middle cannot be moved from the chart. Select it in the list.")
         case .mountPoint:
             Phrase("Another volume is attached here, so it cannot be moved.")
         case .otherSystemData:

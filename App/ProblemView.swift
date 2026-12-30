@@ -19,6 +19,7 @@ struct ProblemView: View {
                 .accessibilityHidden(true)
             Text(Texts.keyed(problem.titleKey))
                 .font(.title3.weight(.medium))
+                .accessibilityAddTraits(.isHeader)
             Text(Texts.keyed(problem.adviceKey))
                 .foregroundStyle(.secondary)
             if let code = problem.errorCode {
@@ -31,12 +32,18 @@ struct ProblemView: View {
                     .padding(.top, 6)
             }
             HStack(spacing: 8) {
+                // Escape bir adım geri gider / Escape goes one step back
                 if let backToResult {
                     Button("Back to Result", action: backToResult)
+                        .keyboardShortcut(.cancelAction)
+                    Button("Back to Start", action: backToStart)
+                } else {
+                    Button("Back to Start", action: backToStart)
+                        .keyboardShortcut(.cancelAction)
                 }
-                Button("Back to Start", action: backToStart)
                 if let retry {
                     Button("Try Again", action: retry)
+                        .keyboardShortcut("r")
                 }
                 Button("Choose Folder…", action: chooseFolder)
                     .buttonStyle(.borderedProminent)

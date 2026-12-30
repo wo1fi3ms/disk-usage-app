@@ -32,11 +32,9 @@ public struct ChartElement: Hashable, Sendable {
     public let sizeIsInside: Bool
     public let linkWidth: Double
 
-    /// Listenin taralı çubuğuyla aynı durumlar / The same states the list hatches a bar for
-    public var isHatched: Bool {
-        states.contains {
-            [.permissionDenied, .privacyDenied, .readFailed, .partlyRead].contains($0)
-        }
+    /// Listenin çubuğuyla aynı tarama / The same hatching the list gives a bar
+    public var pattern: UnreadPattern? {
+        UnreadPattern(states)
     }
 
     public var isDotted: Bool {
@@ -58,6 +56,20 @@ public struct ChartElement: Hashable, Sendable {
 public enum ChartAction: Equatable, Sendable {
     case reveal(NodeID)
     case openGroup(folder: NodeID, largest: NodeID)
+}
+
+/// Grafikte taşıma komutunun işaret ettiği şey: klavye odağındaki, sağ tıklanan ya da VoiceOver'ın
+/// üzerinde eylem çalıştırılan düğüm veya yay
+///
+/// What the move command points at in a chart: the node or arc with the keyboard focus, the one
+/// right-clicked, or the one a VoiceOver action runs on
+public struct ChartTarget: Equatable, Sendable {
+    public let content: ChartContent
+    /// Ortadaki düğüm grafiğin klasörüdür / The centre node is the folder of the chart
+    public let isCentre: Bool
+    /// Okunduğu model ve ağaç / The model and tree it was read from
+    let model: Int
+    public let treeRevision: Int
 }
 
 /// Ok tuşları / The arrow keys
@@ -89,9 +101,13 @@ public struct ChartScene: Sendable {
 
     public let kind: ChartKind
     public let folder: NodeID
-    /// Sahnenin okuduğu ağaç / The tree the scene was read from
+    /// Sahnenin okuduğu model ve ağaç / The model and tree the scene was read from
+    let model: Int
     public let treeRevision: Int
     public let folderName: String
+    /// Üstünde klasör var mı; taranan konumun yoktur
+    /// Whether there is a folder above; the scanned location has none
+    public let hasEnclosingFolder: Bool
     /// Klasörün listedeki boyutu / The size of the folder as the list has it
     public let folderSize: UInt64
     public let folderMark: SizeMark
@@ -239,8 +255,10 @@ public struct ChartScene: Sendable {
             }
         }
         return ChartScene(
-            kind: kind, folder: folder, treeRevision: browser.treeRevision,
-            folderName: name(folder), folderSize: row.size,
+            kind: kind, folder: folder, model: browser.serial,
+            treeRevision: browser.treeRevision, folderName: name(folder),
+            hasEnclosingFolder: tree.parent(of: folder) != nil,
+            folderSize: row.size,
             folderMark: SizeMark(of: folder, in: tree), size: layoutSize, elements: elements,
             fan: fan, note: note, nodeLayout: nodeLayout, ringLayout: ringLayout,
             ringOffset: ringOffset)
@@ -287,8 +305,10 @@ public struct ChartScene: Sendable {
                     sizeText: node.sizeText, sizeIsInside: node.sizeIsInside)
             }
             return ChartScene(
-                kind: kind, folder: folder, treeRevision: treeRevision, folderName: folderName,
-                folderSize: folderSize, folderMark: folderMark, size: layout.size,
+                kind: kind, folder: folder, model: model, treeRevision: treeRevision,
+                folderName: folderName,
+                hasEnclosingFolder: hasEnclosingFolder, folderSize: folderSize,
+                folderMark: folderMark, size: layout.size,
                 elements: placed, fan: nil, note: note, nodeLayout: layout, ringLayout: nil,
                 ringOffset: 0)
         }
@@ -306,8 +326,10 @@ public struct ChartScene: Sendable {
                 sizeIsInside: false)
         }
         return ChartScene(
-            kind: kind, folder: folder, treeRevision: treeRevision, folderName: folderName,
-            folderSize: folderSize, folderMark: folderMark, size: place.size, elements: placed,
+            kind: kind, folder: folder, model: model, treeRevision: treeRevision,
+            folderName: folderName,
+            hasEnclosingFolder: hasEnclosingFolder, folderSize: folderSize, folderMark: folderMark,
+            size: place.size, elements: placed,
             fan: place.fan, note: note, nodeLayout: nil, ringLayout: layout,
             ringOffset: place.offset)
     }
@@ -354,6 +376,16 @@ public struct ChartScene: Sendable {
 
     public func index(of content: ChartContent) -> Int? {
         elements.firstIndex { $0.content.isSameTarget(as: content) }
+    }
+
+    public func target(of index: Int) -> ChartTarget? {
+        guard elements.indices.contains(index) else {
+            return nil
+        }
+        let element = elements[index]
+        return ChartTarget(
+            content: element.content, isCentre: element.role == .centre, model: model,
+            treeRevision: treeRevision)
     }
 
     /// Listedeki seçimin grafikteki karşılığı. Kendi düğümü ya da yayı olmayan bir öğe seçiliyse

@@ -10,12 +10,12 @@ extension Palette {
         light: .init(0x444444), dark: .init(0x5A5A5A), lightContrast: .init(0x2B2B2B),
         darkContrast: .init(0xEDEDED))
     public static let chartDeeper = Tone(
-        light: .init(0xB3B3B3), dark: .init(0x6E6E6E), lightContrast: .init(0x8A8A8A),
+        light: .init(0xB3B3B3), dark: .init(0x6E6E6E), lightContrast: .init(0x767676),
         darkContrast: .init(0x919191))
     /// "N küçük öğe" / "N smaller items"
     public static let chartRest = Tone(
-        light: .init(0xD1D1D1), dark: .init(0x4C4C4C), lightContrast: .init(0xBDBDBD),
-        darkContrast: .init(0x5F5F5F))
+        light: .init(0xD1D1D1), dark: .init(0x4C4C4C), lightContrast: .init(0x8E8E8E),
+        darkContrast: .init(0x6E6E6E))
     /// Tarama çizgileri ve noktalar / The scan lines and the dots
     public static let chartPattern = Tone(
         light: .init(0x5E5E5E), dark: .init(0xC4C4C4), lightContrast: .init(0x303030),

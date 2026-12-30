@@ -1,6 +1,7 @@
 import AppKit
 import BrowseCore
 import ChartLayout
+import FileAccess
 import ScanCore
 import SwiftUI
 
@@ -353,10 +354,92 @@ enum ChartChecks {
 
         window.contentView = nil
         forgetSettings()
+        afterAMove()
+        forgetSettings()
         if failures > 0 {
             exit(1)
         }
         print("chart clicks: ok")
+    }
+
+    private final class Count {
+        var value = 0
+    }
+
+    /// Ekrandaki bir grafiğin altından öğe taşınır: çizim yenilenir, üzerine gelme kalkar, klavye
+    /// odağı ve eski erişilebilirlik öğesi gidene basmaz, eski sahne hiçbir şey yapmaz
+    ///
+    /// An item moves away under a chart on screen: it is drawn again, the hover is gone, neither
+    /// the keyboard focus nor an old accessibility element presses what went, and the old scene
+    /// does nothing
+    private static func afterAMove() {
+        let revealed = Count()
+        let reveal = Reveal { _ in
+            revealed.value += 1
+            return true
+        }
+        let browser = BrowserModel(tree: PictureTree(base: tree), rootName: "Move")
+        let screen = BrowseView(browser: browser, reveal: reveal, backToStart: {}, rescan: {})
+        let (window, root) = host(
+            AnyView(screen), size: CGSize(width: 1100, height: 720), appearance: .aqua)
+        defer { window.contentView = nil }
+        guard let chart = find(ChartView.self, in: root) else {
+            expect(false, "there is no chart to move under")
+            return
+        }
+        func update() {
+            settle(root)
+            chart.displayIfNeeded()
+        }
+        update()
+        let music = tree.node("Music")
+        guard let old = chart.scene, let index = old.index(of: .item(music)),
+            let element = chart.accessibleElements().first(where: {
+                $0.accessibilityLabel()?.hasPrefix("Music, ") == true
+            })
+        else {
+            expect(false, "Music is not drawn")
+            return
+        }
+        window.makeFirstResponder(chart)
+        for _ in old.elements
+        where chart.keyboardTarget.map({ old.elements[$0].content }) != .item(music) {
+            key(125, arrow(NSDownArrowFunctionKey), to: window)
+        }
+        expect(chart.keyboardTarget == index, "the arrows did not reach Music")
+        chart.mouseMoved(
+            with: mouse(
+                .mouseMoved, chart.convert(chart.point(of: index), to: nil), window, count: 0))
+        expect(chart.hovered == index, "Music was not hovered")
+        let drawn = chart.drawCount
+
+        let flow = TrashFlow(
+            service: PictureTrashService(),
+            measure: { nodes, tree, _ in nodes.reduce(0) { $0 + tree.sizes(of: $1).allocated } })
+        flow.review(
+            [music], of: browser,
+            lease: AccessLease.forTesting(directory: URL(filePath: "/Made Up")))
+        wait(flow)
+        flow.confirm()
+        wait(flow)
+        update()
+
+        expect(chart.scene?.index(of: .item(music)) == nil, "the moved item stayed in the chart")
+        expect(chart.drawCount > drawn, "the chart was not drawn again after the move")
+        expect(chart.hovered == nil, "the hover stayed after the move")
+        expect(
+            chart.keyboardTarget.map { chart.scene!.elements.indices.contains($0) } == true,
+            "the keyboard focus is on nothing after the move")
+        expect(!element.accessibilityPerformPress(), "the element of a moved item was pressed")
+
+        // Eski sahne geri konsa da iş yapmaz / Put back, the old scene still does nothing
+        let selection = browser.selection
+        chart.show(old, scale: 1, framed: nil)
+        chart.onAct(index)
+        chart.onReveal(index)
+        settle(root)
+        expect(browser.selection == selection, "the old scene changed the selection")
+        expect(revealed.value == 0, "the old scene showed an item in Finder")
     }
 
     // MARK: Süreler / Timings

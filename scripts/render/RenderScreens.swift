@@ -57,6 +57,20 @@ private func scanning(_ name: String, _ status: ScanStatus) -> Picture {
     }
 }
 
+/// Disk sayısına ve pencere boyuna göre başlangıç / The start screen by disk count and window size
+@MainActor
+private func start(disks count: Int, _ name: String, _ size: CGSize) -> Picture {
+    Picture(name: "start-\(count)-disks-\(name)", size: size) {
+        AnyView(StartView(disks: Sample.disks(count), scan: { _ in }, chooseFolder: {}))
+    }
+}
+
+@MainActor
+private func startPictures() -> [Picture] {
+    (1...5).map { start(disks: $0, "wide", CGSize(width: 1440, height: 900)) }
+        + (2...3).map { start(disks: $0, "smallest", CGSize(width: 900, height: 520)) }
+}
+
 @MainActor
 private func pictures() -> [Picture] {
     let tree = Sample.tree
@@ -174,7 +188,8 @@ private func pictures() -> [Picture] {
         problem(.cannotOpen(code: 5)),
         problem(.scanFailed(code: 24)),
         problem(.downloadsNotOff),
-    ] + trashPictures() + permissionPictures() + chartPictures() + polishPictures()
+    ] + startPictures() + trashPictures() + permissionPictures() + chartPictures()
+        + polishPictures()
 }
 
 /// Ekran görünmeden yüksek karşıtlıklı görünüm istenemez: `NSAppearance(named:)` düz görünümü

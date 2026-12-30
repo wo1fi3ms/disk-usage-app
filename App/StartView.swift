@@ -10,12 +10,10 @@ struct StartView: View {
     let chooseFolder: () -> Void
     var showGuide: () -> Void = {}
 
-    private let columns = [GridItem(.adaptive(minimum: 300, maximum: 480), spacing: 12)]
-
     var body: some View {
         ScrollView {
-            VStack(spacing: 12) {
-                LazyVGrid(columns: columns, spacing: 12) {
+            VStack(spacing: CardGrid.spacing) {
+                CardLayout {
                     ForEach(disks) { disk in
                         DiskCard(disk: disk) { scan(disk) }
                     }
@@ -54,6 +52,36 @@ struct StartView: View {
             RoundedRectangle(cornerRadius: 12)
                 .strokeBorder(.tertiary, style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
         }
+    }
+}
+
+/// `CardGrid` yerleşimi; kartların sırası görünümdeki sıradır
+/// The layout of `CardGrid`; the cards keep the order of the views
+private struct CardLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        // Ölçü sorulurken en sonsuz ya da boş olabilir / The width may be none or infinite when
+        // only measuring
+        let proposed = proposal.width ?? CardGrid.minimumWidth
+        let width = proposed.isFinite ? proposed : CardGrid.minimumWidth
+        let frames = frames(subviews, width: width)
+        return CGSize(width: width, height: frames.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        for (subview, frame) in zip(subviews, frames(subviews, width: bounds.width)) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    private func frames(_ subviews: Subviews, width: CGFloat) -> [CGRect] {
+        let card = ProposedViewSize(
+            width: CardGrid.cardWidth(cards: subviews.count, width: width), height: nil)
+        return CardGrid.frames(
+            heights: subviews.map { $0.sizeThatFits(card).height }, width: width)
     }
 }
 

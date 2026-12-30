@@ -72,7 +72,7 @@ enum Texts {
     }
 
     static func size(_ bytes: UInt64) -> String {
-        SizeFormat.string(bytes: Int64(clamping: bytes))
+        SizeFormat.unbroken(bytes: Int64(clamping: bytes))
     }
 
     static func size(_ bytes: UInt64, isLowerBound: Bool, isUnknown: Bool) -> String {

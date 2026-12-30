@@ -193,6 +193,7 @@ The app turns downloading of dataless (iCloud) files off at launch, before anyth
 **Session** (`SessionModel`): one window that shows the start screen, a running scan, the result or an error.
 
 - The start screen lists the local disks that are browsable, with size, used space and its percentage, free and purgeable space, and says when a disk is view only (not APFS or HFS+, or read only and not the start-up disk). A folder can be chosen or dropped on the window.
+- The disk cards are equally wide, those of a row equally tall, and line up with the drop zone: as many columns as disks, at most three and at most as many as fit at 300 pt, four disks as 2 + 2; a last row that is not full is centred (`CardGrid` in `BrowseCore`). A line never ends between a size's number and its unit.
 - A chosen location is looked at off the main thread. A file, a folder that is gone and a folder on a network volume are refused with an explanation, and a result already on screen is kept. While a location is being looked at, the choice can be taken back.
 - The open panel is told neither to download items that are not on this Mac nor to resolve iCloud conflicts.
 - A drop whose address arrives after the user went back or chose again is ignored.

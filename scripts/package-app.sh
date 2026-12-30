@@ -19,6 +19,7 @@ app="$root/build/DerivedData/Build/Products/Release/$name.app"
 [ "$(plist CFBundleShortVersionString)" = "$(fact app_version)" ] || fail "the app has another version"
 [ "$(plist CFBundleIdentifier)" = "$(fact bundle_id)" ] || fail "the app has another identifier"
 [ "$(plist LSMinimumSystemVersion)" = "$(fact minimum_system)" ] || fail "the app has another minimum system version"
+[ "$(plist ReleaseRepository)" = "$(fact owner)/$(fact slug)" ] || fail "the app looks for updates elsewhere"
 
 order=$(mktemp)
 trap 'rm -f "$order"' EXIT

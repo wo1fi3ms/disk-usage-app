@@ -70,7 +70,10 @@ private final class Clock {
 /// A model with a preference domain of its own, removed afterwards
 @MainActor
 private final class Fixture {
-    let suite = "update-check-tests-\(UUID().uuidString)"
+    // Geçici klasörde bir dosya: ~/Library/Preferences'ta iz kalmaz
+    // A file in the temporary folder: nothing is left in ~/Library/Preferences
+    let suite = FileManager.default.temporaryDirectory
+        .appending(path: "update-check-tests-\(UUID().uuidString)").path
     let defaults: UserDefaults
     let network = Network()
     let clock = Clock()
@@ -82,6 +85,7 @@ private final class Fixture {
 
     isolated deinit {
         defaults.removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(atPath: suite + ".plist")
     }
 
     func model(_ current: String = "1.2.3", consent: Bool? = nil) -> UpdateModel {

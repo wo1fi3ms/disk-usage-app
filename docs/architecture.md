@@ -6,16 +6,17 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 
 | Part | Contents |
 |---|---|
-| `App/` | The app: start, scanning, result and error screens, the outline list, the detail panel with its two charts, the access guide, the list of unread folders, the sheet of a move to the Trash and the string catalog (English and Turkish) |
-| `Packages/Core`, `BrowseCore` | What the screens show and do, without views: session and scan state, the list's rows and selection, the flow of a move to the Trash, the elements of the charts, the width of the panel, error and item states, colour tones |
+| `App/` | The app: start, scanning, result and error screens, the outline list, the detail panel with its two charts, the access guide, the list of unread folders, the sheet of a move to the Trash, the Settings window and the string catalog (English and Turkish) |
+| `Packages/Core`, `BrowseCore` | What the screens show and do, without views: session and scan state, the list's rows and selection, the flow of a move to the Trash, the elements of the charts, the width of the panel, error and item states, colour tones, the choice of language |
 | `Packages/Core`, `FileAccess` | Location selection (system open panel, a dropped folder, a listed disk) and the access lease |
 | `Packages/Core`, `ScanCore` | Scan tree, read-only tree interface, directory reader and worker pool, progress and cancellation, size rules, the two passes over the start-up disk, volume figures, size formatting |
 | `Packages/Core`, `VolumeInfo` | Mount table, the local disks of the start screen, size, used and free space and purgeable estimate of a volume |
 | `Packages/Core`, `ChartLayout` | Grouping rule, node and half ring layouts, hit testing. No drawing |
 | `Packages/Core`, `TrashCore` | Trash policy, checks before and after a move, Trash service, overlay for moved items |
+| `Packages/Core`, `UpdateCheck` | The check for a new version: the one request, reading its answer, consent and the daily limit. The only part that uses the network. Direct channel only |
 | `Packages/Core`, `scan-bench` | Local command-line tool that times a scan. Not part of the app, not shipped |
 | `Packages/Core/Tests` | Tests and the fixture generator (`TestSupport`, not part of any product) |
-| `Config/App.xcconfig` | Product name, release slug, bundle identifier, version and deployment target |
+| `Config/App.xcconfig` | Product name, release slug, repository owner, bundle identifier, version and deployment target; `Config/Info.plist` adds the repository to the generated property list |
 | `scripts/` | Translation check, personal data check, the screen rendering tool and the release scripts ([releasing.md](releasing.md)) |
 
 `App.xcodeproj` uses a file-system-synchronized folder for `App/`, so adding a file there does not change the project file.
@@ -181,7 +182,7 @@ Tests make real moves only inside disk images they mount themselves, after check
 
 macOS has no public way for an app to ask whether it has Full Disk Access, so the app never asks and never says that access was given. It reports what a scan could not read.
 
-- **Explanation.** Before the first scan of a whole volume the app explains why access helps, that nothing leaves the Mac and that scanning without it works. Going on without access is a button of the same size. It is shown once for the start-up disk and once for other disks, and not for other disks once it was seen for the start-up disk (flags in the user defaults, set when the user goes on or opens the settings) and the same text is reachable later from the start screen, the footer, the unread list, the "not seen" line, an unread row's detail and the "nothing could be read" screen.
+- **Explanation.** Before the first scan of a whole volume the app explains why access helps, that nothing it reads leaves the Mac and that scanning without it works. Going on without access is a button of the same size. It is shown once for the start-up disk and once for other disks, and not for other disks once it was seen for the start-up disk (flags in the user defaults, set when the user goes on or opens the settings) and the same text is reachable later from the start screen, the footer, the unread list, the "not seen" line, an unread row's detail and the "nothing could be read" screen.
 - **By system version** (`PermissionGuide`, the version is its input): before macOS 27.3 the button opens the Full Disk Access page. From 27.3 on, that link is no longer supported ([release notes](https://developer.apple.com/documentation/macos-release-notes/macos-27_3-release-notes)), so it opens Privacy & Security and the steps are written out, following [Apple's article](https://support.apple.com/149699) on choosing folders or bypassing protections.
 - **Unread folders** (`UnreadFolders`) are collected off the main thread when a scan ends, by reason: privacy or system protection (`EPERM`), file permission (`EACCES`) and read errors. The two permission kinds are never merged: access settings cannot lift file permissions. Folders are all counted and up to 1,000 paths per reason are listed, in path order; unread files and items of unknown type are only counted. No size is estimated. The list takes the place of the detail panel, and choosing an entry selects it in the main list.
 - **Not seen by the scan** names only the reasons that the result shows (kinds of unread items, a rise in use during the scan), plus snapshots and file system data, which cannot be checked. No share is claimed for any of them.
@@ -254,12 +255,30 @@ The app turns downloading of dataless (iCloud) files off at launch, before anyth
 
 The tool compiles the app's sources without its entry point, shows nothing on screen, reads no files of the user and needs no permission.
 
+## Settings and language
+
+The Settings window (⌘,) has two groups. **Language:** System (default), Türkçe or English. The choice is the `AppleLanguages` key in the app's own preference domain, the key System Settings writes for a per-app language, so either place shows the other's choice; "System" removes it. Only that domain is read, because the global one holds the system's order of languages. Numbers and dates keep following the region of the system. The new language applies after a restart, which the window offers.
+
+**Restart** is a quit followed by a new launch, so it obeys the rule of quitting: it is refused while a move runs or an unclear result is open. With a running scan or a result, it first says what is lost and asks again. The app is opened again only once quitting is certain (`applicationWillTerminate`), through Launch Services, so a refused quit never leaves two copies and no child process is started.
+
+## Update check
+
+`UpdateCheck` is the only code that uses the network. The App target compiles it in with the condition `UPDATE_CHECK`; a store build leaves out the condition and the product, and no update code remains.
+
+- **When.** By button ("Check for Updates…" in the app menu and in Settings), and automatically at most once a day, only after the user said yes. The app asks once, in a strip on the start screen; Settings changes the answer. With the clock set back by a day or more, one check runs and the day starts again.
+- **The request** is one HTTPS GET of GitHub's "latest release" of the repository, in a new ephemeral session without cookies, cache or credentials. `User-Agent`, `Accept`, `Accept-Language` and `Accept-Encoding` are fixed, so neither the version of the app or of macOS nor the language of the user is in it. It has a time limit, a redirect is followed only to the same host over HTTPS, and an answer over 512 KB is cut off.
+- **The answer.** Only the tag is used, and only if it is `v` and three numbers; drafts and pre-releases do not count. No link and no text of the answer is used or shown: the address of the release page is built from the fixed repository and the checked numbers. Older and equal versions are "up to date"; 404 is "nothing released yet"; 403 and 429 are a rate limit. The automatic check is silent about errors.
+- **A newer version** is shown in Settings and as a strip on the start screen, which can be dismissed for that version. A button opens the release page. If the cask is installed (a folder for the slug in the Caskroom of `/opt/homebrew` or `/usr/local`), the command `brew upgrade --cask` is shown with buttons that copy it and open Terminal; nothing is scripted.
+- **Nothing is downloaded, installed or run.** In particular the app never runs `brew`: a child process of an app with Full Disk Access can inherit that access, and Homebrew runs code of many packages. Installing an update stays with the user, in Terminal or with the file from the release page.
+
+The repository is named in `Config/App.xcconfig` (`RELEASE_OWNER`, `RELEASE_SLUG`), which the release scripts check against the repository they run in.
+
 ## Rules
 
 These hold for all code, existing and planned.
 
 - **Local only.** Files are read on this Mac and nothing about them leaves it. Network volumes are not scanned in the first release.
 - **Trash only.** The app only ever moves items to the Trash, after confirmation. It does not delete permanently, and protected locations are blocked.
-- **No network.** No connections, no telemetry, no built-in updater.
+- **One connection only.** The check for a new version is the only network use, in the direct channel only and never before the user agrees or asks (below). No telemetry, no built-in updater.
 - **No signing secrets in the repository or on GitHub.** Builds here are signed ad hoc; release signing happens on the owner's machine ([releasing.md](releasing.md)).
 - **Two languages.** User-facing text exists in English and Turkish. The build checks enforce this for localizable strings in the app target; a test covers the keys that `BrowseCore` returns.

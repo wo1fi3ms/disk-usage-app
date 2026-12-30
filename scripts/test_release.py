@@ -23,6 +23,7 @@ SETTINGS = """
 // Açıklama / Comment
 PRODUCT_NAME = Sample
 RELEASE_SLUG = sample-app // not
+RELEASE_OWNER = someone
 PRODUCT_BUNDLE_IDENTIFIER = org.example.sample
 MARKETING_VERSION = 1.2.3
 MACOSX_DEPLOYMENT_TARGET = 15.0
@@ -90,8 +91,9 @@ class ReleaseFactsTests(unittest.TestCase):
 
     def test_slug_is_the_repository_name(self):
         release_info.check_repository(self.facts(), "someone/sample-app")
-        with self.assertRaises(release_info.ReleaseError):
-            release_info.check_repository(self.facts(), "someone/other")
+        for other in ["someone/other", "another/sample-app", "sample-app", "someone/sample-app/x"]:
+            with self.subTest(other=other), self.assertRaises(release_info.ReleaseError):
+                release_info.check_repository(self.facts(), other)
 
     def test_settings_of_this_repository(self):
         text = (ROOT / release_info.CONFIG).read_text(encoding="utf-8")

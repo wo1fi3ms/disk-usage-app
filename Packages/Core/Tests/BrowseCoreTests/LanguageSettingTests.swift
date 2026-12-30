@@ -7,7 +7,10 @@ import Testing
 /// A preference domain of the test's own; that of the app is not touched
 @MainActor
 private final class Domain {
-    let name = "language-setting-tests-\(UUID().uuidString)"
+    // Geçici klasörde bir dosya: ~/Library/Preferences'ta iz kalmaz
+    // A file in the temporary folder: nothing is left in ~/Library/Preferences
+    let name = FileManager.default.temporaryDirectory
+        .appending(path: "language-setting-tests-\(UUID().uuidString)").path
     let defaults: UserDefaults
 
     init() {
@@ -16,6 +19,7 @@ private final class Domain {
 
     isolated deinit {
         defaults.removePersistentDomain(forName: name)
+        try? FileManager.default.removeItem(atPath: name + ".plist")
     }
 
     var stored: [String]? {

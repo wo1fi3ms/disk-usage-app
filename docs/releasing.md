@@ -58,7 +58,7 @@ The script gives both copies the same ad hoc signature, removes Apple's ticket a
 ### Before a tag
 
 - `MARKETING_VERSION` in [Config/App.xcconfig](../Config/App.xcconfig) is the version of the tag. A pre-release has the version it leads to: `v1.2.0-rc.1` needs `1.2.0`.
-- Product name, bundle identifier and `RELEASE_SLUG` are in the same file and nowhere else in the pipeline. The slug is the name of the repository, of the archives and of the cask; the workflow stops if it differs from the repository.
+- Product name, bundle identifier, `RELEASE_SLUG` and `RELEASE_OWNER` are in the same file. The slug is the name of the repository, of the archives and of the cask. Owner and slug are also the repository the app's update check asks, so the workflow stops if either differs from the repository it runs in. `sign-release.sh` additionally pins the owner itself, so that a tag cannot point its checks at another repository: after a move to another owner, change both.
 
 The workflow refuses a tag in another form, a tag that differs from the app version and a commit that is not on `main`. If it fails after the draft exists, delete the draft before running it again: there may be only one release for a tag.
 

@@ -32,7 +32,9 @@ private final class Network: ReleaseTransport {
             defer { $0.held = [] }
             return $0.held
         }
-        held.forEach { $0.resume() }
+        for continuation in held {
+            continuation.resume()
+        }
     }
 
     func send(
@@ -210,7 +212,8 @@ func aClockSetBackDoesNotStopTheCheck(back: TimeInterval) async {
     #expect(!model.isCheckingByHand)
 }
 
-@MainActor @Test(arguments: [
+@MainActor
+@Test(arguments: [
     (Result<ReleaseResponse, TransportFailure>.failure(.unreachable), UpdateResult.offline),
     (.failure(.tooLarge), .unexpected),
     (.success(ReleaseResponse(status: 404)), .noRelease),

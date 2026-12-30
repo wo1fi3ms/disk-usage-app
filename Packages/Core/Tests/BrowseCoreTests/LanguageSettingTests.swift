@@ -79,7 +79,8 @@ func aChoiceIsStoredAndSystemRemovesIt(choice: LanguageChoice, code: String) {
     #expect(!setting.needsRestart)
 }
 
-@MainActor @Test(arguments: [
+@MainActor
+@Test(arguments: [
     (["en-GB"], LanguageChoice.english),
     (["tr"], .turkish),
     (["de", "tr"], .turkish),

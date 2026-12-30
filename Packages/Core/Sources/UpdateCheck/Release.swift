@@ -114,9 +114,15 @@ public enum UpdateResult: Equatable, Sendable {
     /// answer goes further. Drafts and pre-releases do not count.
     public static func reading(status: Int, body: Data, current: AppVersion) -> UpdateResult {
         struct Answer: Decodable {
-            let tag_name: String
+            let tag: String
             let draft: Bool
             let prerelease: Bool
+
+            enum CodingKeys: String, CodingKey {
+                case tag = "tag_name"
+                case draft
+                case prerelease
+            }
         }
         switch status {
         case 200:
@@ -126,7 +132,7 @@ public enum UpdateResult: Equatable, Sendable {
             if answer.draft || answer.prerelease {
                 return .noRelease
             }
-            guard let latest = AppVersion(tag: answer.tag_name) else {
+            guard let latest = AppVersion(tag: answer.tag) else {
                 return .unexpected
             }
             return latest > current ? .newer(latest) : .upToDate

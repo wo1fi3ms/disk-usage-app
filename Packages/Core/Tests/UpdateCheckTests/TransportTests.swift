@@ -162,8 +162,9 @@ private func send(
                 parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces) : ""
         }
         #expect(headers.removeValue(forKey: "host") == "127.0.0.1:\(server.port)")
-        #expect(headers.removeValue(forKey: "connection")?.lowercased() ?? "keep-alive"
-            == "keep-alive")
+        #expect(
+            headers.removeValue(forKey: "connection")?.lowercased() ?? "keep-alive"
+                == "keep-alive")
         // Geçici bir önbellek yönergesi olabilir; kimseyi tanıtmaz
         // A cache directive may be there; it tells nothing about anyone
         #expect([nil, "no-cache"].contains(headers.removeValue(forKey: "cache-control")))

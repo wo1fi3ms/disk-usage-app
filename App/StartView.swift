@@ -23,7 +23,7 @@ struct StartView: View {
                 if let keptResult {
                     KeptResultRow(
                         name: displayName(keptResult.rootName), scannedAt: keptResult.scannedAt,
-                        now: Date(), back: backToResult)
+                        back: backToResult)
                 }
                 CardLayout {
                     ForEach(disks) { disk in
@@ -79,10 +79,12 @@ struct StartView: View {
 private struct KeptResultRow: View {
     let name: String
     let scannedAt: Date
-    /// "Bugün" buna göre söylenir; her çizimde yenilenir
-    /// "Today" is told against this; new on every drawing
-    let now: Date
     let back: () -> Void
+    /// "Bugün" buna göre söylenir; gün değişince yenilenir, yoksa gece yarısından sonra da
+    /// "bugün" denirdi
+    /// "Today" is told against this; new when the day changes, or it would still say "today" after
+    /// midnight
+    @State private var now = Date()
 
     var body: some View {
         HStack(spacing: 12) {
@@ -109,6 +111,11 @@ private struct KeptResultRow: View {
         .overlay {
             RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary)
         }
+        // Bildirim herhangi bir iş parçacığından gelebilir / It can be posted on any thread
+        .onReceive(
+            NotificationCenter.default.publisher(for: .NSCalendarDayChanged)
+                .receive(on: DispatchQueue.main)
+        ) { _ in now = Date() }
     }
 }
 

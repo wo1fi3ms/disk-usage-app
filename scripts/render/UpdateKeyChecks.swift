@@ -116,7 +116,8 @@ extension KeyChecks {
         hosting.frame = CGRect(x: 0, y: 0, width: SettingsView.width, height: 760)
         hosting.sizingOptions = []
         let settings = NSWindow(
-            contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
+            contentRect: hosting.frame, styleMask: [.titled, .closable], backing: .buffered,
+            defer: false)
         settings.isReleasedWhenClosed = false
         settings.alphaValue = 0
         settings.setFrameOrigin(NSPoint(x: -30_000, y: -30_000))
@@ -133,6 +134,22 @@ extension KeyChecks {
         pass()
     }
 
+    /// Esc yalnızca Ayarlar penceresini kapatır; denetim sürsün diye pencere geri getirilir. Bu
+    /// pencere `Settings` sahnesinin kendisi değildir.
+    ///
+    /// Esc closes the Settings window and no other; the window is brought back so that the checks
+    /// go on. This window is not that of the `Settings` scene itself.
+    private static func escapeCloses(_ when: String) {
+        let settings: NSWindow = window
+        let others = NSApp.windows.filter { $0 !== settings && $0.isVisible }
+        expect(settings.isVisible, "Settings is not there to close, \(when)")
+        press(.escape)
+        expect(!settings.isVisible, "Escape does not close Settings, \(when)")
+        expect(others.allSatisfy(\.isVisible), "Escape closed another window, \(when)")
+        settings.orderBack(nil)
+        pass()
+    }
+
     private static func radio(_ name: String) -> AnyObject? {
         elements("AXRadioButton").first { words($0) == name }
     }
@@ -144,6 +161,13 @@ extension KeyChecks {
                 expect(radio(name) != nil, "there is no choice \(name)")
             }
             expect(button("Restart Now") == nil, "a restart is offered without a change")
+            window.makeFirstResponder(nil)
+            escapeCloses("with nothing focused")
+            // SwiftUI denetimlerinin kendi `NSView`'ları yoktur; odak barındıran görünümdedir
+            // SwiftUI controls have no `NSView` of their own; the hosting view holds the focus
+            expect(window.makeFirstResponder(root), "the settings view takes no focus")
+            escapeCloses("with the view focused")
+            expect(language.choice == .system, "closing changed the language")
             _ = radio("Türkçe")?.accessibilityPerformPress?()
             wait("Turkish was not chosen") { language.choice == .turkish }
             wait("no restart is offered") { button("Restart Now") != nil }
@@ -217,6 +241,15 @@ extension KeyChecks {
             audit("settings, \(warning)")
             press("Cancel", "the restart cannot be cancelled")
             expect(reopenings == before && button("Restart Anyway") == nil, "Cancel restarted")
+            press("Restart Now", "no question for Escape")
+            wait("no question to close with Escape") { button("Restart Anyway") != nil }
+            let settings: NSWindow = window
+            press(.escape)
+            expect(settings.isVisible, "Escape closed Settings over the question")
+            expect(
+                reopenings == before && button("Restart Anyway") == nil,
+                "Escape did not cancel the question")
+            escapeCloses("after the question")
             if answers {
                 press("Restart Now", "no second try")
                 press("Restart Anyway", "the restart cannot be confirmed")

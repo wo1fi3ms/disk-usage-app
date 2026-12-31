@@ -40,6 +40,9 @@ struct SettingsView: View {
         .frame(width: Self.width)
         .fixedSize(horizontal: false, vertical: true)
         .background(Palette.background.color)
+        // Soru açıkken Esc yalnızca soruyu kapatır (İptal düğmesi)
+        // With the question open Esc only closes the question (the Cancel button)
+        .background(EscapeClosesWindow(isOn: !isAsking))
         .onAppear { language.refresh() }
         // Dil Sistem Ayarları'ndan da değişebilir / The language can change in System Settings too
         .onReceive(
@@ -85,6 +88,13 @@ struct SettingsView: View {
         }
     }
 
+    /// Yeniden başlatma sorusu ve İptal düğmesi ekranda / The restart question, with its Cancel
+    /// button, is on screen
+    private var isAsking: Bool {
+        let cost = session.restartCost
+        return language.needsRestart && isConfirming && cost != .nothing && cost != .refused
+    }
+
     /// Yeniden başlatma, çıkışın kuralına uyar ve bir taramayı söylemeden kaybetmez
     /// A restart obeys the rule of quitting and loses no scan without saying so
     @ViewBuilder
@@ -97,7 +107,7 @@ struct SettingsView: View {
             .foregroundStyle(.secondary)
             Button("Restart Now") {}
                 .disabled(true)
-        } else if isConfirming, cost != .nothing {
+        } else if isAsking {
             Text(
                 cost == .losesRunningScan
                     ? "The running scan will be stopped."
@@ -132,6 +142,38 @@ struct SettingsView: View {
                 localized:
                     "The app did not restart. Close the open dialog, or quit and open the app again."
             ))
+    }
+}
+
+/// Esc'ye basılınca içinde olduğu pencereyi kapatır. SwiftUI'nin `onExitCommand`'i odak ister;
+/// AppKit ise bir tuş kısayolunu odağa bakmadan pencerenin bütün görünümlerine sorar.
+///
+/// Closes the window it is in when Esc is pressed. SwiftUI's `onExitCommand` needs the focus;
+/// AppKit offers a key equivalent to every view of the window, wherever the focus is.
+private struct EscapeClosesWindow: NSViewRepresentable {
+    let isOn: Bool
+
+    func makeNSView(context: Context) -> Catcher { Catcher() }
+
+    func updateNSView(_ view: Catcher, context: Context) {
+        view.isOn = isOn
+    }
+
+    final class Catcher: NSView {
+        var isOn = false
+
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            // Basılı tutulan Esc, soruyu kapattıktan sonra pencereyi de kapatmasın
+            // An Esc held down is not to close the window after it closed the question
+            guard isOn, let window, event.window === window, !event.isARepeat,
+                event.charactersIgnoringModifiers == "\u{1b}",
+                event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift])
+            else {
+                return super.performKeyEquivalent(with: event)
+            }
+            window.performClose(nil)
+            return true
+        }
     }
 }
 

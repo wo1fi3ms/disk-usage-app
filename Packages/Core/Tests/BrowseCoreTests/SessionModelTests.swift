@@ -612,30 +612,148 @@ func ejectingOrRenamingTheDiskOnTheStartScreenDropsTheKeptResult(renamed: Bool) 
     #expect(starter.scans.count == 1)
 }
 
+private final class Switch: Sendable {
+    private let value = Mutex(false)
+    var isOn: Bool { value.withLock { $0 } }
+    func turnOn() { value.withLock { $0 = true } }
+}
+
+/// Açıklaması henüz görülmemiş ve görülünce hatırlayan ortam. `slow` açıkken konuma `gate`
+/// açılana kadar yanıt gelmez; `gone` da açıksa yanıt konumun yok olduğudur.
+///
+/// An environment where the explanation was not seen yet, and is remembered once it was. With
+/// `slow` on, a location is not answered before `gate` opens; with `gone` on too, the answer is
+/// that it is not there.
+private func unexplainedEnvironment(
+    _ starter: FakeStarter, slow: Switch = Switch(), gone: Switch = Switch(),
+    gate: DispatchSemaphore = DispatchSemaphore(value: 0)
+) -> SessionEnvironment {
+    var environment = fakeEnvironment(starter)
+    let inspect = environment.inspect
+    environment.inspect = { path in
+        if slow.isOn {
+            gate.wait()
+        }
+        if gone.isOn {
+            return ScanTarget(path: path, volume: nil, failure: ENOENT)
+        }
+        return inspect(path)
+    }
+    let explained = Switch()
+    environment.introMemory = IntroMemory(
+        wasShown: { _ in explained.isOn }, markShown: { _ in explained.turnOn() })
+    return environment
+}
+
+/// Bir sonucu saklayıp bütün bir disk seçer; açıklamada durur
+/// Keeps a result and chooses a whole disk; stops at the explanation
+@MainActor
+private func explainingOverAKeptResult(
+    _ session: SessionModel, _ starter: FakeStarter, kept: CallCount, disk: CallCount
+) async {
+    await keeping(session, starter, countedLease("/made-up", kept))
+    session.open(countedLease("/", disk), title: nil)
+    await session.work?.value
+}
+
 @MainActor @Test func theExplanationFromTheStartScreenKeepsTheResultUntilTheScan() async {
     let starter = FakeStarter()
-    var environment = fakeEnvironment(starter)
-    environment.introMemory = IntroMemory(wasShown: { _ in false }, markShown: { _ in })
-    let session = SessionModel(environment: environment)
-    let ended = CallCount()
-    await keeping(session, starter, countedLease("/made-up", ended))
-    let browser = session.keptResult
-
-    session.open(lease("/"), title: nil)
-    await session.work?.value
-    #expect(session.keptResult === browser)
+    let session = SessionModel(environment: unexplainedEnvironment(starter))
+    let kept = CallCount()
+    let disk = CallCount()
+    await explainingOverAKeptResult(session, starter, kept: kept, disk: disk)
+    weak let browser = session.keptResult
     #expect(session.canReturnToResult)
-    session.backToStart()
-    #expect(session.keptResult === browser)
-    #expect(ended.value == 0)
 
-    session.open(lease("/"), title: nil)
-    await session.work?.value
     session.scanAfterExplanation()
 
+    // Konuma yeniden bakılıyor; henüz hiçbir tarama başlamadı
+    // The location is looked at again; no scan has started yet
+    #expect(session.isScanning)
+    #expect(session.keptResult != nil)
+    #expect(session.restartCost == .losesResult)
+    #expect(kept.value == 0)
+
+    #expect(await eventually { starter.scans.count == 2 })
     #expect(session.keptResult == nil)
-    #expect(ended.value == 1)
+    #expect(browser == nil)
+    #expect(kept.value == 1)
+    #expect(session.restartCost == .losesRunningScan)
+    // Başlamış taramanın başarısızlığı dönülecek bir şey bırakmaz
+    // A failure of the started scan leaves nothing to go back to
+    starter.scans[1].finish(.failure(.systemFailure(code: EIO)))
+    await session.work?.value
+    #expect(session.problem == .scanFailed(code: EIO))
+    #expect(!session.canReturnToResult)
+    session.backToStart()
+    #expect(session.restartCost == .nothing)
+    #expect(kept.value == 1)
+    #expect(disk.value == 1)
+}
+
+@MainActor @Test func cancellingAfterTheExplanationWhileTheDiskIsLookedAtKeepsTheResult() async {
+    let starter = FakeStarter()
+    let slow = Switch()
+    let gate = DispatchSemaphore(value: 0)
+    let session = SessionModel(
+        environment: unexplainedEnvironment(starter, slow: slow, gate: gate))
+    let kept = CallCount()
+    let disk = CallCount()
+    await explainingOverAKeptResult(session, starter, kept: kept, disk: disk)
+    let browser = session.keptResult
+
+    slow.turnOn()
+    session.scanAfterExplanation()
+    let slowWork = session.work
+    #expect(session.isScanning)
     session.cancel()
+
+    #expect(session.isAtStart)
+    #expect(session.keptResult === browser)
+    #expect(disk.value == 1)
+    gate.signal()
+    await slowWork?.value
+    #expect(session.isAtStart)
+    #expect(starter.scans.count == 1)
+    #expect(session.restartCost == .losesResult)
+    session.backToResult()
+    #expect(session.browser === browser)
+    #expect(session.canRescan)
+    #expect(kept.value == 0)
+    #expect(disk.value == 1)
+}
+
+@MainActor @Test func aDiskRefusedAfterTheExplanationKeepsTheResult() async {
+    let starter = FakeStarter()
+    let slow = Switch()
+    let gone = Switch()
+    let gate = DispatchSemaphore(value: 0)
+    let session = SessionModel(
+        environment: unexplainedEnvironment(starter, slow: slow, gone: gone, gate: gate))
+    let kept = CallCount()
+    let disk = CallCount()
+    await explainingOverAKeptResult(session, starter, kept: kept, disk: disk)
+    let browser = session.keptResult
+
+    slow.turnOn()
+    gone.turnOn()
+    session.scanAfterExplanation()
+    #expect(session.isScanning)
+    #expect(session.restartCost == .losesResult)
+    gate.signal()
+    await session.work?.value
+
+    #expect(session.problem == .folderGone)
+    #expect(session.keptResult === browser)
+    #expect(session.canReturnToResult)
+    #expect(!session.canRescan)
+    #expect(session.restartCost == .losesResult)
+    #expect(starter.scans.count == 1)
+    #expect(kept.value == 0)
+    #expect(disk.value == 1)
+    session.backToResult()
+    #expect(session.browser === browser)
+    #expect(kept.value == 0)
 }
 
 @MainActor

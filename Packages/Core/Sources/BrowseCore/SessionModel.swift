@@ -481,14 +481,14 @@ public final class SessionModel {
             lease.release()
             return
         }
-        start(Source(lease: lease, title: title), keepingResult: true)
+        start(Source(lease: lease, title: title), isNewChoice: true)
     }
 
     public func rescan() {
         guard canRescan, let source else {
             return
         }
-        start(source, keepingResult: false)
+        start(source, isNewChoice: false)
     }
 
     /// Açıklama görüldü; bir daha kendiliğinden gösterilmez. Ayarlar açılınca da çağrılır:
@@ -523,7 +523,7 @@ public final class SessionModel {
             return
         }
         markAccessExplained()
-        start(source, keepingResult: false)
+        start(source, isNewChoice: false)
     }
 
     /// İptal hemen başlangıca döner; yarım sonuç yoktur
@@ -648,33 +648,35 @@ public final class SessionModel {
         keptResult = nil
     }
 
-    private func start(_ new: Source, keepingResult: Bool) {
+    /// `isNewChoice`: yeni seçilen bir konum; yeniden tarama ya da açıklamadan devam değil.
+    /// Saklanan sonuç burada bırakılmaz: `run()` konuma bakıp seçimi kabul edince bırakır.
+    ///
+    /// `isNewChoice`: a location just chosen; not a rescan, nor going on from the explanation.
+    /// The kept result is not dropped here: `run()` does that once it has looked at the location
+    /// and accepted it.
+    private func start(_ new: Source, isNewChoice: Bool) {
         choices += 1
         stopWork()
         // Ret olursa dönülecek sonuç yalnızca yeni bir seçimde saklanır
-        // A result to go back to is kept for a new choice only
+        // A result to go back to is set aside for a new choice only
         // Önceki seçime hâlâ bakılıyorsa sonuç zaten saklıdır; `source` o seçimindir
         // If the choice before is still being looked at, the result is kept already, and
         // `source` is that choice's
-        if keepingResult, keptResult == nil, case .browsing(let browser) = screen {
+        if isNewChoice, keptResult == nil, case .browsing(let browser) = screen {
             keptResult = browser
             keptSource = source
-        } else {
-            if !keepingResult {
-                dropKeptResult()
-            }
+        } else if source?.lease !== new.lease {
             // Aynı kirayla yeniden tarama kirayı bırakmaz / A rescan keeps its own lease
-            if source?.lease !== new.lease {
-                source?.lease.release()
-            }
+            source?.lease.release()
         }
         source = new
         // Saklanan sonuç, bir ret ekranından seçilse de ekrana döner: bakıldığı orada söylenir ve
-        // vazgeçilebilir. Başlangıçtan seçilince ekrana gelmez: tarama ekranının İptal düğmesi yeter.
+        // vazgeçilebilir. Başlangıçtan seçilince ve açıklamadan devam edilince ekrana gelmez: tarama
+        // ekranının İptal düğmesi yeter.
         // A kept result comes back on screen, also for a choice made on a refusal: that is where
-        // the look-up is told and can be taken back. Not for a choice made on the start screen: the
-        // scanning screen has its Cancel.
-        if let keptResult, !isOnStartScreen {
+        // the look-up is told and can be taken back. Not for a choice made on the start screen, nor
+        // on going on from the explanation: the scanning screen has its Cancel.
+        if isNewChoice, let keptResult, !isOnStartScreen {
             screen = .browsing(keptResult)
         } else {
             screen = .scanning(ScanStatus(title: new.title ?? ""))

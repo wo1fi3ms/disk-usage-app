@@ -440,6 +440,7 @@ enum KeyChecks {
         panels()
         groupStaysPut()
         settingsWithAResult()
+        selectionStaysInSight()
         leaving()
         settingsQuestionFallsAway()
 
@@ -1045,6 +1046,59 @@ enum KeyChecks {
         } else {
             expect(false, "there is no guide in the Help menu")
         }
+    }
+
+    /// Seçili satır listenin görünen kısmında, başlığın altında kalmadan
+    /// The selected row is in the part of the list shown, not under the header
+    private static var isSelectionInSight: Bool {
+        guard let outline, outline.selectedRow >= 0,
+            let clip = outline.enclosingScrollView?.contentView
+        else {
+            return false
+        }
+        var seen = outline.visibleRect
+        let covered = max(0, clip.bounds.minY + clip.contentInsets.top - seen.minY)
+        seen.origin.y += covered
+        seen.size.height -= covered
+        return seen.contains(outline.rect(ofRow: outline.selectedRow))
+    }
+
+    /// Uzun listede aşağıda kalan seçim sonuca dönünce görünür: ⌘⌫ ona uygulanır
+    /// A selection far down a long list is in sight after returning to the result: ⌘⌫ acts on it
+    private static func selectionStaysInSight() {
+        guard let browser else {
+            expect(false, "there is no result to return to")
+            return
+        }
+        let selected = browser.selection
+        let folder = Sample.tree.node("Workshop", "Build caches")
+        browser.reveal(folder)
+        browser.setExpanded(folder, true)
+        for _ in 0..<3 {
+            browser.showMore(in: folder)
+        }
+        pass()
+        // Sondaki bir satır, liste sona dayandığı için kendiliğinden görünürdü
+        // A row near the end would be in sight by the list stopping at its end
+        let rows = browser.rows(of: folder)
+        guard rows.count > 300 else {
+            expect(false, "there is no long list: \(rows.count) rows")
+            return
+        }
+        browser.select(rows[rows.count / 2])
+        pass()
+        expect(
+            (outline?.selectedRow ?? 0) > 100 && isSelectionInSight,
+            "the list does not show a selection far down")
+        shortcut("File", "Back to Start")
+        wait("no start screen to return from") { screenName == "start" }
+        shortcut("File", "Back to Result")
+        wait("the key did not return to the long list") { screenName == "browsing" }
+        wait("the list did not get the focus back") { isListFocused }
+        expect(isSelectionInSight, "the selection is out of sight after Back to Result")
+        browser.setExpanded(folder, false)
+        browser.select(selected)
+        pass()
     }
 
     private static func leaving() {

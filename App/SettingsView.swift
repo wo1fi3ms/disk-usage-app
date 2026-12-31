@@ -53,7 +53,16 @@ struct SettingsView: View {
         .onReceive(
             NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
         ) { _ in didFail = false }
-        .onChange(of: session.restartCost) { didFail = false }
+        .onChange(of: session.restartCost) { _, cost in
+            didFail = false
+            // Kaybedilecek bir şey kalmayınca ya da yeniden başlatma reddedilince soru düşer;
+            // yoksa sıradaki taramada sorulmadan geri gelirdi
+            // With nothing left to lose, or a restart refused, the question goes; otherwise it
+            // would be back unasked at the next scan
+            if cost == .nothing || cost == .refused {
+                isConfirming = false
+            }
+        }
     }
 
     @ViewBuilder

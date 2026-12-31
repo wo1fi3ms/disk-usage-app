@@ -441,6 +441,7 @@ enum KeyChecks {
         groupStaysPut()
         settingsWithAResult()
         leaving()
+        settingsQuestionFallsAway()
 
         if let folder = CommandLine.arguments.dropFirst(2).first {
             try? trees.joined(separator: "\n\n").write(

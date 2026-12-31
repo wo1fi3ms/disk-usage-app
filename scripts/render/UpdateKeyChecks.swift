@@ -232,6 +232,32 @@ extension KeyChecks {
             "The scan result will be lost. Nothing on your disks is changed.", answers: true)
     }
 
+    /// Soru açıkken saklanan sonucun diski çıkarılırsa soru düşer ve sıradaki taramada
+    /// sorulmadan geri gelmez
+    /// With the disk of the kept result ejected while the question is up, the question goes and is
+    /// not back unasked at the next scan
+    static func settingsQuestionFallsAway() {
+        Task { await session.chooseFolder() }
+        wait("no scan to keep a result of") { session.isScanning }
+        scans.finish()
+        wait("the scan did not end") { !session.isScanning }
+        session.backToStart()
+        inSettings { language in
+            language.choose(.english)
+            press("Restart Now", "the app cannot be restarted")
+            wait("no question over a kept result") { button("Restart Anyway") != nil }
+            session.volumeDidUnmount("/Volumes/Made Up")
+            expect(session.restartCost == .nothing, "the kept result did not go with its disk")
+            wait("the question stays with nothing to lose") { button("Restart Anyway") == nil }
+            Task { await session.chooseFolder() }
+            wait("no scan after the ejection") { session.isScanning }
+            expect(button("Restart Anyway") == nil, "the question is back unasked")
+            expect(button("Restart Now") != nil, "no restart is offered during the next scan")
+        }
+        session.cancel()
+        pass()
+    }
+
     private static func restartAsks(_ warning: String, answers: Bool) {
         inSettings { language in
             language.choose(.english)

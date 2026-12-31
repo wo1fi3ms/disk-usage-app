@@ -781,6 +781,10 @@ public final class SessionModel {
             screen = .browsing(browser)
             // Liste beklemez. Rakamlar bu ağacın göstericisine yazılır, başkasına gitmez.
             // The list does not wait. The figures go to the browser of this tree and no other.
+            // Ölçüm bitene dek bu görev ağacı tutar: bu arada başka bir tarama yapılırsa, sonuç
+            // bırakılmış olsa da eski ağaç o süre boyunca bellekte kalır.
+            // This task holds the tree until the measurement ends: with another scan made
+            // meanwhile, the old tree stays in memory that long, its result dropped or not.
             if let measurement {
                 browser.diskUse = await offMain { measurement.diskUse(after: tree) }
             }

@@ -134,16 +134,20 @@ extension KeyChecks {
         pass()
     }
 
-    /// Esc yalnızca Ayarlar penceresini kapatır; denetim sürsün diye pencere geri getirilir. Bu
-    /// pencere `Settings` sahnesinin kendisi değildir.
+    /// Pencereye verilen Esc yalnızca Ayarlar penceresini kapatır; denetim sürsün diye pencere
+    /// geri getirilir. Kanıtlanan, `SettingsView`'ın pencereye gelen bir Esc ile ne yaptığıdır. Bu
+    /// pencere `Settings` sahnesinin kendisi değildir ve anahtar pencere olamaz: çalışan
+    /// uygulamanın tuşu ona nasıl ulaştırdığı burada sınanmaz, elle denenir.
     ///
-    /// Esc closes the Settings window and no other; the window is brought back so that the checks
-    /// go on. This window is not that of the `Settings` scene itself.
+    /// Esc given to the window closes the Settings window and no other; the window is brought back
+    /// so that the checks go on. What is proven is what `SettingsView` does with an Esc that
+    /// reaches its window. This window is not that of the `Settings` scene itself and cannot be
+    /// the key window: how the running app gets the key to it is not checked here but by hand.
     private static func escapeCloses(_ when: String) {
         let settings: NSWindow = window
         let others = NSApp.windows.filter { $0 !== settings && $0.isVisible }
         expect(settings.isVisible, "Settings is not there to close, \(when)")
-        press(.escape)
+        sendEscape()
         expect(!settings.isVisible, "Escape does not close Settings, \(when)")
         expect(others.allSatisfy(\.isVisible), "Escape closed another window, \(when)")
         settings.orderBack(nil)
@@ -244,11 +248,15 @@ extension KeyChecks {
             press("Restart Now", "no question for Escape")
             wait("no question to close with Escape") { button("Restart Anyway") != nil }
             let settings: NSWindow = window
-            press(.escape)
+            sendEscape()
             expect(settings.isVisible, "Escape closed Settings over the question")
             expect(
                 reopenings == before && button("Restart Anyway") == nil,
                 "Escape did not cancel the question")
+            // Tuş basılı kalırsa yinelenen Esc pencereyi kapatmaz
+            // With the key held down, the repeated Esc does not close the window
+            sendEscape(isRepeat: true)
+            expect(settings.isVisible, "a held Escape closed Settings after the question")
             escapeCloses("after the question")
             if answers {
                 press("Restart Now", "no second try")

@@ -191,13 +191,14 @@ enum KeyChecks {
     }
 
     private static func event(
-        _ characters: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags, in target: NSWindow
+        _ characters: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags, in target: NSWindow,
+        isRepeat: Bool = false
     ) -> NSEvent {
         let made = NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: flags,
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: target.windowNumber,
             context: nil, characters: characters, charactersIgnoringModifiers: characters,
-            isARepeat: false, keyCode: code)!
+            isARepeat: isRepeat, keyCode: code)!
         // `NSApp.currentEvent` bu tuş olsun diye kuyruktan geçer
         // Through the queue, so that `NSApp.currentEvent` is this key
         NSApp.postEvent(made, atStart: true)
@@ -223,6 +224,20 @@ enum KeyChecks {
         {
             target.sendEvent(event)
         }
+        pass()
+    }
+
+    /// Esc'yi `press` gibi kısayol olarak sormadan pencereye verir: tuşu AppKit dağıtır, önce
+    /// odaktaki görünüme, o almazsa pencerenin görünümlerine kısayol olarak. `NSApp.sendEvent`
+    /// etkinleşemeyen bu süreçte hiçbir pencereye tuş ulaştırmaz.
+    ///
+    /// Gives Esc to the window without asking for a key equivalent first, as `press` does: AppKit
+    /// delivers it, to the view with the focus and, if that does not take it, to the views of the
+    /// window as a key equivalent. `NSApp.sendEvent` delivers a key to no window in this process,
+    /// which cannot become active.
+    static func sendEscape(isRepeat: Bool = false) {
+        window.sendEvent(
+            event(Key.escape.characters, Key.escape.code, [], in: window, isRepeat: isRepeat))
         pass()
     }
 

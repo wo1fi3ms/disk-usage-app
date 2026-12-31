@@ -143,12 +143,12 @@ public final class SessionModel {
     public private(set) var isStartupAccessExplained: Bool
     public private(set) var disks: [Disk] = []
     /// Geri dönülebilecek sonuç, en çok bir tane: başlangıç ekranında, reddedilen bir seçimde ve
-    /// açıklama ekranında. Yeni bir tarama gerçekten başlayınca, birimi ayrılınca ve uygulama
+    /// açıklama ekranında. Yeni bir taramanın konumu kabul edilince, birimi ayrılınca ve uygulama
     /// kapanınca gider; yalnızca bellektedir.
     ///
     /// The result to go back to, one at most: on the start screen, after a refused choice and on
-    /// the explanation. It goes when a new scan really starts, when its volume goes away and when
-    /// the app quits; it is in memory only.
+    /// the explanation. It goes when the location of a new scan is accepted, when its volume goes
+    /// away and when the app quits; it is in memory only.
     public private(set) var keptResult: BrowserModel?
     /// Çöp Sepeti'ne taşıma; ekranların üstündedir, böylece disk çıkarılsa da sonuç kalır
     /// Moving to the Trash; above the screens, so that the result stays if the disk is ejected

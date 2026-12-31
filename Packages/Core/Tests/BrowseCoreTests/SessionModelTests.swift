@@ -756,6 +756,73 @@ private func explainingOverAKeptResult(
     #expect(kept.value == 0)
 }
 
+@MainActor @Test func ejectingTheNewDiskWhileLookedAtAfterTheExplanationKeepsTheResult() async {
+    let starter = FakeStarter()
+    let slow = Switch()
+    let gate = DispatchSemaphore(value: 0)
+    let session = SessionModel(
+        environment: unexplainedEnvironment(starter, slow: slow, gate: gate))
+    let kept = CallCount()
+    let disk = CallCount()
+    await keeping(session, starter, countedLease("/made-up", kept))
+    session.open(countedLease("/Volumes/Made Up", disk), title: nil)
+    await session.work?.value
+    let browser = session.keptResult
+
+    slow.turnOn()
+    session.scanAfterExplanation()
+    let slowWork = session.work
+    #expect(session.isScanning)
+    session.volumeDidUnmount("/Volumes/Made Up")
+
+    #expect(session.problem == .diskEjected)
+    #expect(session.work == nil)
+    #expect(slowWork?.isCancelled == true)
+    #expect(disk.value == 1)
+    gate.signal()
+    await slowWork?.value
+    #expect(session.problem == .diskEjected)
+    #expect(starter.scans.count == 1)
+    #expect(session.keptResult === browser)
+    #expect(session.canReturnToResult)
+    #expect(kept.value == 0)
+    #expect(disk.value == 1)
+    session.backToResult()
+    #expect(session.browser === browser)
+    #expect(kept.value == 0)
+}
+
+@MainActor @Test func ejectingTheKeptDiskWhileLookedAtAfterTheExplanationLetsTheScanStart() async {
+    let starter = FakeStarter()
+    let slow = Switch()
+    let gate = DispatchSemaphore(value: 0)
+    let session = SessionModel(
+        environment: unexplainedEnvironment(starter, slow: slow, gate: gate))
+    let kept = CallCount()
+    let disk = CallCount()
+    await keeping(session, starter, countedLease("/Volumes/Made Up/photos", kept))
+    session.open(countedLease("/", disk), title: nil)
+    await session.work?.value
+    weak let browser = session.keptResult
+
+    slow.turnOn()
+    session.scanAfterExplanation()
+    session.volumeDidUnmount("/Volumes/Made Up")
+
+    #expect(session.isScanning)
+    #expect(session.keptResult == nil)
+    #expect(browser == nil)
+    #expect(kept.value == 1)
+    #expect(disk.value == 0)
+    gate.signal()
+    #expect(await eventually { starter.scans.count == 2 })
+    #expect(session.isScanning)
+    #expect(disk.value == 0)
+    session.cancel()
+    #expect(disk.value == 1)
+    #expect(kept.value == 1)
+}
+
 @MainActor
 @Test(arguments: [
     (ScanError.locationUnavailable(code: ENOENT), Problem.folderGone),

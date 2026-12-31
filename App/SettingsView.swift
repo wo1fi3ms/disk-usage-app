@@ -44,6 +44,10 @@ struct SettingsView: View {
         // With the question open Esc only closes the question (the Cancel button)
         .background(EscapeClosesWindow(isOn: !isAsking))
         .onAppear { language.refresh() }
+        // Pencere kapanınca görünüm yok edilmez; soru yeniden açılışta beklemesin
+        // Closing the window does not destroy the view; the question is not to wait for the next
+        // opening
+        .onDisappear { isConfirming = false }
         // Dil Sistem Ayarları'ndan da değişebilir / The language can change in System Settings too
         .onReceive(
             NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)

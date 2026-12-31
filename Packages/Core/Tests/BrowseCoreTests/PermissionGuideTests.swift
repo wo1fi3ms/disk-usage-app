@@ -156,6 +156,62 @@ private final class Memory: @unchecked Sendable {
     #expect(memory.wasShown(false))
 }
 
+/// Saklanan yeri bellekte olan bir oturum / A session whose stored flags are in memory
+@MainActor private func session(_ store: Memory, _ starter: FakeStarter) -> SessionModel {
+    var environment = fakeEnvironment(starter)
+    environment.introMemory = IntroMemory.stored(
+        read: { store.keys.contains($0) }, write: { store.keys.insert($0) })
+    return SessionModel(environment: environment)
+}
+
+/// Başlangıç ekranındaki bağlantı, açıklama başlangıç diski için görülene kadar durur
+/// The link of the start screen stays until the explanation was seen for the start-up disk
+@MainActor @Test func theStartUpDiskExplanationCountsFromThenOnAndAfterARestart() async {
+    let starter = FakeStarter()
+    let store = Memory()
+    let first = session(store, starter)
+    #expect(!first.isStartupAccessExplained)
+
+    await begin(first, starter, "/")
+    #expect(!first.isStartupAccessExplained)
+    first.scanAfterExplanation()
+    #expect(first.isStartupAccessExplained)
+    first.backToStart()
+
+    #expect(session(store, starter).isStartupAccessExplained)
+}
+
+@MainActor @Test func anotherDisksExplanationDoesNotCountForTheStartUpDisk() async {
+    let starter = FakeStarter()
+    let store = Memory()
+    let first = session(store, starter)
+
+    // Uydurma ortamda ayrı bir birimin kökü / The root of another volume in the made-up world
+    await begin(first, starter, "/Volumes/Made Up")
+    first.scanAfterExplanation()
+    #expect(!store.keys.isEmpty)
+    #expect(!first.isStartupAccessExplained)
+    first.backToStart()
+
+    #expect(!session(store, starter).isStartupAccessExplained)
+}
+
+@MainActor @Test func openingTheSettingsFromTheGuideCountsButLookingAtItDoesNot() {
+    let starter = FakeStarter()
+    let store = Memory()
+    let first = session(store, starter)
+
+    first.isGuideShown = true
+    first.isGuideShown = false
+    #expect(!first.isStartupAccessExplained)
+    #expect(store.keys.isEmpty)
+
+    first.isGuideShown = true
+    first.markGuideSettingsOpened()
+    #expect(first.isStartupAccessExplained)
+    #expect(session(store, starter).isStartupAccessExplained)
+}
+
 @Test func theListKnowsTheFoldersAboveWhatItHolds() {
     let marked: NodeFlags = .sizeIsLowerBound
     let tree = MadeUpTree(

@@ -1,4 +1,5 @@
 import ChartLayout
+import Foundation
 import Observation
 import ScanCore
 import VolumeInfo
@@ -116,11 +117,16 @@ public final class BrowserModel {
     /// The rank of the items that can be listed; worked out once for each folder
     @ObservationIgnored private var ranks: [NodeID: [NodeID: Int]] = [:]
 
+    /// Sonucun elde edildiği an; başlangıç ekranı saklanan sonuç için söyler
+    /// When the result was made; the start screen says it for a kept result
+    public let scannedAt: Date
+
     public init(
         tree: any TreeReading, rootName: String, rootIsDisk: Bool = false,
         unread: UnreadFolders = UnreadFolders(), diskUse: DiskUse? = nil,
-        viewOnly: Disk.ViewOnlyReason? = nil
+        viewOnly: Disk.ViewOnlyReason? = nil, scannedAt: Date = Date()
     ) {
+        self.scannedAt = scannedAt
         self.diskUse = diskUse
         self.viewOnly = viewOnly
         self.tree = tree

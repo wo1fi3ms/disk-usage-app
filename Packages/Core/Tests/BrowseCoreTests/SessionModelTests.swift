@@ -439,17 +439,388 @@ private func slowEnvironment(
     #expect(chosen.isReleased)
 }
 
-@MainActor @Test func backToStartLetsTheResultAndTheLeaseGo() async {
+@MainActor @Test func backToStartKeepsTheVeryResultAndReturnsToItWithoutAScan() async {
     let starter = FakeStarter()
     let session = SessionModel(environment: fakeEnvironment(starter))
+    let before = Date()
     let chosen = await browsing(session, starter)
-    weak let browser = session.browser
+    let browser = session.browser
+    let file = tree.node("folder", "file")
+    browser?.reveal(file)
 
     session.backToStart()
 
     #expect(session.isAtStart)
-    #expect(chosen.isReleased)
+    #expect(session.keptResult === browser)
+    #expect(!chosen.isReleased)
+    #expect(session.canReturnToResult)
+    #expect(!session.canRescan)
+    #expect(session.restartCost == .losesResult)
+    let scannedAt = browser?.scannedAt ?? .distantPast
+    #expect(scannedAt >= before && scannedAt <= Date())
+
+    session.backToResult()
+
+    #expect(session.browser === browser)
+    #expect(session.browser?.selection == .item(file))
+    #expect(session.keptResult == nil)
+    #expect(!session.canReturnToResult)
+    #expect(!chosen.isReleased)
+    #expect(session.canRescan)
+    #expect(starter.scans.count == 1)
+}
+
+/// Bırakıldığını sayan kira / A lease that counts how often its access ended
+private func countedLease(_ path: String, _ ended: CallCount) -> AccessLease {
+    .forTesting(directory: URL(filePath: path, directoryHint: .isDirectory)) {
+        _ = ended.next()
+    }
+}
+
+/// Bir konumu tarayıp başlangıca döner / Scans a location and goes back to the start
+@MainActor
+private func keeping(
+    _ session: SessionModel, _ starter: FakeStarter, _ chosen: AccessLease
+) async {
+    let count = starter.scans.count
+    session.open(chosen, title: nil)
+    _ = await eventually { starter.scans.count > count }
+    starter.scans.last?.finish(.success(tree))
+    await session.work?.value
+    session.backToStart()
+}
+
+@MainActor @Test func theKeptResultGoesOnceWhenTheNextScanStarts() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    let ended = CallCount()
+    await keeping(session, starter, countedLease("/made-up", ended))
+    session.backToResult()
+    session.backToStart()
+    weak let browser = session.keptResult
+    #expect(ended.value == 0)
+
+    session.open(lease("/made-up/next"), title: nil)
+    // Başlangıçtan seçilen taranır; eski sonuç ekrana gelmez
+    // A choice made on the start screen is scanned; the old result does not come on screen
+    #expect(session.isScanning)
+    #expect(await eventually { starter.scans.count == 2 })
+
+    #expect(ended.value == 1)
+    #expect(session.keptResult == nil)
     #expect(browser == nil)
+    session.cancel()
+    #expect(session.isAtStart)
+    #expect(session.keptResult == nil)
+    #expect(!session.canReturnToResult)
+    #expect(session.restartCost == .nothing)
+    #expect(ended.value == 1)
+}
+
+@MainActor @Test func aSecondKeptResultReplacesTheFirst() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    let first = CallCount()
+    let second = CallCount()
+    await keeping(session, starter, countedLease("/made-up/first", first))
+    weak let old = session.keptResult
+
+    await keeping(session, starter, countedLease("/made-up/second", second))
+
+    #expect(old == nil)
+    #expect(first.value == 1)
+    #expect(second.value == 0)
+    #expect(session.keptResult != nil)
+    session.backToResult()
+    #expect(session.browser?.rootName == "second")
+}
+
+@MainActor
+@Test(arguments: [false, true])
+func ejectingOrRenamingTheDiskOnTheStartScreenDropsTheKeptResult(renamed: Bool) async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    let ended = CallCount()
+    await keeping(session, starter, countedLease("/Volumes/Made Up/photos", ended))
+    weak let browser = session.keptResult
+
+    session.volumeDidUnmount("/Volumes/Another")
+    #expect(session.keptResult != nil)
+    if renamed {
+        session.volumeDidRename(from: "/Volumes/Made Up")
+    } else {
+        session.volumeDidUnmount("/Volumes/Made Up")
+    }
+
+    #expect(session.isAtStart)
+    #expect(session.keptResult == nil)
+    #expect(!session.canReturnToResult)
+    #expect(session.restartCost == .nothing)
+    #expect(browser == nil)
+    #expect(ended.value == 1)
+}
+
+@MainActor @Test func aRefusedChoiceFromTheStartScreenLeadsBackToTheKeptResult() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: fakeEnvironment(starter))
+    let ended = CallCount()
+    await keeping(session, starter, countedLease("/made-up", ended))
+    let browser = session.keptResult
+    let refused = lease("/made-up/notes.txt")
+
+    session.open(refused, title: nil)
+    await session.work?.value
+
+    #expect(session.problem == .notAFolder)
+    #expect(refused.isReleased)
+    #expect(session.keptResult === browser)
+    #expect(session.canReturnToResult)
+    // Ret ekranından başlangıca dönmek de sonucu bırakmaz
+    // Going to the start from the refusal does not drop the result either
+    session.backToStart()
+    #expect(session.keptResult === browser)
+    #expect(ended.value == 0)
+    session.backToResult()
+    #expect(session.browser === browser)
+    #expect(ended.value == 0)
+}
+
+@MainActor @Test func cancellingAChoiceStillLookedAtFromTheStartKeepsTheResult() async {
+    let starter = FakeStarter()
+    let gate = DispatchSemaphore(value: 0)
+    let session = SessionModel(environment: slowEnvironment(starter, gate: gate))
+    let ended = CallCount()
+    await keeping(session, starter, countedLease("/made-up", ended))
+    let browser = session.keptResult
+    let slow = lease("/slow/folder")
+
+    session.open(slow, title: nil)
+    let slowWork = session.work
+    #expect(session.isScanning)
+    #expect(!session.canReturnToResult)
+    // Tarama henüz başlamadı; kaybedilecek olan saklanan sonuçtur
+    // No scan has started yet; what would be lost is the kept result
+    #expect(session.restartCost == .losesResult)
+    session.cancel()
+    gate.signal()
+    await slowWork?.value
+
+    #expect(session.isAtStart)
+    #expect(session.keptResult === browser)
+    #expect(slow.isReleased)
+    #expect(ended.value == 0)
+    #expect(starter.scans.count == 1)
+}
+
+private final class Switch: Sendable {
+    private let value = Mutex(false)
+    var isOn: Bool { value.withLock { $0 } }
+    func turnOn() { value.withLock { $0 = true } }
+}
+
+/// Açıklaması henüz görülmemiş ve görülünce hatırlayan ortam. `slow` açıkken konuma `gate`
+/// açılana kadar yanıt gelmez; `gone` da açıksa yanıt konumun yok olduğudur.
+///
+/// An environment where the explanation was not seen yet, and is remembered once it was. With
+/// `slow` on, a location is not answered before `gate` opens; with `gone` on too, the answer is
+/// that it is not there.
+private func unexplainedEnvironment(
+    _ starter: FakeStarter, slow: Switch = Switch(), gone: Switch = Switch(),
+    gate: DispatchSemaphore = DispatchSemaphore(value: 0)
+) -> SessionEnvironment {
+    var environment = fakeEnvironment(starter)
+    let inspect = environment.inspect
+    environment.inspect = { path in
+        if slow.isOn {
+            gate.wait()
+        }
+        if gone.isOn {
+            return ScanTarget(path: path, volume: nil, failure: ENOENT)
+        }
+        return inspect(path)
+    }
+    let explained = Switch()
+    environment.introMemory = IntroMemory(
+        wasShown: { _ in explained.isOn }, markShown: { _ in explained.turnOn() })
+    return environment
+}
+
+/// Bir sonucu saklayıp bütün bir disk seçer; açıklamada durur
+/// Keeps a result and chooses a whole disk; stops at the explanation
+@MainActor
+private func explainingOverAKeptResult(
+    _ session: SessionModel, _ starter: FakeStarter, kept: CallCount, disk: CallCount
+) async {
+    await keeping(session, starter, countedLease("/made-up", kept))
+    session.open(countedLease("/", disk), title: nil)
+    await session.work?.value
+}
+
+@MainActor @Test func theExplanationFromTheStartScreenKeepsTheResultUntilTheScan() async {
+    let starter = FakeStarter()
+    let session = SessionModel(environment: unexplainedEnvironment(starter))
+    let kept = CallCount()
+    let disk = CallCount()
+    await explainingOverAKeptResult(session, starter, kept: kept, disk: disk)
+    weak let browser = session.keptResult
+    #expect(session.canReturnToResult)
+
+    session.scanAfterExplanation()
+
+    // Konuma yeniden bakılıyor; henüz hiçbir tarama başlamadı
+    // The location is looked at again; no scan has started yet
+    #expect(session.isScanning)
+    #expect(session.keptResult != nil)
+    #expect(session.restartCost == .losesResult)
+    #expect(kept.value == 0)
+
+    #expect(await eventually { starter.scans.count == 2 })
+    #expect(session.keptResult == nil)
+    #expect(browser == nil)
+    #expect(kept.value == 1)
+    #expect(session.restartCost == .losesRunningScan)
+    // Başlamış taramanın başarısızlığı dönülecek bir şey bırakmaz
+    // A failure of the started scan leaves nothing to go back to
+    starter.scans[1].finish(.failure(.systemFailure(code: EIO)))
+    await session.work?.value
+    #expect(session.problem == .scanFailed(code: EIO))
+    #expect(!session.canReturnToResult)
+    session.backToStart()
+    #expect(session.restartCost == .nothing)
+    #expect(kept.value == 1)
+    #expect(disk.value == 1)
+}
+
+@MainActor @Test func cancellingAfterTheExplanationWhileTheDiskIsLookedAtKeepsTheResult() async {
+    let starter = FakeStarter()
+    let slow = Switch()
+    let gate = DispatchSemaphore(value: 0)
+    let session = SessionModel(
+        environment: unexplainedEnvironment(starter, slow: slow, gate: gate))
+    let kept = CallCount()
+    let disk = CallCount()
+    await explainingOverAKeptResult(session, starter, kept: kept, disk: disk)
+    let browser = session.keptResult
+
+    slow.turnOn()
+    session.scanAfterExplanation()
+    let slowWork = session.work
+    #expect(session.isScanning)
+    session.cancel()
+
+    #expect(session.isAtStart)
+    #expect(session.keptResult === browser)
+    #expect(disk.value == 1)
+    gate.signal()
+    await slowWork?.value
+    #expect(session.isAtStart)
+    #expect(starter.scans.count == 1)
+    #expect(session.restartCost == .losesResult)
+    session.backToResult()
+    #expect(session.browser === browser)
+    #expect(session.canRescan)
+    #expect(kept.value == 0)
+    #expect(disk.value == 1)
+}
+
+@MainActor @Test func aDiskRefusedAfterTheExplanationKeepsTheResult() async {
+    let starter = FakeStarter()
+    let slow = Switch()
+    let gone = Switch()
+    let gate = DispatchSemaphore(value: 0)
+    let session = SessionModel(
+        environment: unexplainedEnvironment(starter, slow: slow, gone: gone, gate: gate))
+    let kept = CallCount()
+    let disk = CallCount()
+    await explainingOverAKeptResult(session, starter, kept: kept, disk: disk)
+    let browser = session.keptResult
+
+    slow.turnOn()
+    gone.turnOn()
+    session.scanAfterExplanation()
+    #expect(session.isScanning)
+    #expect(session.restartCost == .losesResult)
+    gate.signal()
+    await session.work?.value
+
+    #expect(session.problem == .folderGone)
+    #expect(session.keptResult === browser)
+    #expect(session.canReturnToResult)
+    #expect(!session.canRescan)
+    #expect(session.restartCost == .losesResult)
+    #expect(starter.scans.count == 1)
+    #expect(kept.value == 0)
+    #expect(disk.value == 1)
+    session.backToResult()
+    #expect(session.browser === browser)
+    #expect(kept.value == 0)
+}
+
+@MainActor @Test func ejectingTheNewDiskWhileLookedAtAfterTheExplanationKeepsTheResult() async {
+    let starter = FakeStarter()
+    let slow = Switch()
+    let gate = DispatchSemaphore(value: 0)
+    let session = SessionModel(
+        environment: unexplainedEnvironment(starter, slow: slow, gate: gate))
+    let kept = CallCount()
+    let disk = CallCount()
+    await keeping(session, starter, countedLease("/made-up", kept))
+    session.open(countedLease("/Volumes/Made Up", disk), title: nil)
+    await session.work?.value
+    let browser = session.keptResult
+
+    slow.turnOn()
+    session.scanAfterExplanation()
+    let slowWork = session.work
+    #expect(session.isScanning)
+    session.volumeDidUnmount("/Volumes/Made Up")
+
+    #expect(session.problem == .diskEjected)
+    #expect(session.work == nil)
+    #expect(slowWork?.isCancelled == true)
+    #expect(disk.value == 1)
+    gate.signal()
+    await slowWork?.value
+    #expect(session.problem == .diskEjected)
+    #expect(starter.scans.count == 1)
+    #expect(session.keptResult === browser)
+    #expect(session.canReturnToResult)
+    #expect(kept.value == 0)
+    #expect(disk.value == 1)
+    session.backToResult()
+    #expect(session.browser === browser)
+    #expect(kept.value == 0)
+}
+
+@MainActor @Test func ejectingTheKeptDiskWhileLookedAtAfterTheExplanationLetsTheScanStart() async {
+    let starter = FakeStarter()
+    let slow = Switch()
+    let gate = DispatchSemaphore(value: 0)
+    let session = SessionModel(
+        environment: unexplainedEnvironment(starter, slow: slow, gate: gate))
+    let kept = CallCount()
+    let disk = CallCount()
+    await keeping(session, starter, countedLease("/Volumes/Made Up/photos", kept))
+    session.open(countedLease("/", disk), title: nil)
+    await session.work?.value
+    weak let browser = session.keptResult
+
+    slow.turnOn()
+    session.scanAfterExplanation()
+    session.volumeDidUnmount("/Volumes/Made Up")
+
+    #expect(session.isScanning)
+    #expect(session.keptResult == nil)
+    #expect(browser == nil)
+    #expect(kept.value == 1)
+    #expect(disk.value == 0)
+    gate.signal()
+    #expect(await eventually { starter.scans.count == 2 })
+    #expect(session.isScanning)
+    #expect(disk.value == 0)
+    session.cancel()
+    #expect(disk.value == 1)
+    #expect(kept.value == 1)
 }
 
 @MainActor
@@ -859,6 +1230,14 @@ private final class SlowDrop: LocationAccess {
     #expect(session.problem == .folderGone)
     #expect(session.restartCost == .losesResult)
 
+    // Başlangıç ekranında saklanan sonuç da / So would the one kept on the start screen
     session.backToStart()
+    #expect(session.isAtStart)
+    #expect(session.restartCost == .losesResult)
+
+    session.open(lease("/made-up/next"), title: nil)
+    #expect(await eventually { starter.scans.count == 2 })
+    #expect(session.restartCost == .losesRunningScan)
+    session.cancel()
     #expect(session.restartCost == .nothing)
 }

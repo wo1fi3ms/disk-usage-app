@@ -136,8 +136,19 @@ public final class SessionModel {
         set { isGuideOpen = newValue && !trash.isActive }
     }
     private var isGuideOpen = false
+    /// Açıklama başlangıç diski için görüldü mü; başlangıç ekranındaki bağlantı buna bakar. İzin
+    /// verilip verilmediğini söylemez.
+    /// Whether the explanation was seen for the start-up disk; the link of the start screen goes
+    /// by it. It says nothing about whether access was given.
+    public private(set) var isStartupAccessExplained: Bool
     public private(set) var disks: [Disk] = []
-    /// Ret ekranından dönülebilecek sonuç / A result to go back to from a refusal
+    /// Geri dönülebilecek sonuç, en çok bir tane: başlangıç ekranında, reddedilen bir seçimde ve
+    /// açıklama ekranında. Yeni bir taramanın konumu kabul edilince, birimi ayrılınca ve uygulama
+    /// kapanınca gider; yalnızca bellektedir.
+    ///
+    /// The result to go back to, one at most: on the start screen, after a refused choice and on
+    /// the explanation. It goes when the location of a new scan is accepted, when its volume goes
+    /// away and when the app quits; it is in memory only.
     public private(set) var keptResult: BrowserModel?
     /// Çöp Sepeti'ne taşıma; ekranların üstündedir, böylece disk çıkarılsa da sonuç kalır
     /// Moving to the Trash; above the screens, so that the result stays if the disk is ejected
@@ -171,6 +182,7 @@ public final class SessionModel {
     public init(environment: SessionEnvironment = SessionEnvironment()) {
         self.environment = environment
         trash = TrashFlow(service: environment.trash, measure: environment.measureFreed)
+        isStartupAccessExplained = environment.introMemory.wasShown(true)
     }
 
     public var canRescan: Bool {
@@ -219,7 +231,9 @@ public final class SessionModel {
             return .refused
         }
         return switch screen {
-        case .scanning: .losesRunningScan
+        // Konuma henüz bakılıyorsa saklanan sonuç durur; kaybedilecek olan odur
+        // While the location is still looked at, the kept result is there; it is what would go
+        case .scanning: keptResult == nil ? .losesRunningScan : .losesResult
         case .browsing: .losesResult
         case .start, .explainingAccess, .problem: keptResult == nil ? .nothing : .losesResult
         }
@@ -403,6 +417,18 @@ public final class SessionModel {
         return false
     }
 
+    /// Menüdeki "Sonuca Dön": sonucun görünmediği, dönülebildiği ekranlarda açıktır
+    /// "Back to Result" of the menu: on where the result is off screen and can be returned to
+    public var canReturnToResult: Bool {
+        guard keptResult != nil, !trash.isActive else {
+            return false
+        }
+        return switch screen {
+        case .start, .explainingAccess, .problem: true
+        case .scanning, .browsing: false
+        }
+    }
+
     // MARK: Konum seçme / Choosing a location
 
     public func chooseFolder() async {
@@ -455,14 +481,14 @@ public final class SessionModel {
             lease.release()
             return
         }
-        start(Source(lease: lease, title: title), keepingResult: true)
+        start(Source(lease: lease, title: title), isNewChoice: true)
     }
 
     public func rescan() {
         guard canRescan, let source else {
             return
         }
-        start(source, keepingResult: false)
+        start(source, isNewChoice: false)
     }
 
     /// Açıklama görüldü; bir daha kendiliğinden gösterilmez. Ayarlar açılınca da çağrılır:
@@ -473,7 +499,22 @@ public final class SessionModel {
         guard case .explainingAccess = screen else {
             return
         }
-        environment.introMemory.markShown(source?.path == "/")
+        rememberExplanation(isStartupDisk: source?.path == "/")
+    }
+
+    /// Rehber penceresinden Ayarlar açıldı: başlangıç diski için de görülmüş sayılır. Pencereyi
+    /// yalnızca açıp kapatmak sayılmaz.
+    /// The settings were opened from the guide sheet: that counts as seen for the start-up disk
+    /// too. Only opening and closing the sheet does not.
+    public func markGuideSettingsOpened() {
+        rememberExplanation(isStartupDisk: true)
+    }
+
+    private func rememberExplanation(isStartupDisk: Bool) {
+        environment.introMemory.markShown(isStartupDisk)
+        if isStartupDisk {
+            isStartupAccessExplained = true
+        }
     }
 
     /// Açıklamadan taramaya geçer / Goes on from the explanation to the scan
@@ -482,7 +523,7 @@ public final class SessionModel {
             return
         }
         markAccessExplained()
-        start(source, keepingResult: false)
+        start(source, isNewChoice: false)
     }
 
     /// İptal hemen başlangıca döner; yarım sonuç yoktur
@@ -502,19 +543,25 @@ public final class SessionModel {
         }
     }
 
+    /// Başlangıca döner. Ekrandaki sonuç kirasıyla birlikte saklanır; zaten saklanan varsa o kalır.
+    /// Goes to the start. The result on screen is kept with its lease; one kept already stays.
     public func backToStart() {
         guard !trash.isActive else {
             return
         }
         choices += 1
         stopWork()
-        dropKeptResult()
-        source?.lease.release()
+        if case .browsing(let browser) = screen, keptResult == nil {
+            keptResult = browser
+            keptSource = source
+        } else {
+            source?.lease.release()
+        }
         source = nil
         screen = .start
     }
 
-    /// Reddedilen bir seçimden önceki sonuca döner / Returns to the result before a refusal
+    /// Saklanan sonuca yeniden taramadan döner / Returns to the kept result without a new scan
     public func backToResult() {
         guard !trash.isActive, let keptResult, let keptSource else {
             return
@@ -588,38 +635,48 @@ public final class SessionModel {
         work = nil
     }
 
+    private var isOnStartScreen: Bool {
+        if case .start = screen {
+            return true
+        }
+        return false
+    }
+
     private func dropKeptResult() {
         keptSource?.lease.release()
         keptSource = nil
         keptResult = nil
     }
 
-    private func start(_ new: Source, keepingResult: Bool) {
+    /// `isNewChoice`: yeni seçilen bir konum; yeniden tarama ya da açıklamadan devam değil.
+    /// Saklanan sonuç burada bırakılmaz: `run()` konuma bakıp seçimi kabul edince bırakır.
+    ///
+    /// `isNewChoice`: a location just chosen; not a rescan, nor going on from the explanation.
+    /// The kept result is not dropped here: `run()` does that once it has looked at the location
+    /// and accepted it.
+    private func start(_ new: Source, isNewChoice: Bool) {
         choices += 1
         stopWork()
         // Ret olursa dönülecek sonuç yalnızca yeni bir seçimde saklanır
-        // A result to go back to is kept for a new choice only
+        // A result to go back to is set aside for a new choice only
         // Önceki seçime hâlâ bakılıyorsa sonuç zaten saklıdır; `source` o seçimindir
         // If the choice before is still being looked at, the result is kept already, and
         // `source` is that choice's
-        if keepingResult, keptResult == nil, case .browsing(let browser) = screen {
+        if isNewChoice, keptResult == nil, case .browsing(let browser) = screen {
             keptResult = browser
             keptSource = source
-        } else {
-            if !keepingResult {
-                dropKeptResult()
-            }
+        } else if source?.lease !== new.lease {
             // Aynı kirayla yeniden tarama kirayı bırakmaz / A rescan keeps its own lease
-            if source?.lease !== new.lease {
-                source?.lease.release()
-            }
+            source?.lease.release()
         }
         source = new
         // Saklanan sonuç, bir ret ekranından seçilse de ekrana döner: bakıldığı orada söylenir ve
-        // vazgeçilebilir
+        // vazgeçilebilir. Başlangıçtan seçilince ve açıklamadan devam edilince ekrana gelmez: tarama
+        // ekranının İptal düğmesi yeter.
         // A kept result comes back on screen, also for a choice made on a refusal: that is where
-        // the look-up is told and can be taken back
-        if let keptResult {
+        // the look-up is told and can be taken back. Not for a choice made on the start screen, nor
+        // on going on from the explanation: the scanning screen has its Cancel.
+        if isNewChoice, let keptResult, !isOnStartScreen {
             screen = .browsing(keptResult)
         } else {
             screen = .scanning(ScanStatus(title: new.title ?? ""))
@@ -724,6 +781,10 @@ public final class SessionModel {
             screen = .browsing(browser)
             // Liste beklemez. Rakamlar bu ağacın göstericisine yazılır, başkasına gitmez.
             // The list does not wait. The figures go to the browser of this tree and no other.
+            // Ölçüm bitene dek bu görev ağacı tutar: bu arada başka bir tarama yapılırsa, sonuç
+            // bırakılmış olsa da eski ağaç o süre boyunca bellekte kalır.
+            // This task holds the tree until the measurement ends: with another scan made
+            // meanwhile, the old tree stays in memory that long, its result dropped or not.
             if let measurement {
                 browser.diskUse = await offMain { measurement.diskUse(after: tree) }
             }

@@ -193,4 +193,18 @@ enum Sample {
             mountPoint: "/Volumes/Installer", name: "Sketchpad installer", total: 2 * gigabyte,
             free: 0, purgeable: nil, viewOnly: .readOnly, isStartupDisk: false),
     ]
+
+    /// Başlangıç ekranının düzen resimleri için: ilk `count` uydurma disk
+    /// For the layout pictures of the start screen: the first `count` made-up disks
+    static func disks(_ count: Int) -> [Disk] {
+        let more = [
+            Disk(
+                mountPoint: "/Volumes/Archive", name: "Archive disk", total: 4_000 * gigabyte,
+                free: 202_580_000_000, purgeable: 0, viewOnly: nil, isStartupDisk: false),
+            Disk(
+                mountPoint: "/Volumes/Scratch", name: "Scratch disk", total: 500 * gigabyte,
+                free: 499_100_000_000, purgeable: nil, viewOnly: nil, isStartupDisk: false),
+        ]
+        return Array((disks + more).prefix(count))
+    }
 }

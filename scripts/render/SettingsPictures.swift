@@ -67,6 +67,11 @@ func settingsPictures() -> [Picture] {
         start("smallest", size: CGSize(width: 900, height: 520)) {
             checked(pictureUpdates(PictureNetwork(), cask: true))
         },
+        // Saklanan sonuç da varken / With a result kept too
+        start("question-kept", isKeeping: true) { pictureUpdates(PictureNetwork()) },
+        start("smallest-kept", size: CGSize(width: 900, height: 520), isKeeping: true) {
+            checked(pictureUpdates(PictureNetwork(), cask: true))
+        },
     ]
     return pictures
 }
@@ -113,7 +118,7 @@ private func settings(
 
 @MainActor
 private func start(
-    _ name: String, size: CGSize = CGSize(width: 980, height: 640),
+    _ name: String, size: CGSize = CGSize(width: 980, height: 640), isKeeping: Bool = false,
     updates: @escaping @MainActor () -> UpdateModel
 ) -> Picture {
     Picture(name: "start-update-\(name)", size: size) {
@@ -121,7 +126,7 @@ private func start(
         let disks = Sample.disks
         environment.listDisks = { disks }
         environment.mountPoints = { ["/", "/Volumes/Made Up", "/Volumes/Spare"] }
-        let session = SessionModel(environment: environment)
+        let session = isKeeping ? keepingSession() : SessionModel(environment: environment)
         var view = RootView(session: session)
         view.updates = updates()
         Task { await session.refreshDisks() }
@@ -134,6 +139,9 @@ private func start(
 @MainActor
 private func scanningSession(_ scans: Scans = Scans()) -> SessionModel {
     var environment = SessionEnvironment()
+    // Gerçek disk adları resme girmez / No real disk name gets into a picture
+    let disks = Sample.disks
+    environment.listDisks = { disks }
     environment.starter = HeldStarter(scans: scans)
     environment.picker = MadeUpPicker()
     environment.inspect = { path in
@@ -154,6 +162,15 @@ private func resultSession() -> SessionModel {
     let session = scanningSession(scans)
     scans.finish()
     spin { !session.isScanning }
+    return session
+}
+
+/// Başlangıç ekranında bir sonuç saklayan oturum / A session keeping a result on the start screen
+@MainActor
+private func keepingSession() -> SessionModel {
+    let session = resultSession()
+    session.backToStart()
+    Task { await session.refreshDisks() }
     return session
 }
 

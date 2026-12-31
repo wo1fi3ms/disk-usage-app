@@ -40,7 +40,14 @@ struct SettingsView: View {
         .frame(width: Self.width)
         .fixedSize(horizontal: false, vertical: true)
         .background(Palette.background.color)
+        // Soru açıkken Esc yalnızca soruyu kapatır (İptal düğmesi)
+        // With the question open Esc only closes the question (the Cancel button)
+        .background(EscapeClosesWindow(isOn: !isAsking))
         .onAppear { language.refresh() }
+        // Pencere kapanınca görünüm yok edilmez; soru yeniden açılışta beklemesin
+        // Closing the window does not destroy the view; the question is not to wait for the next
+        // opening
+        .onDisappear { isConfirming = false }
         // Dil Sistem Ayarları'ndan da değişebilir / The language can change in System Settings too
         .onReceive(
             NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
@@ -50,7 +57,16 @@ struct SettingsView: View {
         .onReceive(
             NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
         ) { _ in didFail = false }
-        .onChange(of: session.restartCost) { didFail = false }
+        .onChange(of: session.restartCost) { _, cost in
+            didFail = false
+            // Kaybedilecek bir şey kalmayınca ya da yeniden başlatma reddedilince soru düşer;
+            // yoksa sıradaki taramada sorulmadan geri gelirdi
+            // With nothing left to lose, or a restart refused, the question goes; otherwise it
+            // would be back unasked at the next scan
+            if cost == .nothing || cost == .refused {
+                isConfirming = false
+            }
+        }
     }
 
     @ViewBuilder
@@ -85,6 +101,13 @@ struct SettingsView: View {
         }
     }
 
+    /// Yeniden başlatma sorusu ve İptal düğmesi ekranda / The restart question, with its Cancel
+    /// button, is on screen
+    private var isAsking: Bool {
+        let cost = session.restartCost
+        return language.needsRestart && isConfirming && cost != .nothing && cost != .refused
+    }
+
     /// Yeniden başlatma, çıkışın kuralına uyar ve bir taramayı söylemeden kaybetmez
     /// A restart obeys the rule of quitting and loses no scan without saying so
     @ViewBuilder
@@ -97,7 +120,7 @@ struct SettingsView: View {
             .foregroundStyle(.secondary)
             Button("Restart Now") {}
                 .disabled(true)
-        } else if isConfirming, cost != .nothing {
+        } else if isAsking {
             Text(
                 cost == .losesRunningScan
                     ? "The running scan will be stopped."
@@ -132,6 +155,38 @@ struct SettingsView: View {
                 localized:
                     "The app did not restart. Close the open dialog, or quit and open the app again."
             ))
+    }
+}
+
+/// Esc'ye basılınca içinde olduğu pencereyi kapatır. SwiftUI'nin `onExitCommand`'i odak ister;
+/// AppKit ise bir tuş kısayolunu odağa bakmadan pencerenin bütün görünümlerine sorar.
+///
+/// Closes the window it is in when Esc is pressed. SwiftUI's `onExitCommand` needs the focus;
+/// AppKit offers a key equivalent to every view of the window, wherever the focus is.
+private struct EscapeClosesWindow: NSViewRepresentable {
+    let isOn: Bool
+
+    func makeNSView(context: Context) -> Catcher { Catcher() }
+
+    func updateNSView(_ view: Catcher, context: Context) {
+        view.isOn = isOn
+    }
+
+    final class Catcher: NSView {
+        var isOn = false
+
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            // Basılı tutulan Esc, soruyu kapattıktan sonra pencereyi de kapatmasın
+            // An Esc held down is not to close the window after it closed the question
+            guard isOn, let window, event.window === window, !event.isARepeat,
+                event.charactersIgnoringModifiers == "\u{1b}",
+                event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift])
+            else {
+                return super.performKeyEquivalent(with: event)
+            }
+            window.performClose(nil)
+            return true
+        }
     }
 }
 

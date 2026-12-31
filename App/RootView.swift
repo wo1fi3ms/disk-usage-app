@@ -30,6 +30,7 @@ struct RootView: View {
             ) {
                 PermissionGuideSheet(
                     guide: guide, opener: opener,
+                    didOpen: { session.markGuideSettingsOpened() },
                     rescan: session.canRescan
                         ? {
                             session.isGuideShown = false
@@ -116,7 +117,10 @@ struct RootView: View {
                     disks: session.disks,
                     scan: { disk in Task { await session.scanDisk(disk) } },
                     chooseFolder: { Task { await session.chooseFolder() } },
-                    showGuide: { session.isGuideShown = true }
+                    showsGuideLink: !session.isStartupAccessExplained,
+                    showGuide: { session.isGuideShown = true },
+                    keptResult: session.keptResult,
+                    backToResult: { session.backToResult() }
                 )
             }
             // Başlangıca her dönüşte rakamlar yenilenir / Fresh figures on every return

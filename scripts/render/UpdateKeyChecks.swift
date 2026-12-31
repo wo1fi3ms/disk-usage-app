@@ -116,7 +116,8 @@ extension KeyChecks {
         hosting.frame = CGRect(x: 0, y: 0, width: SettingsView.width, height: 760)
         hosting.sizingOptions = []
         let settings = NSWindow(
-            contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
+            contentRect: hosting.frame, styleMask: [.titled, .closable], backing: .buffered,
+            defer: false)
         settings.isReleasedWhenClosed = false
         settings.alphaValue = 0
         settings.setFrameOrigin(NSPoint(x: -30_000, y: -30_000))
@@ -133,6 +134,26 @@ extension KeyChecks {
         pass()
     }
 
+    /// Pencereye verilen Esc yalnızca Ayarlar penceresini kapatır; denetim sürsün diye pencere
+    /// geri getirilir. Kanıtlanan, `SettingsView`'ın pencereye gelen bir Esc ile ne yaptığıdır. Bu
+    /// pencere `Settings` sahnesinin kendisi değildir ve anahtar pencere olamaz: çalışan
+    /// uygulamanın tuşu ona nasıl ulaştırdığı burada sınanmaz, elle denenir.
+    ///
+    /// Esc given to the window closes the Settings window and no other; the window is brought back
+    /// so that the checks go on. What is proven is what `SettingsView` does with an Esc that
+    /// reaches its window. This window is not that of the `Settings` scene itself and cannot be
+    /// the key window: how the running app gets the key to it is not checked here but by hand.
+    private static func escapeCloses(_ when: String) {
+        let settings: NSWindow = window
+        let others = NSApp.windows.filter { $0 !== settings && $0.isVisible }
+        expect(settings.isVisible, "Settings is not there to close, \(when)")
+        sendEscape()
+        expect(!settings.isVisible, "Escape does not close Settings, \(when)")
+        expect(others.allSatisfy(\.isVisible), "Escape closed another window, \(when)")
+        settings.orderBack(nil)
+        pass()
+    }
+
     private static func radio(_ name: String) -> AnyObject? {
         elements("AXRadioButton").first { words($0) == name }
     }
@@ -144,6 +165,13 @@ extension KeyChecks {
                 expect(radio(name) != nil, "there is no choice \(name)")
             }
             expect(button("Restart Now") == nil, "a restart is offered without a change")
+            window.makeFirstResponder(nil)
+            escapeCloses("with nothing focused")
+            // SwiftUI denetimlerinin kendi `NSView`'ları yoktur; odak barındıran görünümdedir
+            // SwiftUI controls have no `NSView` of their own; the hosting view holds the focus
+            expect(window.makeFirstResponder(root), "the settings view takes no focus")
+            escapeCloses("with the view focused")
+            expect(language.choice == .system, "closing changed the language")
             _ = radio("Türkçe")?.accessibilityPerformPress?()
             wait("Turkish was not chosen") { language.choice == .turkish }
             wait("no restart is offered") { button("Restart Now") != nil }
@@ -204,6 +232,32 @@ extension KeyChecks {
             "The scan result will be lost. Nothing on your disks is changed.", answers: true)
     }
 
+    /// Soru açıkken saklanan sonucun diski çıkarılırsa soru düşer ve sıradaki taramada
+    /// sorulmadan geri gelmez
+    /// With the disk of the kept result ejected while the question is up, the question goes and is
+    /// not back unasked at the next scan
+    static func settingsQuestionFallsAway() {
+        Task { await session.chooseFolder() }
+        wait("no scan to keep a result of") { session.isScanning }
+        scans.finish()
+        wait("the scan did not end") { !session.isScanning }
+        session.backToStart()
+        inSettings { language in
+            language.choose(.english)
+            press("Restart Now", "the app cannot be restarted")
+            wait("no question over a kept result") { button("Restart Anyway") != nil }
+            session.volumeDidUnmount("/Volumes/Made Up")
+            expect(session.restartCost == .nothing, "the kept result did not go with its disk")
+            wait("the question stays with nothing to lose") { button("Restart Anyway") == nil }
+            Task { await session.chooseFolder() }
+            wait("no scan after the ejection") { session.isScanning }
+            expect(button("Restart Anyway") == nil, "the question is back unasked")
+            expect(button("Restart Now") != nil, "no restart is offered during the next scan")
+        }
+        session.cancel()
+        pass()
+    }
+
     private static func restartAsks(_ warning: String, answers: Bool) {
         inSettings { language in
             language.choose(.english)
@@ -217,6 +271,19 @@ extension KeyChecks {
             audit("settings, \(warning)")
             press("Cancel", "the restart cannot be cancelled")
             expect(reopenings == before && button("Restart Anyway") == nil, "Cancel restarted")
+            press("Restart Now", "no question for Escape")
+            wait("no question to close with Escape") { button("Restart Anyway") != nil }
+            let settings: NSWindow = window
+            sendEscape()
+            expect(settings.isVisible, "Escape closed Settings over the question")
+            expect(
+                reopenings == before && button("Restart Anyway") == nil,
+                "Escape did not cancel the question")
+            // Tuş basılı kalırsa yinelenen Esc pencereyi kapatmaz
+            // With the key held down, the repeated Esc does not close the window
+            sendEscape(isRepeat: true)
+            expect(settings.isVisible, "a held Escape closed Settings after the question")
+            escapeCloses("after the question")
             if answers {
                 press("Restart Now", "no second try")
                 press("Restart Anyway", "the restart cannot be confirmed")

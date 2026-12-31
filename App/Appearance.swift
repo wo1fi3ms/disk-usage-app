@@ -72,7 +72,7 @@ enum Texts {
     }
 
     static func size(_ bytes: UInt64) -> String {
-        SizeFormat.string(bytes: Int64(clamping: bytes))
+        SizeFormat.unbroken(bytes: Int64(clamping: bytes))
     }
 
     static func size(_ bytes: UInt64, isLowerBound: Bool, isUnknown: Bool) -> String {
@@ -96,6 +96,25 @@ enum Texts {
             return size(use.used)
         }
         return String(localized: "\(size(use.used)) (\(wholePercent(percent)))")
+    }
+
+    /// Saklanan sonucun ne zaman tarandığı; günün adı uygulamanın dilinde, saat ve tarih sistemin
+    /// bölgesine göre yazılır
+    /// When a kept result was scanned; the word for the day in the app's language, the time and date
+    /// as the region of the system writes them
+    static func scanTime(_ date: Date, now: Date) -> String {
+        let calendar = Calendar.current
+        let time = date.formatted(date: .omitted, time: .shortened)
+        if calendar.isDate(date, inSameDayAs: now) {
+            return String(localized: "Scanned today at \(time)")
+        }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+            calendar.isDate(date, inSameDayAs: yesterday)
+        {
+            return String(localized: "Scanned yesterday at \(time)")
+        }
+        let day = date.formatted(date: .abbreviated, time: .omitted)
+        return String(localized: "Scanned on \(day) at \(time)")
     }
 
     static func smallerItems(_ count: Int) -> String {

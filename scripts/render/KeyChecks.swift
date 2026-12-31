@@ -191,13 +191,14 @@ enum KeyChecks {
     }
 
     private static func event(
-        _ characters: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags, in target: NSWindow
+        _ characters: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags, in target: NSWindow,
+        isRepeat: Bool = false
     ) -> NSEvent {
         let made = NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: flags,
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: target.windowNumber,
             context: nil, characters: characters, charactersIgnoringModifiers: characters,
-            isARepeat: false, keyCode: code)!
+            isARepeat: isRepeat, keyCode: code)!
         // `NSApp.currentEvent` bu tuş olsun diye kuyruktan geçer
         // Through the queue, so that `NSApp.currentEvent` is this key
         NSApp.postEvent(made, atStart: true)
@@ -223,6 +224,20 @@ enum KeyChecks {
         {
             target.sendEvent(event)
         }
+        pass()
+    }
+
+    /// Esc'yi `press` gibi kısayol olarak sormadan pencereye verir: tuşu AppKit dağıtır, önce
+    /// odaktaki görünüme, o almazsa pencerenin görünümlerine kısayol olarak. `NSApp.sendEvent`
+    /// etkinleşemeyen bu süreçte hiçbir pencereye tuş ulaştırmaz.
+    ///
+    /// Gives Esc to the window without asking for a key equivalent first, as `press` does: AppKit
+    /// delivers it, to the view with the focus and, if that does not take it, to the views of the
+    /// window as a key equivalent. `NSApp.sendEvent` delivers a key to no window in this process,
+    /// which cannot become active.
+    static func sendEscape(isRepeat: Bool = false) {
+        window.sendEvent(
+            event(Key.escape.characters, Key.escape.code, [], in: window, isRepeat: isRepeat))
         pass()
     }
 
@@ -252,7 +267,8 @@ enum KeyChecks {
     /// Kısayol karakterlerinin tuş kodları; `[` Türkçe düzende aynı tuşta `ğ` olur
     /// The key codes of the shortcut characters; `[` is `ğ` on the same key of a Turkish layout
     private static let codes: [String: CGKeyCode] = [
-        "o": 31, "r": 15, "u": 32, "1": 18, "2": 19, "0": 29, "[": 33, "ğ": 33, "\u{8}": 51,
+        "o": 31, "r": 15, "u": 32, "1": 18, "2": 19, "0": 29, "[": 33, "ğ": 33, "]": 30, "ü": 30,
+        "\u{8}": 51,
         String(UnicodeScalar(NSLeftArrowFunctionKey)!): 123,
         String(UnicodeScalar(NSRightArrowFunctionKey)!): 124,
     ]
@@ -424,7 +440,9 @@ enum KeyChecks {
         panels()
         groupStaysPut()
         settingsWithAResult()
+        selectionStaysInSight()
         leaving()
+        settingsQuestionFallsAway()
 
         if let folder = CommandLine.arguments.dropFirst(2).first {
             try? trees.joined(separator: "\n\n").write(
@@ -1030,6 +1048,59 @@ enum KeyChecks {
         }
     }
 
+    /// Seçili satır listenin görünen kısmında, başlığın altında kalmadan
+    /// The selected row is in the part of the list shown, not under the header
+    private static var isSelectionInSight: Bool {
+        guard let outline, outline.selectedRow >= 0,
+            let clip = outline.enclosingScrollView?.contentView
+        else {
+            return false
+        }
+        var seen = outline.visibleRect
+        let covered = max(0, clip.bounds.minY + clip.contentInsets.top - seen.minY)
+        seen.origin.y += covered
+        seen.size.height -= covered
+        return seen.contains(outline.rect(ofRow: outline.selectedRow))
+    }
+
+    /// Uzun listede aşağıda kalan seçim sonuca dönünce görünür: ⌘⌫ ona uygulanır
+    /// A selection far down a long list is in sight after returning to the result: ⌘⌫ acts on it
+    private static func selectionStaysInSight() {
+        guard let browser else {
+            expect(false, "there is no result to return to")
+            return
+        }
+        let selected = browser.selection
+        let folder = Sample.tree.node("Workshop", "Build caches")
+        browser.reveal(folder)
+        browser.setExpanded(folder, true)
+        for _ in 0..<3 {
+            browser.showMore(in: folder)
+        }
+        pass()
+        // Sondaki bir satır, liste sona dayandığı için kendiliğinden görünürdü
+        // A row near the end would be in sight by the list stopping at its end
+        let rows = browser.rows(of: folder)
+        guard rows.count > 300 else {
+            expect(false, "there is no long list: \(rows.count) rows")
+            return
+        }
+        browser.select(rows[rows.count / 2])
+        pass()
+        expect(
+            (outline?.selectedRow ?? 0) > 100 && isSelectionInSight,
+            "the list does not show a selection far down")
+        shortcut("File", "Back to Start")
+        wait("no start screen to return from") { screenName == "start" }
+        shortcut("File", "Back to Result")
+        wait("the key did not return to the long list") { screenName == "browsing" }
+        wait("the list did not get the focus back") { isListFocused }
+        expect(isSelectionInSight, "the selection is out of sight after Back to Result")
+        browser.setExpanded(folder, false)
+        browser.select(selected)
+        pass()
+    }
+
     private static func leaving() {
         shortcut("File", "Scan Again")
         wait("Command-R did not rescan") { screenName == "scanning" }
@@ -1039,6 +1110,14 @@ enum KeyChecks {
 
         shortcut("File", "Back to Start")
         wait("the key did not go back to the start") { screenName == "start" }
+        // Sonuç saklanır: başlangıçtan ona dönülür / The result is kept: the start leads back
+        wait("no way back to the result on the start screen") { button("Back to Result") != nil }
+        audit("start, a result kept")
+        shortcut("File", "Back to Result")
+        wait("the key did not return to the result") { screenName == "browsing" }
+        wait("the list did not get the focus back") { isListFocused }
+        shortcut("File", "Back to Start")
+        wait("the key did not go back to the start again") { screenName == "start" }
         shortcut("File", "Choose Folder…")
         wait("Command-O did not scan a folder") { screenName == "scanning" }
         press(.escape)

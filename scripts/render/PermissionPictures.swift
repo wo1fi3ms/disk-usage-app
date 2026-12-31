@@ -34,7 +34,8 @@ func permissionPictures() -> [Picture] {
         result.append(
             Picture(name: "permission-sheet-\(name)", size: CGSize(width: 540, height: 480)) {
                 AnyView(
-                    PermissionGuideSheet(guide: guide, opener: opener, rescan: {}, close: {}))
+                    PermissionGuideSheet(
+                        guide: guide, opener: opener, didOpen: {}, rescan: {}, close: {}))
             })
     }
     result.append(

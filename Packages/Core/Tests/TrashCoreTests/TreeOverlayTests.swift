@@ -57,7 +57,10 @@ extension TrashServiceTests {
         for paths in [["a"], ["b/first", "c/holder"], ["b/two"]] {
             let items = try paths.map { try #require(try session.review($0).confirmed()) }
             let report = session.service.move(items, lease: session.lease)
-            #expect(report.movedNodes.count == paths.count)
+            // Başarısız olursa nedeni yazılsın / A failure is to say why
+            #expect(
+                report.movedNodes.count == paths.count,
+                "\(report.entries.map { "\($0.path): \($0.outcome)" })")
             overlay.remove(report.movedNodes)
             let again = try fixture.session().scanned
             #expect(shown(overlay) == shown(again), "after \(paths)")

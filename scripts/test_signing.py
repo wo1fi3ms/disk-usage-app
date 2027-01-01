@@ -19,6 +19,8 @@ import unittest
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
+import code_order
+
 ROOT = Path(__file__).resolve().parent.parent
 TAG = "v1.2.3"
 SHA1 = "AB" * 20
@@ -36,6 +38,12 @@ PRODUCT_BUNDLE_IDENTIFIER = org.example.sample
 MARKETING_VERSION = 1.2.3
 MACOSX_DEPLOYMENT_TARGET = 15.0
 """
+# Gerçek bir Developer ID imzası ad hoc imzadan çok büyüktür. Bu iç koşul imzayı büyütür ve her kod onu sağlar.
+# A real Developer ID signature is much larger than an ad hoc one. This internal requirement makes a signature
+# large, and any code satisfies it.
+LARGE_SIGNATURE = "designated => " + " or ".join(
+    ['!identifier "none"'] + [f'identifier "{"v" * 63}{number}"' for number in range(60)]
+)
 
 # Her sahte araç çağrısını yazar; davranışı `state` klasöründeki dosyalar değiştirir
 # Every stand-in records its call; files in the `state` folder change what it does
@@ -63,7 +71,7 @@ STAND_INS = {
     "security": """
 if [ "$1" = unlock-keychain ]; then
     if is hang-unlock; then echo $$ > "$state/waiting"; read -r _ < /dev/tty; exit 1; fi
-    ! is no-unlock
+    ! { is no-second-unlock && [ "$(grep -c unlock-keychain "$here/calls")" -gt 1 ]; } && ! is no-unlock
 elif [ "$1" = lock-keychain ]; then
     ! { is no-lock && grep -q unlock-keychain "$here/calls"; }
 elif [ "$*" = "list-keychains -d user" ]; then
@@ -89,6 +97,7 @@ done
 if [ $signing = yes ] && is no-runtime; then
     for i in "${!arguments[@]}"; do [ "${arguments[$i]}" != runtime ] || arguments[$i]=kill; done
 fi
+if [ $signing = yes ]; then arguments=(-r "$here/large-signature" "${arguments[@]}"); fi
 if [ $signing = yes ] && is extra-rights; then arguments=(--entitlements "$here/rights.plist" "${arguments[@]}"); fi
 if [ $signing = yes ] && is tampering; then
     for item in "${arguments[@]}"; do
@@ -166,6 +175,7 @@ class SigningTests(unittest.TestCase):
         for name, body in STAND_INS.items():
             (self.tools / name).write_text(PREFIX + body)
             (self.tools / name).chmod(0o755)
+        (self.tools / "large-signature").write_text(LARGE_SIGNATURE)
         self.keychain = self.folder / "test.keychain-db"
         self.keychain.write_text("not a keychain")
         self.settings = self.home / ".config/release-signing/config"
@@ -368,9 +378,18 @@ class SigningTests(unittest.TestCase):
         self.assertEqual(len(required), 2)
         for line in required:
             self.assertIn(f'certificate leaf[subject.OU] = "{TEAM}"', line)
+        # İmzalı kopya, Apple'a gönderilmeden önce ve zincir kilitliyken derlemeyle karşılaştırılır
+        # The signed copy is compared with the build before it goes to Apple, while the keychain is locked
+        submitted = next(i for i, line in enumerate(calls) if "notarytool submit" in line)
+        between = calls[calls.index(signing[-1]) + 1 : submitted]
+        locked = between.index(f"security lock-keychain {self.keychain}")
+        compared = next(i for i, line in enumerate(between) if "--remove-signature" in line)
+        reopened = between.index(f"security unlock-keychain {self.keychain}")
+        self.assertLess(locked, compared)
+        self.assertLess(compared, reopened)
+        self.assertEqual(reopened, len(between) - 1)
         # Zincir, Apple beklenirken kapalıdır; günlük okunur okunmaz ve yüklemeden önce yine kapanır
         # The keychain is closed while Apple works, and again right after the log is read, before the upload
-        submitted = next(i for i, line in enumerate(calls) if "notarytool submit" in line)
         self.assertEqual(calls[submitted + 1], f"security lock-keychain {self.keychain}")
         last_lock = max(i for i, line in enumerate(calls) if line.startswith("security lock-keychain"))
         self.assertLess(next(i for i, line in enumerate(calls) if "notarytool log" in line), last_lock)
@@ -431,7 +450,7 @@ class SigningTests(unittest.TestCase):
         self.assertEqual(self.sign(answers=(TAG, "typed by mistake")), 0)
         self.assertNotIn("typed by mistake", self.output)
         self.assert_locked()
-        self.assertEqual(len(self.calls("security unlock-keychain")), 4)
+        self.assertEqual(len(self.calls("security unlock-keychain")), 5)
 
     def test_stops_before_the_keychain_opens(self):
         def not_draft():
@@ -506,9 +525,19 @@ class SigningTests(unittest.TestCase):
     def test_shipped_archive_is_checked(self):
         """İmza atılmış ama eksikse dosya yüklenmez / A signature that lacks something is not uploaded"""
         (self.tools / "rights.plist").write_bytes(plistlib.dumps({"com.apple.security.cs.debugger": True}))
+        # Derlemeden farklı olan imza Apple'a gönderilmez / A signature that differs from the build never reaches Apple
         for state, message in (
-            ("no-runtime", "no hardened runtime"), ("no-timestamp", "no secure timestamp"),
-            ("extra-rights", "unexpected entitlements"), ("tampering", "NOT the same"), ("no-ticket", "no valid notarization ticket"),
+            ("no-runtime", "the signature flags differ"), ("extra-rights", "the entitlements differ"),
+            ("tampering", "the file list, links or permissions differ"),
+        ):
+            with self.case(state, state):
+                self.assertEqual(self.sign(), 1)
+                self.assertIn(message, self.output)
+                self.assertFalse(self.calls("xcrun notarytool"))
+                self.assert_locked()
+                self.assert_nothing_uploaded()
+        for state, message in (
+            ("no-timestamp", "no secure timestamp"), ("no-ticket", "no valid notarization ticket"),
             ("published-meanwhile", "it must be a draft"),
         ):
             with self.case(state, state):
@@ -517,9 +546,34 @@ class SigningTests(unittest.TestCase):
                 self.assert_locked()
                 self.assert_nothing_uploaded()
 
+    def test_signed_zip_check_on_its_own(self):
+        """Homebrew işi ve kullanıcılar bu denetimi karşılaştırmadan önce çalıştırır
+        The Homebrew job and users run this check without the comparison before it"""
+        app = self.folder / "Sample.app"
+        for options, message in (
+            (["--options", "runtime"], ""),
+            ([], "no hardened runtime"),
+            (["--options", "runtime", "--entitlements", str(self.tools / "rights.plist")], "unexpected entitlements"),
+        ):
+            with self.case(message):
+                (self.tools / "rights.plist").write_bytes(plistlib.dumps({"com.apple.security.cs.debugger": True}))
+                for item in (app / "Contents/MacOS/helper", app):
+                    run("codesign", "--force", "--sign", "-", *options, str(item))
+                (app / "Contents/CodeResources").write_text("ticket\n")
+                archive = self.folder / "candidate.zip"
+                run("ditto", "-c", "-k", "--norsrc", "--noextattr", "--keepParent", str(app), str(archive))
+                (app / "Contents/CodeResources").unlink()
+                result = subprocess.run(
+                    ["bash", str(self.clone / "scripts/check-signed-zip.sh"), str(archive), TEAM],
+                    capture_output=True, text=True,
+                    env={**os.environ, "PATH": f"{self.tools}:{os.environ['PATH']}"},
+                )
+                self.assertEqual(result.returncode, 1 if message else 0, result.stdout + result.stderr)
+                self.assertIn(message, result.stderr)
+
     def test_locks_after_every_failure(self):
         for state, message in (
-            ("no-unlock", ""), ("no-sign", "errSecInternalComponent"), ("no-submit", "did not take"),
+            ("no-unlock", ""), ("no-second-unlock", ""), ("no-sign", "errSecInternalComponent"), ("no-submit", "did not take"),
             ("invalid", "not notarized"), ("no-staple", ""), ("other-team", "expected Developer ID"),
             ("refused", "Gatekeeper refuses"), ("not-notarized", "does not see a notarized app"),
         ):
@@ -582,6 +636,229 @@ class SigningTests(unittest.TestCase):
         self.assertEqual(self.sign(), 1)
         self.assertIn("could NOT be locked", self.output)
         self.assert_nothing_uploaded()
+
+
+# Uygulamadaki kodlar: her tür bir kez / The code in the app: each kind once
+TOOL = "Contents/Library/Tool.bundle"
+DATA = "Contents/Resources/Data.bundle"
+HELPER = "Contents/MacOS/helper"
+
+
+@unittest.skipUnless(sys.platform == "darwin", "signing runs on macOS only")
+class VerifyReleaseTests(unittest.TestCase):
+    """Karşılaştırma betiği tek başına, ad hoc imzalarla. İmzalı kopyanın imzaları bilerek büyüktür.
+    The comparison script on its own, with ad hoc signatures. Those of the signed copy are large on purpose."""
+
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.shared = Path(folder.name).resolve()
+        cls.requirement = cls.shared / "large-signature"
+        cls.requirement.write_text(LARGE_SIGNATURE)
+        source = cls.shared / "helper.c"
+        source.write_text('#include <stdio.h>\nint main(void) { puts("ORIGINAL"); return 0; }\n')
+        run("clang", "-arch", "arm64", "-arch", "x86_64", "-o", str(cls.shared / "helper"), str(source))
+
+        app = cls.shared / "built/Sample.app"
+        for bundle, executable in (("", "Sample"), (TOOL, "Tool"), (DATA, None)):
+            information = {"CFBundleIdentifier": f"org.example.{(executable or 'data').lower()}"}
+            if executable:
+                information["CFBundleExecutable"] = executable
+                (app / bundle / "Contents/MacOS").mkdir(parents=True)
+                shutil.copy("/usr/bin/true", app / bundle / "Contents/MacOS" / executable)
+            (app / bundle / "Contents/Resources").mkdir(parents=True, exist_ok=True)
+            (app / bundle / "Contents/Info.plist").write_bytes(plistlib.dumps(information))
+        (app / DATA / "Contents/Resources/data").write_text("data\n")
+        (app / "Contents/Resources/text").write_text("text\n")
+        shutil.copy(cls.shared / "helper", app / HELPER)
+        cls.sign_all(app)
+        cls.unsigned = cls.shared / UNSIGNED
+        cls.pack(app, cls.unsigned)
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name).resolve()
+
+    @staticmethod
+    def sign(path, *options):
+        # Verilen bir kimlik sonra geldiği için bunun yerine geçer / A given identifier comes later and wins
+        identifier = ["--identifier", "org.example.helper"] if path.name == "helper" else []
+        run("codesign", "--force", "--sign", "-", *identifier, *options, str(path))
+
+    @classmethod
+    def sign_all(cls, app, *options):
+        for item in code_order.code_in(app):
+            cls.sign(item, "--options", "runtime", *options)
+
+    @staticmethod
+    def pack(app, archive):
+        run("ditto", "-c", "-k", "--norsrc", "--noextattr", "--keepParent", str(app), str(archive))
+
+    def sign_one_architecture(self, path, *options):
+        """Yalnızca x86_64 dilimi başka imzalanır / Only the x86_64 slice is signed differently"""
+        thin = self.folder / path.name
+        run("lipo", str(path), "-thin", "x86_64", "-output", str(thin))
+        if options:
+            self.sign(thin, *options)
+        else:
+            run("codesign", "--remove-signature", str(thin))
+        run("lipo", str(path), "-replace", "x86_64", str(thin), "-output", str(path))
+
+    def signed(self, before=None, after=None):
+        """`before` değişiklikleri imzalanır, `after` imzalanmış kopyayı bozar
+        Changes of `before` are signed, `after` spoils the signed copy"""
+        app = self.folder / "signed/Sample.app"
+        shutil.rmtree(app, ignore_errors=True)
+        shutil.copytree(self.shared / "built/Sample.app", app)
+        if before:
+            before(app)
+        self.sign_all(app, "-r", str(self.requirement))
+        if after:
+            after(app)
+        (app / "Contents/CodeResources").write_text("ticket\n")
+        archive = self.folder / SIGNED
+        self.pack(app, archive)
+        return archive
+
+    def verify(self, archive, **environment):
+        return subprocess.run(
+            ["bash", str(ROOT / "scripts/verify-release.sh"), str(archive), str(self.unsigned)],
+            capture_output=True, text=True, env={**os.environ, **environment},
+        )
+
+    def assert_refused(self, cases):
+        for name, message, changes in cases:
+            with self.subTest(name):
+                result = self.verify(self.signed(**changes))
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn(f"NOT the same: {message}", result.stderr)
+                self.assertNotIn("Same app", result.stdout)
+
+    def test_large_signature_leaves_no_trace(self):
+        result = self.verify(self.signed())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Same app", result.stdout)
+
+    @staticmethod
+    def change_byte(path):
+        content = path.read_bytes()
+        assert b"ORIGINAL" in content
+        path.write_bytes(content.replace(b"ORIGINAL", b"ORIGINAM", 1))
+
+    def test_changed_contents_are_refused(self):
+        def resource(app):
+            (app / "Contents/Resources/text").write_text("other\n")
+
+        def nested_resource(app):
+            (app / DATA / "Contents/Resources/data").write_text("other\n")
+
+        def added(app):
+            (app / "Contents/Resources/added").write_text("x\n")
+
+        differ = "the contents differ"
+        self.assert_refused((
+            ("code byte", differ, {"before": lambda app: self.change_byte(app / HELPER)}),
+            ("resource", differ, {"before": resource}),
+            ("resource of a nested bundle", differ, {"before": nested_resource}),
+            ("added file", "the file list, links or permissions differ", {"before": added}),
+        ))
+
+    def test_changed_signature_facts_are_refused(self):
+        rights = self.folder / "rights.plist"
+        rights.write_bytes(plistlib.dumps({"com.apple.security.cs.debugger": True}))
+
+        def resigned(item, *options):
+            # İçteki değişince dıştakiler yeniden imzalanır / The outer code is signed again after an inner change
+            def change(app):
+                self.sign(app / item, *options)
+                self.sign(app, "--options", "runtime", "-r", str(self.requirement))
+
+            return {"after": change}
+
+        def one_architecture(*options):
+            def change(app):
+                self.sign_one_architecture(app / HELPER, *options)
+                self.sign(app, "--options", "runtime", "-r", str(self.requirement))
+
+            return {"after": change}
+
+        runtime = ("--options", "runtime")
+        identifiers, flags, entitlements = (
+            "the identifiers differ", "the signature flags differ", "the entitlements differ"
+        )
+        self.assert_refused((
+            ("identifier", identifiers, resigned(TOOL, *runtime, "--identifier", "org.example.other")),
+            ("identifier of one architecture", identifiers,
+             one_architecture(*runtime, "--identifier", "org.example.other")),
+            ("entitlements", entitlements, resigned(TOOL, *runtime, "--entitlements", str(rights))),
+            ("entitlements of one architecture", entitlements,
+             one_architecture(*runtime, "--entitlements", str(rights))),
+            ("no hardened runtime", flags, resigned(HELPER, "--options", "kill")),
+            ("one more flag", flags, resigned(TOOL, "--options", "runtime,library")),
+        ))
+
+    def test_what_removing_a_signature_would_drop_is_refused(self):
+        def appended(app):
+            with (app / HELPER).open("ab") as file:
+                file.write(b"HIDDEN")
+
+        def between_architectures(app):
+            # İlk dilimin başlığı ile kodu arasındaki boşluk / The gap between the fat header and the first slice
+            with (app / HELPER).open("r+b") as file:
+                file.seek(1024)
+                file.write(b"HIDDEN")
+
+        def in_signature_folder(app):
+            (app / "Contents/_CodeSignature/added").write_text("x\n")
+
+        def in_signature_folder_of_data(app):
+            (app / DATA / "Contents/_CodeSignature/added").write_text("x\n")
+
+        def unsigned_code(app):
+            run("codesign", "--remove-signature", str(app / HELPER))
+
+        message = "code without a valid signature"
+        self.assert_refused((
+            ("data after the signature", message, {"after": appended}),
+            ("data between the architectures", message, {"after": between_architectures}),
+            ("file in the signature folder", message, {"after": in_signature_folder}),
+            ("file in the signature folder of a bundle without code", message, {"after": in_signature_folder_of_data}),
+            ("changed code, not signed again", message, {"after": lambda app: self.change_byte(app / HELPER)}),
+            ("code without a signature", message, {"after": unsigned_code}),
+            ("one architecture without a signature", message,
+             {"after": lambda app: self.sign_one_architecture(app / HELPER)}),
+        ))
+
+    def test_failing_step_never_passes(self):
+        """Aracın her adımı bozulabilir; hiçbiri başarıyla bitmez
+        Any step of the tool may fail; none of them ends in success"""
+        archive = self.signed()
+        tool = self.folder / "codesign"
+        tool.write_text(
+            "#!/bin/bash\n"
+            'for argument; do [ "$argument" != "$BROKEN" ] || exit 1; '
+            '[ "$argument" != "$SKIPPED" ] || exit 0; done\n'
+            'exec /usr/bin/codesign "$@"\n'
+        )
+        tool.chmod(0o755)
+        path = f"{self.folder}:{os.environ['PATH']}"
+        for broken, skipped, code, message in (
+            ("--display", "", 2, "no signature details"),
+            ("--entitlements", "", 2, "the entitlements of"),
+            ("--remove-signature", "", 2, "could not be removed"),
+            ("", "--remove-signature", 2, "could not be signed again"),
+            ("--sign", "", 2, "could not be signed again"),
+            ("--verify", "", 1, "without a valid signature"),
+        ):
+            with self.subTest(broken=broken, skipped=skipped):
+                result = self.verify(archive, PATH=path, BROKEN=broken, SKIPPED=skipped)
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                self.assertIn(message, result.stderr)
+                self.assertNotIn("Same app", result.stdout)
+        result = self.verify(self.folder / "missing.zip")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

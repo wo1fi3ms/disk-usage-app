@@ -270,10 +270,20 @@ while IFS= read -r -d '' item; do
         --preserve-metadata=identifier "$item"
 done < "$work/order"
 codesign --verify --deep --strict "$app"
+# İmzalamanın işi bitti; karşılaştırma sürerken zincir kapalı durur
+# Signing is done with the keychain; it is closed while the comparison runs
+lock_keychain
+stop_on_signals
 
-step "Notarization"
+# Fark, Apple'ın turundan sonra değil önce görülür / A difference shows before the round with Apple, not after it
+step "Comparison with the attested build"
 pack() { ditto -c -k --norsrc --noextattr --keepParent "$app" "$1"; }
 pack "$work/submission.zip"
+scripts/verify-release.sh "$work/submission.zip" "$archive"
+
+step "Notarization"
+echo "macOS asks for the keychain password again."
+open_keychain
 submitted=0
 run_waiting xcrun notarytool submit "$work/submission.zip" --output-format json \
     --keychain-profile "$notary_profile" --keychain "$keychain" > "$work/submission.json" || submitted=$?

@@ -144,4 +144,9 @@ public final class HelperConnection: Sendable {
     public func cancel() {
         scan.withLock { $0 }?.cancel()
     }
+
+    /// Testler için / For tests
+    func waitUntilIdle(seconds: Int = 30) -> Bool {
+        scan.withLock { $0 }?.waitUntilLeft(seconds: seconds) ?? true
+    }
 }

@@ -61,18 +61,29 @@ enum ScanJob: Sendable {
 /// workers, so whoever starts or cancels it waits for nothing.
 final class ScanRun: Sendable {
     let scanner: TreeScanner
-    let lease: AccessLease
+    let source: Source
     let details: DetailScope
     let queue: FolderQueue<ScanJob, Fragment>
     let meter: ProgressMeter?
     let completion = ScanCompletion()
     private let fragments = Atomic<Int>(1)
+    private let bytesRead = Atomic<Int>(0)
+
+    enum Source {
+        case location(AccessLease)
+        /// Çağıranın açıp denetlediği klasör / A folder the caller has opened and checked
+        case folder(DirectoryHandle)
+    }
+
+    private var lease: AccessLease? {
+        if case .location(let lease) = source { lease } else { nil }
+    }
 
     init(
-        scanner: TreeScanner, lease: AccessLease, details: DetailScope, meter: ProgressMeter?
+        scanner: TreeScanner, source: Source, details: DetailScope, meter: ProgressMeter?
     ) {
         self.scanner = scanner
-        self.lease = lease
+        self.source = source
         self.details = details
         self.meter = meter
         queue = FolderQueue(workers: scanner.workerCount, stuck: scanner.stuckWorkers)
@@ -81,10 +92,10 @@ final class ScanRun: Sendable {
     /// Kirayı her işçi için ayrı tutar; son işçi çıkana dek erişim bitmez
     /// Holds the lease once per worker; the access does not end until the last one has left
     func start() throws(ScanError) {
-        var holds: [AccessHold] = []
+        var holds: [AccessHold?] = []
         for _ in 0..<scanner.workerCount {
             do {
-                holds.append(try lease.hold())
+                holds.append(try lease?.hold())
             } catch {
                 throw .accessReleased
             }
@@ -97,6 +108,18 @@ final class ScanRun: Sendable {
             thread.name = "scan-worker-\(index)"
             thread.qualityOfService = .userInitiated
             thread.start()
+        }
+    }
+
+    /// Okunan her öğede çağrılır; sınır bütün işçilerindir
+    /// Called for every item read; the limit is that of all workers together
+    func countTowardsLimit(nameLength: Int) throws(ScanError) {
+        guard let limit = scanner.readLimit else {
+            return
+        }
+        let size = TreeScanner.readSize(nameLength: nameLength)
+        if bytesRead.wrappingAdd(size, ordering: .relaxed).newValue > limit {
+            throw .treeTooLarge
         }
     }
 
@@ -185,6 +208,11 @@ final class ScanRun: Sendable {
     /// Konumu çözer, açar ve kök klasörü kuyruğa koyar
     /// Resolves and opens the location and queues the root folder
     private func begin() throws(ScanError) -> Fragment {
+        let lease: AccessLease
+        switch source {
+        case .folder(let handle): return try begin(at: handle, path: "", name: "")
+        case .location(let location): lease = location
+        }
         let path = try TreeScanner.path(of: lease)
         // Bayt üzerinde bölünür: birleştirici işaretle başlayan ad `/` ile tek harf sayılır
         // Split on bytes: a name starting with a combining mark merges with `/` as a character
@@ -210,8 +238,15 @@ final class ScanRun: Sendable {
             root.flags.formUnion(TreeScanner.flags(forError: code))
             return Fragment(root: try scanner.builder(path: path, name: name, root: root))
         }
-        let handle = DirectoryHandle(descriptor)
-        guard fstat(descriptor, &status) == 0 else {
+        return try begin(at: DirectoryHandle(descriptor), path: path, name: name)
+    }
+
+    /// Açık kök klasörü kuyruğa koyar / Queues the open root folder
+    private func begin(
+        at handle: DirectoryHandle, path: String, name: String
+    ) throws(ScanError) -> Fragment {
+        var status = stat()
+        guard fstat(handle.descriptor, &status) == 0 else {
             throw .systemFailure(code: errno)
         }
 
@@ -222,12 +257,12 @@ final class ScanRun: Sendable {
             return Fragment(root: try scanner.builder(path: path, name: name, root: root))
         }
         root.sizes.allocated = TreeScanner.allocatedSize(status)
-        if let meter {
+        if let meter, let lease {
             meter.setVolumeUsed(VolumeMeasurement(lease, scanner: scanner)?.usedBefore)
         }
 
         var fragment = Fragment(root: try scanner.builder(path: path, name: name, root: root))
-        fragment.volumeID = Volumes.id(ofOpenFolder: descriptor)
+        fragment.volumeID = Volumes.id(ofOpenFolder: handle.descriptor)
         fragment.needsDataPass = path == scanner.startupDisk.root
         // Kendi blokları köke zaten yazıldı / The root already has its own blocks
         var listed = TreeScanner.rootNode(status)

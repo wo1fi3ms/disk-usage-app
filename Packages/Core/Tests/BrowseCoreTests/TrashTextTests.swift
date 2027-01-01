@@ -28,7 +28,7 @@ private let blockReasons: [BlockReason] = [
     .unsupportedVolume, .systemVolume, .macOSInstallation, .externalSystemFolder, .backup,
     .notOwned, .systemProtected, .locked, .linkedFolder, .containsMountPoint("a"),
     .containsProtectedFolder("a"), .containsThisApplication, .containsLinkedFolder("a"),
-    .containsSyncRoot("a"),
+    .containsSyncRoot("a"), .readByHelper, .containsItemsReadByHelper("a"),
 ]
 
 private func isListed(_ reason: BlockReason) -> Bool {
@@ -39,7 +39,7 @@ private func isListed(_ reason: BlockReason) -> Bool {
         .unsupportedVolume, .systemVolume, .macOSInstallation, .externalSystemFolder, .backup,
         .notOwned, .systemProtected, .locked, .linkedFolder, .containsMountPoint,
         .containsProtectedFolder, .containsThisApplication, .containsLinkedFolder,
-        .containsSyncRoot:
+        .containsSyncRoot, .readByHelper, .containsItemsReadByHelper:
         blockReasons.contains(reason)
     case .notVerified(let failure):
         failures.contains(failure)

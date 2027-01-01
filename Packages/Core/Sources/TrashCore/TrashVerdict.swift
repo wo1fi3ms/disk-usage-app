@@ -137,6 +137,9 @@ public enum BlockReason: Hashable, Sendable {
     case locked
     /// Birden çok yolu olan klasör (HFS+) / A folder with more than one path (HFS+)
     case linkedFolder
+    /// Yönetici olarak tarama buldu; o tarama yalnızca bakar
+    /// Found by the administrator scan, which only looks
+    case readByHelper
 
     // İçerik; yollar öğeye göredir / Contents; paths are relative to the item
     case containsMountPoint(String)
@@ -144,6 +147,7 @@ public enum BlockReason: Hashable, Sendable {
     case containsThisApplication
     case containsLinkedFolder(String)
     case containsSyncRoot(String)
+    case containsItemsReadByHelper(String)
 
     /// Denetlenemeyen öğe taşınmaz / An item that cannot be checked is not moved
     case notVerified(InspectionFailure)

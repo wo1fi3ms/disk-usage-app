@@ -19,7 +19,17 @@ facts=$(python3 "$root/scripts/release_info.py")
 fact() { printf '%s\n' "$facts" | sed -n "s/^$1=//p"; }
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+finished=no
+# macOS'un bash'i, EXIT tuzağı varken tanımsız bir değişkende 0 ile çıkabilir; sona varmayan denetim geçmiş sayılmaz
+# The bash of macOS can exit with 0 on an unset variable when there is an EXIT trap; a check that did not reach
+# its end never passes
+cleanup() {
+    local status=$?
+    rm -rf "$work"
+    [ "$finished" = yes ] || [ "$status" -ne 0 ] || status=1
+    exit "$status"
+}
+trap cleanup EXIT
 ditto -x -k "$archive" "$work/contents"
 name=$(fact name)
 [ "$(ls -A "$work/contents")" = "$name.app" ] || fail "the archive must hold $name.app and nothing else"
@@ -51,3 +61,4 @@ done < "$work/order"
 
 xcrun stapler validate --quiet "$app" || fail "no valid notarization ticket is stapled to the app"
 echo "Signature, team, version and stapled ticket are as expected."
+finished=yes

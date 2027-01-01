@@ -1,6 +1,6 @@
 # Releasing
 
-How a release of this app is made, and what you can and cannot verify about it. Nothing has been released yet; the parts that need a signature, Apple or a real tag have not run so far.
+How a release of this app is made, and what you can and cannot verify about it. Nothing has been released yet. For `v0.1.0-rc.1` the tag, the build, the attestation, signing, notarization, stapling and Gatekeeper's check have run once; the final comparison then refused because of a bug in the comparison script, fixed since, so nothing signed was uploaded and nothing was published.
 
 ## In short
 
@@ -44,11 +44,23 @@ spctl --assess --type execute --verbose=2 <App>.app   # should say: source=Notar
 scripts/verify-release.sh disk-usage-app-<version>.zip disk-usage-app-<version>-unsigned.zip
 ```
 
-The script gives both copies the same ad hoc signature, removes Apple's ticket and compares what is left byte by byte, with entitlements and file permissions. That this works was tested with ad hoc signatures of very different sizes, and by signing copies of already notarized apps again: nothing of the old signature stayed behind. It has not been run on a release of this app yet.
+The script works on copies, in this order:
+
+1. refuses extended attributes and access control lists on any file, folder or link of either copy, because they are not compared. The release archives are packed without them. Two attributes that macOS adds by itself when it unpacks are ignored: `com.apple.provenance`, and `com.apple.quarantine` for a downloaded archive;
+2. removes Apple's stapled ticket from the signed copy;
+3. requires a valid signature on every piece of code in both copies (`codesign --verify --strict`). This also refuses data appended after a signature or placed between the architectures, and extra files in a `_CodeSignature` folder, which removing the signature would otherwise drop in silence;
+4. notes identifier, signature flags and entitlements (as XML and as DER) of every piece of code, for each architecture. An identifier may hold only letters, digits, dots, hyphens and underscores;
+5. removes the signature and then gives both copies the same ad hoc signature. Signing over the old signature is not enough: a Developer ID signature is much larger than an ad hoc one, and remains of it stay at the end of the new signature;
+6. compares what is left byte by byte, with file names, permissions and targets of links, and compares what was noted in step 4. The only flags that may differ are the two that say who signed (`adhoc`, `linker-signed`).
+
+It exits with 0 if both hold the same app, 1 if they do not and 2 if they could not be compared.
+
+The comparison was tested with ad hoc signatures made large on purpose. The maintainer also signed a copy of the unsigned build of `v0.1.0-rc.1` with the Developer ID (secure timestamp, not notarized): the earlier script refused it as it did the release candidate, the fixed script accepts it, and refuses it with one byte changed. The fixed script has not yet been run on a notarized and stapled app.
 
 ## What you cannot verify
 
 - **The attestation does not cover the signed archive.** It is made outside GitHub Actions. What ties it to the source is the comparison above.
+- **The comparison does not cover the whole signature.** Signatures and Apple's ticket differ by nature. Apart from identifier, flags and entitlements, what a signature says is not compared: requirements, launch and library constraints, the runtime version, the XML copy of the entitlements (`codesign` reads them from the DER form), certificates, timestamp, and unused bytes in the space reserved for the signature.
 - **Building the app yourself does not give the same file.** Two builds of the same commit in different folders differed. You can compare the source, not your own build with ours.
 - **An attestation says where a build came from, not that the code is harmless.** The same goes for notarization: Apple scans for known malware and does not review the app.
 - **That the maintainer read the changes** before signing is a rule of the process. The script asks for it; no file proves it.
@@ -97,10 +109,12 @@ The script, in this order:
 2. downloads the unsigned archive from the draft and verifies the attestation for repository, workflow, tag and commit;
 3. shows the range that should have been read and goes on only when the tag is typed as confirmation;
 4. opens the keychain. `security` asks for the password itself; the script never sees it. `codesign` finds only keychains on the user's search list, so the keychain is added to it now and taken off again when it is locked;
-5. signs nested code first, then the app, with the hardened runtime and a secure timestamp, sends the app to Apple and locks the keychain;
-6. waits for Return, opens the keychain again, reads Apple's log and locks the keychain. If Apple is not ready, it asks again;
-7. staples the ticket, packs the app again, and checks that archive: signature, team, version, ticket, Gatekeeper, and that it equals the attested build;
-8. adds it to the draft, notes the commit as signed and prints the SHA-256 of the archive.
+5. signs nested code first, then the app, with the hardened runtime and a secure timestamp, and locks the keychain;
+6. checks that the signed app equals the attested build, before anything goes to Apple;
+7. opens the keychain again, so the password is asked a second time (a mistyped one can be tried again, three times in all), sends the app to Apple and locks the keychain;
+8. waits for Return, opens the keychain again, reads Apple's log and locks the keychain. If Apple is not ready, it asks again;
+9. staples the ticket, packs the app again, and checks that archive: signature, team, version, ticket, Gatekeeper, and that it equals the attested build;
+10. adds it to the draft, notes the commit as signed and prints the SHA-256 of the archive.
 
 When macOS asks whether `codesign` may use the key, choose **Allow**, never **Always Allow**. The keychain is locked on every way out: success, error, Ctrl+C, a closed window. Only a killed process or a crash gets past that, so the keychain should also be set to lock itself: `security set-keychain-settings -l -u -t 1200 <full path of the separate .keychain-db file>`. Without the path the command changes the login keychain.
 

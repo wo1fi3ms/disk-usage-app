@@ -25,14 +25,15 @@ package struct ClosedFolder: Sendable {
 extension ScanTree {
     /// Her dalın en üstteki, yalnızca dosya izniyle (`EACCES`) kapalı klasörü, yol sırasında.
     ///
-    /// Atlananlar: yolu `PATH_MAX`'a sığmayanlar; firmlink'ler (Data birimi kendi yolundan okunur);
-    /// kimliği listede zaten bulunan sabit bağlı klasörler.
+    /// Atlananlar: yolu `PATH_MAX`'a sığmayanlar; firmlink'ler (`/` taramasında hedef Data
+    /// yolundan istenir); kimliği listede zaten bulunan sabit bağlı klasörler.
     ///
     /// The topmost folder of each branch that only file permissions (`EACCES`) closed, in path
     /// order.
     ///
-    /// Left out: those whose path does not fit in `PATH_MAX`; firmlinks (the Data volume is read
-    /// by its own path); linked folders whose identity is in the list already.
+    /// Left out: those whose path does not fit in `PATH_MAX`; firmlinks (in a scan of `/` the
+    /// target is asked for by its path on Data); linked folders whose identity is in the list
+    /// already.
     package func closedFolders(limit: Int = .max) -> [ClosedFolder] {
         var result: [ClosedFolder] = []
         var known: Set<FileID> = []

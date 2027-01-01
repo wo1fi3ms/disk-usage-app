@@ -223,7 +223,7 @@ A folder that does not fit what is left of the limits is left out as a whole and
 
 Neither side trusts the other:
 
-- **The helper** accepts only absolute paths without empty, `.` or `..` parts, in rising order, so that no path repeats or begins with another, and checks counts and lengths. Two spellings of one folder (upper and lower case, the two paths of the Data volume) are not recognised; such a folder would be read twice. The helper cannot tell whether a folder really is closed to the user: a confirmation covers every folder in the request, whatever it is.
+- **The helper** accepts only absolute paths without empty, `.` or `..` parts, in rising order, so that no path repeats or begins with another, and checks counts and lengths. A device and inode may appear only once. A folder inside another one is not recognised if the two paths are spelled differently (upper and lower case, the two paths of the Data volume); it would be read twice. The helper cannot tell whether a folder really is closed to the user: a confirmation covers every folder in the request, whatever it is.
 - **The app** accepts only folders it asked for, in the order of the request, and checks counts, names, parents, flags and limits before an item is stored. Flags that the app sets itself are refused. Children are adjacent and there can be no cycles, since parents never go back and always point to an earlier item. Chunks of another scan are skipped; the first error makes the whole answer void.
 
 Cancelling, or losing the connection, stops the workers and sends nothing more. The slot is free once the thread of the scan has left, so a start right after a cancel can still be refused as busy. System calls that do not return, and workers about to leave, can outlive it; with more than 16 of them stuck the next scan ends with `EBUSY`. Whatever goes wrong, the tree of the user's own scan is not touched.
@@ -234,7 +234,7 @@ Cancelling, or losing the connection, stops the workers and sends nothing more. 
 
 - A folder the helper could not open stays unread: closed by permissions, closed by privacy protection (`EPERM`), or not readable if it is gone or is another folder by now.
 - Below the Data volume, a folder that the first pass counted through its firmlink is not counted again.
-- A firmlink whose own target was closed stays unread, and the contents are under the path on the Data volume. A firmlink inside a closed folder is listed as not readable.
+- A firmlink whose own target was closed stays unread. In a scan of the start-up disk the contents are under the path on the Data volume; in a scan of a folder they are not asked for. A firmlink inside a closed folder is listed as not readable.
 - If the scanned location itself was closed, the UUID of its volume stays unknown.
 
 Every item that came from the helper, and every closed folder it read, is flagged `readByHelper`. The Trash policy refuses a flagged item, everything below it and every folder that holds one. The flag is part of the tree, so this does not depend on the helper still being there.

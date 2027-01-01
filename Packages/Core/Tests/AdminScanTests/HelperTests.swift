@@ -187,7 +187,7 @@ private func eventually(_ condition: () throws -> Bool) rethrows -> Bool {
         return
     }
     #expect(Snapshot(own, keepsMark: true) == before)
-    #expect(try fixture.openDescriptorCount() == 0)
+    #expect(try eventually { try fixture.openDescriptorCount() == 0 })
     // Yer boşalır ve yeni tarama baştan başlar / The slot is free and a new scan starts afresh
     connection.withLock { $0 = nil }
     let all = Inbox()
@@ -323,7 +323,7 @@ private func eventually(_ condition: () throws -> Bool) rethrows -> Bool {
 
     mayReturn.signal()
     #expect(eventually { helper.scanner.stuckWorkers.count == 0 })
-    #expect(try fixture.openDescriptorCount() == 0)
+    #expect(try eventually { try fixture.openDescriptorCount() == 0 })
 }
 
 /// Yardımcı firmlink'e girmez: hedefini asıl tarama başka yoldan okur
@@ -518,7 +518,7 @@ func noChunkIsLargerThanTheLimit(size: Int) throws {
     let chunks = answerChunks(to: request, system: system { $0.isLocal = { _ in false } })
 
     #expect(marked(try merged(request, chunks)).isEmpty)
-    #expect(try fixture.openDescriptorCount() == 0)
+    #expect(try eventually { try fixture.openDescriptorCount() == 0 })
 }
 
 /// Ağ birimindeki yola hiç dokunulmaz; kuşkulu yazılışlar da ağda sayılır
@@ -544,6 +544,44 @@ func aPathOnANetworkVolumeIsNotOpened(prefix: String) throws {
             })
         #expect(opened.value == count)
         #expect(marked(try merged(request, chunks)).isEmpty == (count == 0))
+    }
+}
+
+@Test func theNetworkIsRecognisedByBytes() {
+    let helper = system {
+        $0.mountedVolumes = {
+            ["/Volumes/Share", "/System/Volumes/Data/mnt"].map {
+                MountedVolume(
+                    mountPoint: $0, source: "//server/share", fileSystem: "smbfs", isLocal: false)
+            }
+        }
+    }
+    for path in [
+        "/Volumes/Share", "/volumes/SHARE/a", "/Volumes/Share/\u{301}x", "/mnt/a",
+        "/System/Volumes/Data/Volumes/Share/a", "/.vol/1/2",
+    ] {
+        #expect(helper.leadsToTheNetwork(Array(path.utf8)), "\(path)")
+    }
+    for path in ["/", "/Volumes", "/Volumes/Share 2", "/mnta", "/.volume", "/System/Volumes/Data"] {
+        #expect(!helper.leadsToTheNetwork(Array(path.utf8)), "\(path)")
+    }
+}
+
+/// Çok sayıda çağrı takılıysa yöneticiye boşuna sorulmaz
+/// With too many stuck calls the administrator is not asked in vain
+@Test func withTooManyStuckCallsNobodyIsAsked() throws {
+    let (fixture, _, request) = try closedFolder()
+    defer { fixture.remove() }
+    let check = FakeCheck()
+    let helper = system()
+    helper.scanner.stuckWorkers.add(StuckWorkers.limit + 1)
+
+    let chunks = answerChunks(to: request, system: helper, check: check)
+
+    #expect(check.proofs.isEmpty)
+    guard case .failure(.helperFailed(EBUSY)) = ending(of: chunks, to: request) else {
+        Issue.record("the answer was not refused")
+        return
     }
 }
 
@@ -602,5 +640,5 @@ func aShortageEndsTheScan(code: Int32) throws {
 
     #expect(listed.load(ordering: .relaxed) == 0)
     #expect(marked(try merged(request, chunks)).isEmpty)
-    #expect(try fixture.openDescriptorCount() == 0)
+    #expect(try eventually { try fixture.openDescriptorCount() == 0 })
 }

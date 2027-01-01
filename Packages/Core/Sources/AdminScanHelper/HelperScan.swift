@@ -92,6 +92,9 @@ final class HelperScan: Sendable {
         guard system.rulesAreInEffect() else {
             return (.notPrepared, 0)
         }
+        guard !system.scanner.stuckWorkers.isOverLimit else {
+            return (.failed, EBUSY)
+        }
         // İptal edilmiş bir tarama için pencere açılmaz / No dialog for a cancelled scan
         try checkStop()
         let isConfirmed = check.isConfirmed(proof, for: message) { [self] in isStopped }

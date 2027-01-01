@@ -1,5 +1,6 @@
 import AdminScan
 import Darwin
+import Foundation
 import ScanCore
 import VolumeInfo
 
@@ -47,13 +48,18 @@ struct HelperSystem: Sendable {
     /// the Data volume are taken as one. What decides is the check on the open descriptor
     /// (`isLocal`).
     func leadsToTheNetwork(_ path: [UInt8]) -> Bool {
-        func plain(_ path: String) -> String {
-            let data = "/system/volumes/data/"
-            let path = path.lowercased() + "/"
-            return path.hasPrefix(data) ? String(path.dropFirst(data.count - 1)) : path
+        // Bayt üzerinde: birleştirici işaretle başlayan ad `/` ile tek harf sayılır
+        // On bytes: a name starting with a combining mark merges with `/` as a character
+        func plain(_ path: String) -> [UInt8] {
+            let path = Array(path.lowercased().decomposedStringWithCanonicalMapping.utf8) + [47]
+            let data = Array("/system/volumes/data".utf8)
+            return path.starts(with: data + [47]) ? Array(path.dropFirst(data.count)) : path
         }
         let path = plain(String(decoding: path, as: UTF8.self))
-        return mountedVolumes().contains { !$0.isLocal && path.hasPrefix(plain($0.mountPoint)) }
+        // `/.vol/<aygıt>/<inode>` hangi birime gittiğini söylemez
+        // `/.vol/<device>/<inode>` does not tell which volume it leads to
+        return path.starts(with: "/.vol/".utf8)
+            || mountedVolumes().contains { !$0.isLocal && path.starts(with: plain($0.mountPoint)) }
     }
 
     private static func isLocal(_ descriptor: Int32) -> Bool {

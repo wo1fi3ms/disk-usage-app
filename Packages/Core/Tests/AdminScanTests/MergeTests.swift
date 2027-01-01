@@ -205,7 +205,12 @@ func mergingEqualsOneScanThatCouldReadEverything(
     let (own, merged, full) = try scans(fixture, closed: ["closed"])
 
     #expect(own.mountPoints.isEmpty)
-    #expect(Snapshot(merged).differences(from: Snapshot(full)) == [])
+    // Bağlı birim imaj dosyasına taramalar arasında da yazar, bu yüzden zamanı karşılaştırılmaz
+    // The mounted volume writes to its image file between the scans too, so its time is not compared
+    let written = [fixture.path("image.dmg")]
+    #expect(
+        Snapshot(merged).withoutTime(written)
+            .differences(from: Snapshot(full).withoutTime(written)) == [])
     let volume = try node("closed/sub/volume", in: merged)
     #expect(merged.mountPoints == [volume])
     #expect(merged.children(of: volume).isEmpty)
@@ -337,6 +342,42 @@ func aFolderWithSeveralPathsIsCountedOnce(closed: String) throws {
     let full = try linked.scan(lease(fixture))
     #expect(Snapshot(result).differences(from: Snapshot(full)) == [])
     #expect(result.sizes(of: result.root).logical == 100_030)
+}
+
+/// Aynı klasörün iki yolu da kapalıysa yalnızca ilki istenir, öteki ona göre sayılır
+/// If both paths of one folder are closed, only the first is asked for and the other follows it
+@Test func aClosedFolderWithSeveralPathsIsReadOnce() throws {
+    let fixture = try FixtureTree()
+    defer { fixture.remove() }
+    for folder in ["a", "a/linked", "m", "m/linked"] {
+        try fixture.directory(folder)
+    }
+    try fixture.file("a/linked/inside", size: 100_000)
+    sync()
+    var status = stat()
+    #expect(lstat(fixture.path("a/linked"), &status) == 0)
+    let inode = status.st_ino
+    var linked = scanner()
+    linked.adjustEntry = { name, entry in
+        if name == "linked" {
+            entry.folderLinkCount = 2
+            entry.inode = inode
+        }
+    }
+    for folder in ["a/linked", "m/linked"] {
+        try fixture.restrict(folder, mode: 0o000)
+    }
+    let own = try linked.scan(lease(fixture))
+    for folder in ["a/linked", "m/linked"] {
+        chmod(fixture.path(folder), 0o755)
+    }
+    #expect(try #require(AdminScanRequest(for: own)).folderCount == 1)
+
+    let result = try merged(own, system: system { $0.scanner = linked })
+
+    let full = try linked.scan(lease(fixture))
+    #expect(Snapshot(result).differences(from: Snapshot(full)) == [])
+    #expect(result.sizes(of: result.root).logical == 100_000)
 }
 
 @Test func aTreeWithoutClosedFoldersNeedsNoHelper() throws {

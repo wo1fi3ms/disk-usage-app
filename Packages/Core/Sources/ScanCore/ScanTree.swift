@@ -30,7 +30,7 @@ public struct ScanTree: TreeReading {
     let nodes: [Node]
     let names: [UInt8]
     /// Birim tablosu: `volumeIndex` -> `st_dev` / Volume table: `volumeIndex` -> `st_dev`
-    let devices: [Int32]
+    package let devices: [Int32]
     /// Sabit bağlar ve saf kopyalar / Hard links and pure copies
     let countGroups: CountGroups
     /// Klon kimliği olan düğümler, düğüm sırasında, ve kimlikleri: başka bir okumanın sonucu

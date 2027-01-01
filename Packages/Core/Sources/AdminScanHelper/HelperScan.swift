@@ -89,6 +89,7 @@ final class HelperScan: Sendable {
             return (.notAuthorized, 0)
         }
         var remaining = system.answerSize
+        var devices: Set<Int32> = []
         for (index, folder) in request.folders.enumerated() {
             try checkStop()
             let index = UInt32(index)
@@ -97,10 +98,13 @@ final class HelperScan: Sendable {
                 case .refused(let outcome):
                     try answer.add(folder: index, outcome: outcome, send: send)
                 case .opened(let descriptor):
-                    guard let tree = try tree(of: descriptor, limit: remaining) else {
+                    guard let tree = try tree(of: descriptor, limit: remaining),
+                        devices.union(tree.devices).count <= FolderReadings.maximumDevices
+                    else {
                         try answer.add(folder: index, outcome: .leftOut, send: send)
                         continue
                     }
+                    devices.formUnion(tree.devices)
                     remaining -= try answer.add(folder: index, tree: tree, send: send)
                 }
             } catch let error as ScanError {

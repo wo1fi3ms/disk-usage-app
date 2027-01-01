@@ -185,6 +185,53 @@ private func ending(
     #expect(try merged(request, all.chunks).nodeCount == own.nodeCount + 500)
 }
 
+/// Onay beklenirken iptal: sonra evet gelse de hiçbir şey açılmaz
+/// Cancelled while the confirmation is pending: nothing is opened even if a yes follows
+@Test func cancellingDuringTheConfirmationOpensNothing() throws {
+    let (fixture, _, request) = try closedFolder()
+    defer { fixture.remove() }
+    let opened = Opened()
+    let connection = Mutex<HelperConnection?>(nil)
+    let check = FakeCheck {
+        connection.withLock { $0 }?.cancel()
+        return true
+    }
+    let inbox = Inbox()
+    let service = HelperService(check: check, system: system { $0.openFolder = opened.open })
+    let first = service.connection(to: inbox)
+    connection.withLock { $0 = first }
+
+    #expect(first.start(request.message, proof: Data()) == .started)
+    #expect(first.waitUntilIdle())
+    connection.withLock { $0 = nil }
+
+    #expect(opened.value == 0)
+    #expect(inbox.chunks.isEmpty)
+}
+
+/// Yardımcı firmlink'e girmez: hedefini asıl tarama başka yoldan okur
+/// The helper does not enter a firmlink: the scan itself reads its target by another path
+@Test func aFirmlinkInAClosedFolderIsNotEntered() throws {
+    let (fixture, _, request) = try closedFolder(files: 1) { fixture in
+        try fixture.directory("closed/firm")
+        try fixture.file("closed/firm/inside", size: 10)
+    }
+    defer { fixture.remove() }
+    var firmlinking = scanner()
+    firmlinking.adjustEntry = { name, entry in
+        if name == "firm" {
+            entry.bsdFlags = (entry.bsdFlags ?? 0) | UInt32(SF_FIRMLINK)
+        }
+    }
+
+    let result = try merged(
+        request, answerChunks(to: request, system: system { $0.scanner = firmlinking }))
+
+    let firm = try node("closed/firm", in: result)
+    #expect(result.flags(of: firm).isSuperset(of: [.directory, .firmlink, .readFailed]))
+    #expect(result.children(of: firm).isEmpty)
+}
+
 /// Okuma sürerken iptal: işçiler de durur, tanıtıcı kalmaz
 /// Cancelled while reading: the workers stop too and no descriptor is left
 @Test func cancellingStopsARunningReading() throws {
@@ -319,6 +366,28 @@ func noChunkIsLargerThanTheLimit(size: Int) throws {
     defer { fixture.remove() }
 
     #expect(marked(try merged(request, answerChunks(to: request, system: system()))).isEmpty)
+}
+
+/// Yoksa uygulama yanıtın tamamını geri çevirirdi
+/// Otherwise the app would refuse the whole answer
+@Test func aFolderWithTooManyMountedVolumesIsLeftOut() throws {
+    let (fixture, _, request) = try closedFolder(files: 1) { fixture in
+        for number in 0..<FolderReadings.maximumDevices {
+            try fixture.directory("closed/volume-\(number)")
+        }
+    }
+    defer { fixture.remove() }
+    var scanner = scanner()
+    scanner.adjustEntry = { name, entry in
+        if let number = Int32(name.dropFirst("volume-".count)), name.hasPrefix("volume-") {
+            entry.mountStatus = UInt32(DIR_MNTSTATUS_MNTPOINT)
+            entry.device = 1_000 + number
+        }
+    }
+
+    let chunks = answerChunks(to: request, system: system { $0.scanner = scanner })
+
+    #expect(marked(try merged(request, chunks)).isEmpty)
 }
 
 @Test func aFolderOnANetworkVolumeIsLeftOut() throws {

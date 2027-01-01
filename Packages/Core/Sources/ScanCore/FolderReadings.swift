@@ -22,7 +22,7 @@ package struct FolderReadings: Sendable {
     package static let maximumNameLength = 1_023
     /// Bağlama noktalarının getirebileceği ayrı aygıt sayısı
     /// The number of different devices that mount points may bring
-    static let maximumDevices = 64
+    package static let maximumDevices = 64
 
     struct Folder {
         let target: ClosedFolder

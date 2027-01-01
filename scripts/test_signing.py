@@ -4,6 +4,7 @@ Tests of the signing script. `security`, `codesign`, `xcrun`, `spctl` and `gh` a
 identity, keychain or network is used. The stand-in `codesign` signs ad hoc in place of the identity.
 """
 
+import hashlib
 import os
 import plistlib
 import pty
@@ -20,6 +21,11 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import code_order
+
+# macOS dışında da yüklenebilmelidir; `libc` yalnızca macOS testlerinde çağrılır
+# Must load outside macOS as well; `libc` is only called by the macOS tests
+if sys.platform == "darwin":
+    import check_attributes
 
 ROOT = Path(__file__).resolve().parent.parent
 TAG = "v1.2.3"
@@ -38,12 +44,18 @@ PRODUCT_BUNDLE_IDENTIFIER = org.example.sample
 MARKETING_VERSION = 1.2.3
 MACOSX_DEPLOYMENT_TARGET = 15.0
 """
-# Gerçek bir Developer ID imzası ad hoc imzadan çok büyüktür. Bu iç koşul imzayı büyütür ve her kod onu sağlar.
-# A real Developer ID signature is much larger than an ad hoc one. This internal requirement makes a signature
-# large, and any code satisfies it.
-LARGE_SIGNATURE = "designated => " + " or ".join(
+# Gerçek bir Developer ID imzası ad hoc imzadan çok büyüktür: yalnızca CMS için yaklaşık 18 KB ayrılır. Aşağıdaki
+# iç koşul imzaya sıfır olmayan baytlar koyar (artık bunlardan kalır), `--signature-size` de CMS yerini ayırır.
+# İkisiyle imza her mimaride 16 KB'den, yani bir sayfadan fazla büyür. Her kod bu koşulu sağlar; `codesign` daha
+# büyük bir koşulu kabul etmez.
+# A real Developer ID signature is much larger than an ad hoc one: about 18 KB are reserved for the CMS alone. The
+# internal requirement below puts bytes that are not zero into the signature (the remains come from these), and
+# `--signature-size` reserves the CMS space. Together a signature grows by more than 16 KB, more than a page, in
+# every architecture. Any code satisfies the requirement; `codesign` does not take a much larger one.
+LARGE_REQUIREMENT = "designated => " + " or ".join(
     ['!identifier "none"'] + [f'identifier "{"v" * 63}{number}"' for number in range(60)]
 )
+CMS_SIZE = "18000"
 
 # Her sahte araç çağrısını yazar; davranışı `state` klasöründeki dosyalar değiştirir
 # Every stand-in records its call; files in the `state` folder change what it does
@@ -71,7 +83,18 @@ STAND_INS = {
     "security": """
 if [ "$1" = unlock-keychain ]; then
     if is hang-unlock; then echo $$ > "$state/waiting"; read -r _ < /dev/tty; exit 1; fi
-    ! { is no-second-unlock && [ "$(grep -c unlock-keychain "$here/calls")" -gt 1 ]; } && ! is no-unlock
+    times=$(grep -c unlock-keychain "$here/calls")
+    # İkinci açılışta takılır; `swallow` ile Ctrl+C'yi yakalayıp yalnızca hata döner
+    # Hangs at the second opening; with `swallow` it catches the Ctrl+C and only returns an error
+    if [ "$times" -eq 2 ] && is hang-second-unlock; then
+        ! is swallow || trap 'exit 1' INT
+        echo $$ > "$state/waiting"; read -r _ < /dev/tty; exit 1
+    fi
+    # Yanlış parola: ikinci açılıştan başlayarak / A wrong password: from the second opening on
+    ! { is no-second-unlock && [ "$times" -gt 1 ]; } || exit 1
+    ! { is mistyped-once && [ "$times" -eq 2 ]; } || exit 1
+    ! { is mistyped-twice && [ "$times" -ge 2 ] && [ "$times" -le 3 ]; } || exit 1
+    ! is no-unlock
 elif [ "$1" = lock-keychain ]; then
     ! { is no-lock && grep -q unlock-keychain "$here/calls"; }
 elif [ "$*" = "list-keychains -d user" ]; then
@@ -97,7 +120,9 @@ done
 if [ $signing = yes ] && is no-runtime; then
     for i in "${!arguments[@]}"; do [ "${arguments[$i]}" != runtime ] || arguments[$i]=kill; done
 fi
-if [ $signing = yes ]; then arguments=(-r "$here/large-signature" "${arguments[@]}"); fi
+if [ $signing = yes ]; then
+    arguments=(-r "$here/large-requirement" --signature-size "$(cat "$here/cms-size")" "${arguments[@]}")
+fi
 if [ $signing = yes ] && is extra-rights; then arguments=(--entitlements "$here/rights.plist" "${arguments[@]}"); fi
 if [ $signing = yes ] && is tampering; then
     for item in "${arguments[@]}"; do
@@ -175,7 +200,8 @@ class SigningTests(unittest.TestCase):
         for name, body in STAND_INS.items():
             (self.tools / name).write_text(PREFIX + body)
             (self.tools / name).chmod(0o755)
-        (self.tools / "large-signature").write_text(LARGE_SIGNATURE)
+        (self.tools / "large-requirement").write_text(LARGE_REQUIREMENT)
+        (self.tools / "cms-size").write_text(CMS_SIZE)
         self.keychain = self.folder / "test.keychain-db"
         self.keychain.write_text("not a keychain")
         self.settings = self.home / ".config/release-signing/config"
@@ -232,7 +258,10 @@ class SigningTests(unittest.TestCase):
         (self.clone / "scripts").mkdir()
         (self.clone / "Config").mkdir()
         (self.clone / "Config/App.xcconfig").write_text(SETTINGS)
-        for name in ("release_info.py", "code_order.py", "sign-release.sh", "verify-release.sh", "check-signed-zip.sh"):
+        for name in (
+            "release_info.py", "code_order.py", "check_attributes.py",
+            "sign-release.sh", "verify-release.sh", "check-signed-zip.sh",
+        ):
             shutil.copy(ROOT / "scripts" / name, self.clone / "scripts" / name)
         script = self.clone / "scripts/sign-release.sh"
         text = script.read_text(encoding="utf-8")
@@ -571,9 +600,67 @@ class SigningTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 1 if message else 0, result.stdout + result.stderr)
                 self.assertIn(message, result.stderr)
 
+    def test_mistyped_password_before_the_submission_is_asked_again(self):
+        """İkinci açılış üç kez denenir; her denemeden önce zincir kilitlenir
+        The second opening is tried three times; the keychain is locked before every new try"""
+        unlock = f"security unlock-keychain {self.keychain}"
+        lock = f"security lock-keychain {self.keychain}"
+        for state, tries in (("mistyped-once", 2), ("mistyped-twice", 3)):
+            with self.case(state, state):
+                self.assertEqual(self.sign(), 0, self.output)
+                self.assertIn(f"attempt {tries} of 3", self.output)
+                calls = self.calls()
+                submitted = next(i for i, line in enumerate(calls) if "notarytool submit" in line)
+                used = [line for line in calls[:submitted] if line in (lock, unlock)]
+                # İlk kilit ve açılış imza içindir / The first lock and opening are for signing
+                self.assertEqual(used, [lock, unlock] + [lock, unlock] * tries)
+                self.assert_locked()
+        with self.case("no-second-unlock", "no-second-unlock"):
+            self.assertEqual(self.sign(), 1)
+            self.assertIn("did not open in three attempts", self.output)
+            self.assertEqual(len(self.calls("security unlock-keychain")), 4)
+            self.assertFalse(self.calls("xcrun notarytool"))
+            self.assert_locked()
+            self.assert_nothing_uploaded()
+
+    def test_control_c_at_the_second_password_ends_at_once(self):
+        def control_c(process, terminal):
+            os.write(terminal, b"\x03")
+
+        for states in (("hang-second-unlock",), ("hang-second-unlock", "swallow")):
+            with self.case(" ".join(states), *states):
+                self.assertEqual(self.sign(when_waiting=control_c), 130, self.output)
+                self.assertNotIn("Try again", self.output)
+                self.assertEqual(len(self.calls("security unlock-keychain")), 2)
+                self.assertFalse(self.calls("xcrun notarytool"))
+                self.assert_hanging_tool_stopped()
+                self.assert_locked()
+                self.assert_nothing_uploaded()
+
+    def test_checks_never_pass_without_reaching_their_end(self):
+        """macOS'un bash'i tanımsız bir değişkende, EXIT tuzağı varken, 0 ile çıkabilir
+        The bash of macOS can exit with 0 on an unset variable when there is an EXIT trap"""
+        self.assertEqual(self.sign(), 0, getattr(self, "output", ""))
+        signed, unsigned = str(self.tools / "uploaded.zip"), str(self.tools / "draft" / UNSIGNED)
+        for name, last, arguments, code in (
+            ("check-signed-zip.sh", 'echo "Signature, team', (signed, TEAM), 1),
+            ("verify-release.sh", 'echo "Same app', (signed, unsigned), 2),
+        ):
+            with self.subTest(name):
+                script = self.clone / "scripts" / name
+                text = script.read_text(encoding="utf-8")
+                self.assertEqual(text.count(f"\n{last}"), 1)
+                script.write_text(text.replace(f"\n{last}", f'\n: "$never_set"\n{last}'), encoding="utf-8")
+                result = subprocess.run(
+                    ["/bin/bash", str(script), *arguments], capture_output=True, text=True,
+                    env={**os.environ, "PATH": f"{self.tools}:{os.environ['PATH']}"},
+                )
+                self.assertIn("unbound variable", result.stderr)
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+
     def test_locks_after_every_failure(self):
         for state, message in (
-            ("no-unlock", ""), ("no-second-unlock", ""), ("no-sign", "errSecInternalComponent"), ("no-submit", "did not take"),
+            ("no-unlock", ""), ("no-sign", "errSecInternalComponent"), ("no-submit", "did not take"),
             ("invalid", "not notarized"), ("no-staple", ""), ("other-team", "expected Developer ID"),
             ("refused", "Gatekeeper refuses"), ("not-notarized", "does not see a notarized app"),
         ):
@@ -654,8 +741,9 @@ class VerifyReleaseTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         cls.addClassCleanup(folder.cleanup)
         cls.shared = Path(folder.name).resolve()
-        cls.requirement = cls.shared / "large-signature"
-        cls.requirement.write_text(LARGE_SIGNATURE)
+        requirement = cls.shared / "large-requirement"
+        requirement.write_text(LARGE_REQUIREMENT)
+        cls.large = ("-r", str(requirement), "--signature-size", CMS_SIZE)
         source = cls.shared / "helper.c"
         source.write_text('#include <stdio.h>\nint main(void) { puts("ORIGINAL"); return 0; }\n')
         run("clang", "-arch", "arm64", "-arch", "x86_64", "-o", str(cls.shared / "helper"), str(source))
@@ -714,7 +802,7 @@ class VerifyReleaseTests(unittest.TestCase):
         shutil.copytree(self.shared / "built/Sample.app", app)
         if before:
             before(app)
-        self.sign_all(app, "-r", str(self.requirement))
+        self.sign_all(app, *self.large)
         if after:
             after(app)
         (app / "Contents/CodeResources").write_text("ticket\n")
@@ -722,24 +810,166 @@ class VerifyReleaseTests(unittest.TestCase):
         self.pack(app, archive)
         return archive
 
-    def verify(self, archive, **environment):
+    def verify(self, archive, unsigned=None, **environment):
         return subprocess.run(
-            ["bash", str(ROOT / "scripts/verify-release.sh"), str(archive), str(self.unsigned)],
+            ["bash", str(ROOT / "scripts/verify-release.sh"), str(archive), str(unsigned or self.unsigned)],
             capture_output=True, text=True, env={**os.environ, **environment},
         )
+
+    def assert_result(self, result, code, message):
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        self.assertIn(message, result.stderr)
+        self.assertNotIn("Same app", result.stdout)
+
+    def assert_same(self, result):
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Same app", result.stdout)
 
     def assert_refused(self, cases):
         for name, message, changes in cases:
             with self.subTest(name):
-                result = self.verify(self.signed(**changes))
-                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-                self.assertIn(f"NOT the same: {message}", result.stderr)
-                self.assertNotIn("Same app", result.stdout)
+                self.assert_result(self.verify(self.signed(**changes)), 1, f"NOT the same: {message}")
+
+    @staticmethod
+    def architecture_sizes(path):
+        """Her mimarinin, imzasıyla birlikte boyu / The size of every architecture, its signature included"""
+        words = [line.split() for line in run("lipo", "-detailed_info", str(path)).splitlines()]
+        return [int(line[1]) for line in words if line[:1] == ["size"]]
 
     def test_large_signature_leaves_no_trace(self):
-        result = self.verify(self.signed())
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("Same app", result.stdout)
+        archive = self.signed()
+        # İmza her mimaride bir sayfadan fazla büyür / The signature grows by more than a page in every architecture
+        for item in ("Contents/MacOS/Sample", HELPER, f"{TOOL}/Contents/MacOS/Tool"):
+            small = self.architecture_sizes(self.shared / "built/Sample.app" / item)
+            large = self.architecture_sizes(self.folder / "signed/Sample.app" / item)
+            self.assertGreater(len(small), 1)
+            self.assertEqual(len(small), len(large))
+            for before, after in zip(small, large):
+                self.assertGreater(after - before, 16 * 1024, item)
+        self.assert_same(self.verify(archive))
+
+    def test_attributes_and_access_lists_are_refused(self):
+        """Arşive `ditto`'nun bunları koruyan hâliyle girerler / They get into an archive that `ditto` packs with them"""
+
+        def packed(change, name):
+            self.signed()
+            app = self.folder / "signed/Sample.app"
+            archive = self.folder / name
+            try:
+                change(app)
+                # Klasörün içi paketlenir; `--keepParent` uygulama klasörünün özniteliğini koymazdı
+                # The folder around the app is packed; `--keepParent` would leave out the attribute of the app folder
+                run("ditto", "-c", "-k", str(app.parent), str(archive))
+            finally:
+                # Erişim listesi klasörün silinmesini engellemesin / The list must not block the removal of the folder
+                run("chmod", "-R", "-N", str(app))
+            return archive
+
+        def attribute(item):
+            return lambda app: run("xattr", "-w", "org.example.extra", "x", str(app / item))
+
+        def access_list(app):
+            run("chmod", "+a", "everyone deny delete", str(app / "Contents/Resources"))
+
+        for name, change, message in (
+            ("on a file", attribute("Contents/Resources/text"), "extended attributes"),
+            ("on a folder", attribute("Contents/Resources"), "extended attributes"),
+            ("on the app", attribute(""), "extended attributes"),
+            # Satır satır okunan bir liste bunu macOS'unkilerden ayıramazdı
+            # A list read line by line could not tell this one from those of macOS
+            ("a name with a line break", lambda app: run(
+                "xattr", "-w", "com.apple.provenance\ncom.apple.quarantine", "x", str(app / "Contents/Resources/text")
+            ), "extended attributes"),
+            ("access control list", access_list, "access control lists"),
+        ):
+            with self.subTest(name):
+                archive = packed(change, "with.zip")
+                self.assert_result(self.verify(archive), 1, f"NOT the same: {message}")
+                result = self.verify(self.signed(), unsigned=archive)
+                self.assert_result(result, 1, f"NOT the same: {message}")
+
+    def test_downloaded_archive_is_accepted(self):
+        """macOS karantina özniteliğini arşivden içindekilere taşır / macOS carries the quarantine on to the contents"""
+        archive = self.signed()
+        run("xattr", "-w", "com.apple.quarantine", "0083;00000000;Safari;", str(archive))
+        unpacked = self.folder / "unpacked"
+        run("ditto", "-x", "-k", str(archive), str(unpacked))
+        self.assertIn("com.apple.quarantine", run("xattr", str(unpacked / "Sample.app/Contents/Info.plist")))
+        self.assert_same(self.verify(archive))
+
+    def test_attributes_of_links_are_listed(self):
+        """`ditto` bağın özniteliğini arşive koymaz; denetim yine de bağa bakar, hedefine değil
+        `ditto` does not put the attribute of a link into an archive; the check still looks at the link, not its target"""
+        root = self.folder / "root"
+        root.mkdir()
+        (self.folder / "outside").write_text("x")
+        (root / "link").symlink_to(self.folder / "outside")
+        run("xattr", "-w", "org.example.target", "x", str(self.folder / "outside"))
+        self.assertEqual(check_attributes.attributes_in(root), [])
+        run("xattr", "-s", "-w", "org.example.link", "x", str(root / "link"))
+        self.assertEqual(
+            check_attributes.attributes_in(root), [(str(root / "link"), b"org.example.link")]
+        )
+
+    def test_entitlements_that_differ_only_as_der_are_refused(self):
+        """İmzadaki DER'de `true` başka bir baytla yazılır; XML görünümü aynı kalır
+        `true` is written with another byte in the DER of the signature; the XML view stays the same"""
+        rights = self.folder / "rights.plist"
+        rights.write_bytes(plistlib.dumps({"com.apple.security.cs.debugger": True}))
+
+        def entitled(app):
+            # Ad hoc imzada CMS yoktur; bloğun özeti güncellenince imza geçerli kalır
+            # An ad hoc signature has no CMS; with the hash of the blob updated the signature stays valid
+            self.sign(app / HELPER, "--options", "runtime", "--entitlements", str(rights))
+            self.sign(app, "--options", "runtime")
+
+        def other_encoding(app):
+            path = app / HELPER
+            content = path.read_bytes()
+            changed, start = 0, 0
+            while (start := content.find(bytes.fromhex("fade7172"), start)) >= 0:
+                blob = content[start : start + int.from_bytes(content[start + 4 : start + 8], "big")]
+                if len(blob) < 1000 and blob.endswith(b"\x01\x01\xff"):
+                    new = blob[:-1] + b"\x01"
+                    content = content.replace(hashlib.sha256(blob).digest(), hashlib.sha256(new).digest())
+                    content = content[:start] + new + content[start + len(blob) :]
+                    changed += 1
+                start += 4
+            self.assertEqual(changed, 2)
+            path.write_bytes(content)
+            self.sign(app, "--options", "runtime")
+
+        app = self.folder / "entitled/Sample.app"
+        shutil.copytree(self.shared / "built/Sample.app", app)
+        entitled(app)
+        unsigned = self.folder / "entitled.zip"
+        self.pack(app, unsigned)
+        signed = self.folder / "signed.zip"
+        shutil.copy(unsigned, signed)
+        self.assert_same(self.verify(signed, unsigned=unsigned))
+
+        other_encoding(app)
+        self.pack(app, signed)
+        self.assert_result(
+            self.verify(signed, unsigned=unsigned), 1, "NOT the same: the entitlements differ"
+        )
+
+    def test_identifiers_that_could_be_cut_are_refused(self):
+        def identifier(value):
+            def change(app):
+                self.sign(app / HELPER, "--options", "runtime", "--identifier", value)
+                self.sign(app, "--options", "runtime", *self.large)
+
+            return change
+
+        # İlk satırı, derlemedeki kimliğin aynısıdır / The first line is the identifier of the build
+        for value in (
+            "org.example.helper\nmore", "org.example.helper\n",
+            "org.example.helper\nFormat=Mach-O thin (arm64)", "org.example helper",
+        ):
+            with self.subTest(value=value):
+                result = self.verify(self.signed(after=identifier(value)))
+                self.assert_result(result, 2, "characters that are not accepted")
 
     @staticmethod
     def change_byte(path):
@@ -773,14 +1003,14 @@ class VerifyReleaseTests(unittest.TestCase):
             # İçteki değişince dıştakiler yeniden imzalanır / The outer code is signed again after an inner change
             def change(app):
                 self.sign(app / item, *options)
-                self.sign(app, "--options", "runtime", "-r", str(self.requirement))
+                self.sign(app, "--options", "runtime", *self.large)
 
             return {"after": change}
 
         def one_architecture(*options):
             def change(app):
                 self.sign_one_architecture(app / HELPER, *options)
-                self.sign(app, "--options", "runtime", "-r", str(self.requirement))
+                self.sign(app, "--options", "runtime", *self.large)
 
             return {"after": change}
 
@@ -831,22 +1061,27 @@ class VerifyReleaseTests(unittest.TestCase):
              {"after": lambda app: self.sign_one_architecture(app / HELPER)}),
         ))
 
+    def tool(self, name, body):
+        """Sistem aracının önüne geçen bir sahtesi / A stand-in ahead of the system tool"""
+        path = self.folder / name
+        path.write_text(f"#!/bin/bash\n{body}\n")
+        path.chmod(0o755)
+        return f"{self.folder}:{os.environ['PATH']}"
+
     def test_failing_step_never_passes(self):
-        """Aracın her adımı bozulabilir; hiçbiri başarıyla bitmez
-        Any step of the tool may fail; none of them ends in success"""
+        """Aracın her adımı bozulabilir; hiçbiri başarıyla ya da "aynı değil" kararıyla bitmez
+        Any step of the tool may fail; none of them ends in success or in the verdict "not the same\""""
         archive = self.signed()
-        tool = self.folder / "codesign"
-        tool.write_text(
-            "#!/bin/bash\n"
+        path = self.tool(
+            "codesign",
             'for argument; do [ "$argument" != "$BROKEN" ] || exit 1; '
             '[ "$argument" != "$SKIPPED" ] || exit 0; done\n'
-            'exec /usr/bin/codesign "$@"\n'
+            'exec /usr/bin/codesign "$@"',
         )
-        tool.chmod(0o755)
-        path = f"{self.folder}:{os.environ['PATH']}"
         for broken, skipped, code, message in (
             ("--display", "", 2, "no signature details"),
             ("--entitlements", "", 2, "the entitlements of"),
+            ("--der", "", 2, "the entitlements of"),
             ("--remove-signature", "", 2, "could not be removed"),
             ("", "--remove-signature", 2, "could not be signed again"),
             ("--sign", "", 2, "could not be signed again"),
@@ -854,11 +1089,38 @@ class VerifyReleaseTests(unittest.TestCase):
         ):
             with self.subTest(broken=broken, skipped=skipped):
                 result = self.verify(archive, PATH=path, BROKEN=broken, SKIPPED=skipped)
-                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
-                self.assertIn(message, result.stderr)
-                self.assertNotIn("Same app", result.stdout)
-        result = self.verify(self.folder / "missing.zip")
-        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assert_result(result, code, message)
+        (self.folder / "codesign").unlink()
+        self.assert_result(self.verify(self.folder / "missing.zip"), 2, "could not be unpacked")
+
+        # `diff` 2 ile çıkarsa bu bir karar değildir / An exit code 2 of `diff` is not a verdict
+        with self.subTest("diff fails"):
+            self.assert_result(self.verify(archive, PATH=self.tool("diff", "exit 2")), 2, "diff failed")
+            (self.folder / "diff").unlink()
+        # Kimsenin karşılamadığı bir hata da karar sayılmaz / Nor is an error that nothing handles
+        with self.subTest("unhandled error"):
+            self.assert_result(self.verify(archive, PATH=self.tool("sed", "exit 1")), 2, "")
+            (self.folder / "sed").unlink()
+
+    def test_signals_keep_their_code(self):
+        archive = self.signed()
+        waiting = self.folder / "waiting"
+        path = self.tool("codesign", f"echo > '{waiting}'\nexec sleep {LIMIT}")
+        for number, code in ((signal.SIGINT, 130), (signal.SIGTERM, 143), (signal.SIGHUP, 129)):
+            with self.subTest(signal=number.name):
+                waiting.unlink(missing_ok=True)
+                process = subprocess.Popen(
+                    ["bash", str(ROOT / "scripts/verify-release.sh"), str(archive), str(self.unsigned)],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                    env={**os.environ, "PATH": path},
+                    # Arka planda koşan testin "yok say" ayarı geçmesin / The ignored signals of the tests do not pass on
+                    preexec_fn=lambda: [signal.signal(n, signal.SIG_DFL) for n in (signal.SIGINT, signal.SIGHUP)],
+                )
+                deadline = time.monotonic() + LIMIT
+                while not waiting.exists() and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                os.killpg(process.pid, number)
+                self.assertEqual(process.wait(timeout=LIMIT), code)
 
 
 if __name__ == "__main__":

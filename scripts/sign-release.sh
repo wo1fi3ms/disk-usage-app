@@ -283,7 +283,16 @@ scripts/verify-release.sh "$work/submission.zip" "$archive"
 
 step "Notarization"
 echo "macOS asks for the keychain password again."
-open_keychain
+# Yanlış yazılan tek bir parola, atılan imzayı ve karşılaştırmayı boşa çıkarmasın; Ctrl+C hemen bitirir
+# One mistyped password must not throw away the signing and the comparison; Ctrl+C ends it at once
+attempt=1
+until open_keychain; do
+    lock_keychain
+    stop_on_signals
+    [ "$attempt" -lt 3 ] || fail "the keychain did not open in three attempts; nothing was sent to Apple"
+    attempt=$((attempt + 1))
+    echo "The keychain did not open. Try again, attempt $attempt of 3."
+done
 submitted=0
 run_waiting xcrun notarytool submit "$work/submission.zip" --output-format json \
     --keychain-profile "$notary_profile" --keychain "$keychain" > "$work/submission.json" || submitted=$?

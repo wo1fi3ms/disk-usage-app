@@ -55,7 +55,7 @@ The script works on copies, in this order:
 
 It exits with 0 if both hold the same app, 1 if they do not and 2 if they could not be compared.
 
-The comparison was tested with ad hoc signatures made large on purpose, also on a copy of the unsigned build of `v0.1.0-rc.1`. The signed app of that tag was refused by the earlier script; the fixed one has not yet been run on a file signed with a Developer ID.
+The comparison was tested with ad hoc signatures made large on purpose. The maintainer also signed a copy of the unsigned build of `v0.1.0-rc.1` with the Developer ID (secure timestamp, not notarized): the earlier script refused it as it did the release candidate, the fixed script accepts it, and refuses it with one byte changed. The fixed script has not yet been run on a notarized and stapled app.
 
 ## What you cannot verify
 

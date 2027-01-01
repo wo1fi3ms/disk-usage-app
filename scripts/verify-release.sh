@@ -17,10 +17,13 @@
 set -euo pipefail
 
 [ $# -eq 2 ] || { echo "usage: $0 <signed zip> <unsigned zip>" >&2; exit 2; }
-scripts=$(cd "$(dirname "$0")" && pwd)
-work=$(mktemp -d)
-finished=no
 verdict=no
+fail() { verdict=yes; echo "NOT the same: $1" >&2; exit 1; }
+broken() { echo "Could not compare the archives: $1" >&2; exit 2; }
+# Tuzak kurulmadan önceki hatalar da 2 ile biter / Errors before the trap is set end in 2 as well
+scripts=$(cd "$(dirname "$0")" && pwd) || broken "the folder of this script could not be found"
+work=$(mktemp -d) || broken "no temporary folder could be made"
+finished=no
 # 1 yalnızca "aynı değil" kararıdır; yarıda kalan her koşu 2 olur, sinyaller kendi kodunu korur. macOS'un bash'i,
 # EXIT tuzağı varken tanımsız bir değişkende 0 ile de çıkabilir.
 # 1 is only the verdict "not the same"; every other run that stops early ends in 2, and signals keep their own
@@ -33,9 +36,11 @@ cleanup() {
             *) status=2 ;;
         esac
     fi
-    # Arşivden gelen bir erişim listesi silmeyi engelleyebilir. `chmod -R` bağları izlerdi.
-    # An access control list from an archive can stop the removal. `chmod -R` would follow links.
-    find "$work" ! -type l -acl -exec chmod -N {} \; 2> /dev/null || true
+    # Arşivden gelen bir erişim listesi silmeyi engelleyebilir. Her klasörün içindekiler, `find` onlara bakmadan
+    # önce temizlenir, çünkü kendini gizleyen bir listeye bakılamaz. `chmod -h` bağ izlemez; `chmod -R` izlerdi.
+    # An access control list from an archive can stop the removal. What is in a folder is cleared before `find`
+    # looks at it, because a list that hides itself cannot be looked at. `chmod -h` follows no link; `-R` would.
+    find "$work" -type d -exec sh -c 'chmod -h -N "$1"/* "$1"/.[!.]* "$1"/..?*' sh {} \; 2> /dev/null || true
     rm -rf "$work" || true
     exit "$status"
 }
@@ -43,8 +48,6 @@ trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-fail() { verdict=yes; echo "NOT the same: $1" >&2; exit 1; }
-broken() { echo "Could not compare the archives: $1" >&2; exit 2; }
 
 ditto -x -k "$1" "$work/signed" || broken "the signed archive could not be unpacked"
 ditto -x -k "$2" "$work/unsigned" || broken "the unsigned archive could not be unpacked"
@@ -58,6 +61,10 @@ found=$(python3 "$scripts/check_attributes.py" "$work/signed" "$work/unsigned") 
 [ -z "$found" ] || fail "extended attributes, which an archive of a release does not have: $found"
 found=$(cd "$work" && find signed unsigned -acl) || broken "the access control lists could not be listed"
 [ -z "$found" ] || fail "access control lists, which an archive of a release does not have: $found"
+# Okunmasını da yasaklayan bir listeyi `find -acl` göremez; öyle bir öğede `stat` hata verir
+# `find -acl` cannot see a list that also forbids reading it; `stat` fails on such an item
+(cd "$work" && find signed unsigned -exec stat -f '' {} + > /dev/null) ||
+    broken "an item cannot be examined; an access control list may be hiding"
 
 # İmzayla birlikte silinecek olanlar önce yazılır: kimlik, bayraklar, yetkiler. `codesign --display` evrensel bir
 # dosyada tek mimariyi gösterir, bu yüzden her mimari ayrı sorulur. `identifier` yeni imza için kalır.
@@ -107,7 +114,7 @@ note() {
 }
 
 normalise() {
-    local folder=$1 app item output identifier
+    local folder=$1 app item output identifier result
     app=$(find "$folder" -mindepth 1 -maxdepth 1)
     [ -d "$app" ] && [ "${app%.app}" != "$app" ] || fail "each archive must hold one app and nothing else"
     python3 "$scripts/code_order.py" "$app" > "$folder.order" || broken "the code in the app could not be listed"
@@ -118,9 +125,18 @@ normalise() {
     # dosyaları da sessizce atar. Bunları ve imzasız kodu sıkı denetim reddeder; bu yüzden her şeyden önce yapılır.
     # Removing a signature also drops, in silence, data appended after it, bytes between the architectures and
     # files put into `_CodeSignature`. The strict check refuses those, and unsigned code, so it comes first.
+    # Başarısız denetimi `codesign` 1 ile bildirir; yalnızca bu bir karardır. Bilmediği bir seçenek de 1 döndürür.
+    # `codesign` reports a failed check with 1; only that is a verdict. An option it does not know gives 1 as well.
     while IFS= read -r -d '' item; do
-        output=$(codesign --verify --strict "$item" 2>&1) ||
-            fail "code without a valid signature: ${item#"$work/"}: $output"
+        result=0
+        output=$(codesign --verify --strict "$item" 2>&1) || result=$?
+        case "$result:$output" in
+            0:*) ;;
+            1:"codesign: unrecognized option"* | 1:"invalid strict option"*)
+                broken "codesign does not know how it was asked: $output" ;;
+            1:*) fail "code without a valid signature: ${item#"$work/"}: $output" ;;
+            *) broken "${item#"$work/"} could not be checked (codesign ended with $result): $output" ;;
+        esac
     done < "$folder.order"
     # Yeni imza eskisinin üzerine yazılmaz: büyük bir imzadan küçüğün sonunda artık kalır
     # The new signature is not written over the old one: a large one leaves remains at the end of a smaller one

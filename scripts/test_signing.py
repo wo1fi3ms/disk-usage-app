@@ -888,6 +888,57 @@ class VerifyReleaseTests(unittest.TestCase):
                 result = self.verify(self.signed(), unsigned=archive)
                 self.assert_result(result, 1, f"NOT the same: {message}")
 
+    def after_unpacking(self, item, entry):
+        """`ditto` açtıktan sonra imzalı kopyadaki bir öğeye erişim listesi koyar. `ditto` kendini gizleyen bir
+        listeyi paketleyemez; elle yapılmış bir arşiv yine de taşıyabilir.
+        Puts an access control list on an item of the signed copy after `ditto` has unpacked it. `ditto` cannot
+        pack a list that hides itself; an archive made by hand could still carry one."""
+        return self.tool(
+            "ditto",
+            '/usr/bin/ditto "$@" || exit\n'
+            f'case "$4" in */signed) chmod +a "{entry}" "$4/Sample.app/{item}" ;; esac',
+        )
+
+    def test_hidden_access_lists_are_refused(self):
+        """`find -acl` bunları görmez / `find -acl` does not see these"""
+        archive = self.signed()
+        # Yeniden imzalanan ve silinen dosyalar listeyle birlikte giderdi
+        # A file that is signed again or removed would take its list with it
+        for item in (HELPER, "Contents/CodeResources", "Contents/Resources/text"):
+            with self.subTest(item):
+                path = self.after_unpacking(item, "everyone deny readsecurity")
+                self.assert_result(self.verify(archive, PATH=path), 2, "cannot be examined")
+
+    def test_access_lists_leave_nothing_behind(self):
+        own = self.folder / "own"
+        own.mkdir()
+        # macOS'un `mktemp -d`'si TMPDIR'e bakmaz / `mktemp -d` of macOS does not look at TMPDIR
+        path = self.tool("mktemp", f'exec /usr/bin/mktemp -d "{own}/tmp.XXXXXXXX"')
+
+        def check(archive, code, message):
+            try:
+                self.assert_result(self.verify(archive, PATH=path), code, message)
+                self.assertEqual(list(own.iterdir()), [])
+            finally:
+                # Kalan bir liste testin kendi temizliğini de engellerdi / A list left over would stop the test's own
+                run("chmod", "-R", "-N", str(own))
+
+        archive = self.signed()
+        app = self.folder / "signed/Sample.app"
+        locked = self.folder / "locked.zip"
+        try:
+            for item in ("Contents/Resources/text", "Contents/Resources", "Contents"):
+                run("chmod", "+a", "everyone deny delete", str(app / item))
+            run("ditto", "-c", "-k", "--keepParent", str(app), str(locked))
+        finally:
+            run("chmod", "-R", "-N", str(app))
+        with self.subTest("from an archive"):
+            check(locked, 1, "NOT the same: access control lists")
+        for item in ("Contents/Resources/text", "Contents/Resources"):
+            with self.subTest("hidden", item=item):
+                self.after_unpacking(item, "everyone deny delete,readsecurity")
+                check(archive, 2, "Could not compare")
+
     def test_downloaded_archive_is_accepted(self):
         """macOS karantina özniteliğini arşivden içindekilere taşır / macOS carries the quarantine on to the contents"""
         archive = self.signed()
@@ -1078,29 +1129,50 @@ class VerifyReleaseTests(unittest.TestCase):
             '[ "$argument" != "$SKIPPED" ] || exit 0; done\n'
             'exec /usr/bin/codesign "$@"',
         )
-        for broken, skipped, code, message in (
-            ("--display", "", 2, "no signature details"),
-            ("--entitlements", "", 2, "the entitlements of"),
-            ("--der", "", 2, "the entitlements of"),
-            ("--remove-signature", "", 2, "could not be removed"),
-            ("", "--remove-signature", 2, "could not be signed again"),
-            ("--sign", "", 2, "could not be signed again"),
-            ("--verify", "", 1, "without a valid signature"),
+        for broken, skipped, message in (
+            ("--display", "", "no signature details"),
+            ("--entitlements", "", "the entitlements of"),
+            ("--der", "", "the entitlements of"),
+            ("--remove-signature", "", "could not be removed"),
+            ("", "--remove-signature", "could not be signed again"),
+            ("--sign", "", "could not be signed again"),
         ):
             with self.subTest(broken=broken, skipped=skipped):
                 result = self.verify(archive, PATH=path, BROKEN=broken, SKIPPED=skipped)
-                self.assert_result(result, code, message)
+                self.assert_result(result, 2, message)
+        # Yalnızca başarısız bir denetim karardır / Only a failed check is a verdict
+        path = self.tool(
+            "codesign",
+            'if [ "$1" = --verify ]; then echo "$SAYS" >&2; [ "$ENDS" != killed ] || kill -KILL $$; exit "$ENDS"; fi\n'
+            'exec /usr/bin/codesign "$@"',
+        )
+        refused, unchecked = "NOT the same: code without a valid signature", "could not be checked"
+        for name, ends, says, code, message in (
+            ("failed check", "1", "a sealed resource is missing or invalid", 1, refused),
+            ("usage", "2", "Usage: codesign", 2, unchecked),
+            ("unknown option", "1", "codesign: unrecognized option `--strict'", 2, "does not know"),
+            ("unknown value", "1", "invalid strict option - x", 2, "does not know"),
+            ("tool missing", "127", "codesign: command not found", 2, unchecked),
+            ("killed", "killed", "", 2, unchecked),
+        ):
+            with self.subTest(name):
+                self.assert_result(self.verify(archive, PATH=path, ENDS=ends, SAYS=says), code, message)
         (self.folder / "codesign").unlink()
         self.assert_result(self.verify(self.folder / "missing.zip"), 2, "could not be unpacked")
 
-        # `diff` 2 ile çıkarsa bu bir karar değildir / An exit code 2 of `diff` is not a verdict
-        with self.subTest("diff fails"):
-            self.assert_result(self.verify(archive, PATH=self.tool("diff", "exit 2")), 2, "diff failed")
-            (self.folder / "diff").unlink()
-        # Kimsenin karşılamadığı bir hata da karar sayılmaz / Nor is an error that nothing handles
-        with self.subTest("unhandled error"):
-            self.assert_result(self.verify(archive, PATH=self.tool("sed", "exit 1")), 2, "")
-            (self.folder / "sed").unlink()
+        # `diff` 2 ile çıkarsa bu bir karar değildir; kimsenin karşılamadığı bir hata da sayılmaz
+        # An exit code 2 of `diff` is not a verdict; nor is an error that nothing handles
+        for name, body, message in (
+            ("mktemp", "exit 1", "no temporary folder"),
+            ("diff", "exit 2", "diff failed"),
+            ("sed", "exit 1", ""),
+        ):
+            with self.subTest(name):
+                try:
+                    self.assert_result(self.verify(archive, PATH=self.tool(name, body)), 2, message)
+                finally:
+                    # Sonraki durumu etkilemesin / It must not reach into the next case
+                    (self.folder / name).unlink()
 
     def test_signals_keep_their_code(self):
         archive = self.signed()

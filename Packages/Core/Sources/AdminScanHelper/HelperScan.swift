@@ -4,6 +4,7 @@ import Dispatch
 import Foundation
 import ScanCore
 import Synchronization
+import VolumeInfo
 
 /// Yardımcıdaki tek bir tarama. Klasörler sırayla okunur; her biri okunup gönderildikten sonra
 /// bırakılır, böylece bellekte en çok bir klasörün ağacı ve yoldaki birkaç dilim durur.
@@ -17,10 +18,12 @@ final class HelperScan: Sendable {
 
     private struct State {
         var isStopped = false
+        var opening: FolderOpening?
         var reading: FolderReading?
     }
 
     private let request: ParsedRequest
+    private let message: Data
     private let proof: Data
     private let check: any AdministratorCheck
     private let system: HelperSystem
@@ -34,10 +37,12 @@ final class HelperScan: Sendable {
     private let left = DispatchSemaphore(value: 0)
 
     init(
-        request: ParsedRequest, proof: Data, check: any AdministratorCheck, system: HelperSystem,
+        request: ParsedRequest, message: Data, proof: Data, check: any AdministratorCheck,
+        system: HelperSystem,
         receiver: any AnswerReceiver
     ) {
         self.request = request
+        self.message = message
         self.proof = proof
         self.check = check
         self.system = system
@@ -48,10 +53,11 @@ final class HelperScan: Sendable {
     }
 
     func cancel() {
-        let reading = state.withLock { state in
+        let (opening, reading) = state.withLock { state in
             state.isStopped = true
-            return state.reading
+            return (state.opening, state.reading)
         }
+        opening?.giveUp()
         reading?.cancel()
         window.signal()
     }
@@ -73,7 +79,8 @@ final class HelperScan: Sendable {
             let (ending, code) = try read(into: &answer)
             try answer.end(ending, code: code, send: send)
         } catch {
-            // Yalnızca `Stopped`; söylenecek kimse kalmadı / Only `Stopped`; no one is left to tell
+            // Yalnızca `Stopped`: iptal eden bilir, yanıt vermeyene `send` söylemiştir
+            // Only `Stopped`: whoever cancelled knows, and `send` has told a side that is silent
         }
     }
 
@@ -85,7 +92,10 @@ final class HelperScan: Sendable {
         guard system.rulesAreInEffect() else {
             return (.notPrepared, 0)
         }
-        guard check.isConfirmed(proof) else {
+        // İptal edilmiş bir tarama için pencere açılmaz / No dialog for a cancelled scan
+        try checkStop()
+        let isConfirmed = check.isConfirmed(proof, for: message) { [self] in isStopped }
+        guard isConfirmed else {
             return (.notAuthorized, 0)
         }
         var remaining = system.answerSize
@@ -95,6 +105,7 @@ final class HelperScan: Sendable {
             let index = UInt32(index)
             do {
                 switch try open(folder) {
+                case .failed(let code): return (.failed, code)
                 case .refused(let outcome):
                     try answer.add(folder: index, outcome: outcome, send: send)
                 case .opened(let descriptor):
@@ -111,6 +122,8 @@ final class HelperScan: Sendable {
                 switch error {
                 case .systemFailure(let code): return (.failed, code)
                 case .downloadPolicyNotInEffect: return (.notPrepared, 0)
+                // Yanıt vermeyen çok sayıda sistem çağrısı / Many system calls that do not answer
+                case .tooManyStuckWorkers: return (.failed, EBUSY)
                 default: return (.failed, 0)
                 }
             }
@@ -118,33 +131,56 @@ final class HelperScan: Sendable {
         return (.complete, 0)
     }
 
-    private enum Opened {
-        case opened(Int32)
-        case refused(FolderOutcome)
+    /// İptal, açılmayı bekleyen taramayı da uyandırır
+    /// Cancelling also wakes a scan that waits for a folder to open
+    private func open(_ folder: ParsedRequest.Folder) throws -> FolderOpening.Outcome {
+        guard !system.leadsToTheNetwork(folder.path) else {
+            return .refused(.leftOut)
+        }
+        let stuck = system.scanner.stuckWorkers
+        guard !stuck.isOverLimit else {
+            throw ScanError.tooManyStuckWorkers
+        }
+        let opening = FolderOpening(stuck: stuck) { [system] in Self.open(folder, system: system) }
+        let isStopped = state.withLock { state in
+            state.opening = opening
+            return state.isStopped
+        }
+        defer { state.withLock { $0.opening = nil } }
+        if isStopped {
+            opening.giveUp()
+        }
+        guard let outcome = opening.wait() else {
+            throw Stopped()
+        }
+        return outcome
     }
 
     /// Açar ve açık tanıtıcının istenen klasör olduğunu denetler
     /// Opens, and checks on the open descriptor that it is the folder that was asked for
-    private func open(_ folder: ParsedRequest.Folder) throws(ScanError) -> Opened {
+    private static func open(
+        _ folder: ParsedRequest.Folder, system: HelperSystem
+    ) -> FolderOpening.Outcome {
         let descriptor = system.openFolder(folder.path)
         guard descriptor >= 0 else {
             switch -descriptor {
             case EACCES: return .refused(.permissionDenied)
             case EPERM: return .refused(.privacyDenied)
-            case EMFILE, ENFILE, ENOMEM: throw .systemFailure(code: -descriptor)
+            case EMFILE, ENFILE, ENOMEM: return .failed(code: -descriptor)
             default: return .refused(.changed)
             }
-        }
-        var status = stat()
-        guard fstat(descriptor, &status) == 0, status.st_dev == folder.device,
-            status.st_ino == folder.inode, status.st_mode & S_IFMT == S_IFDIR
-        else {
-            close(descriptor)
-            return .refused(.changed)
         }
         guard system.isLocal(descriptor) else {
             close(descriptor)
             return .refused(.leftOut)
+        }
+        var status = stat()
+        guard fstat(descriptor, &status) == 0, status.st_dev == folder.device,
+            status.st_ino == folder.inode, status.st_mode & S_IFMT == S_IFDIR,
+            folder.volumeID == nil || folder.volumeID == Volumes.id(ofOpenFolder: descriptor)
+        else {
+            close(descriptor)
+            return .refused(.changed)
         }
         return .opened(descriptor)
     }
@@ -175,20 +211,26 @@ final class HelperScan: Sendable {
     }
 
     private func checkStop() throws {
-        if state.withLock({ $0.isStopped }) {
+        if isStopped {
             throw Stopped()
         }
     }
+
+    private var isStopped: Bool { state.withLock { $0.isStopped } }
 
     /// Yolda fazla dilim varsa bekler / Waits while too many chunks are on their way
     private func send(_ chunk: Data) throws {
         let arrived = window.wait(timeout: .now() + .seconds(system.patienceInSeconds))
         try checkStop()
         guard arrived == .success else {
+            receiver.didGiveUp()
             throw Stopped()
         }
         let acknowledgement = Acknowledgement(window)
-        receiver.receive(chunk) { acknowledgement.give() }
+        // Bu iş parçacığı bütün yanıt boyunca yaşar / This thread lives as long as the whole answer
+        autoreleasepool {
+            receiver.receive(chunk) { acknowledgement.give() }
+        }
     }
 }
 

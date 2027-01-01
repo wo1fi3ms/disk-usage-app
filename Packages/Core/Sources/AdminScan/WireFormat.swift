@@ -5,7 +5,7 @@ import ScanCore
 /// art arda yazılır; doldurma baytı yoktur, yani yazanın belleğinden bir şey sızmaz.
 ///
 /// İstek: sürüm (4), tarama numarası (8), klasör sayısı (4), sonra her klasör için aygıt (4), inode
-/// (8), yol uzunluğu (2) ve yol.
+/// (8), birim UUID'si (16, bilinmiyorsa sıfır), yol uzunluğu (2) ve yol.
 /// Yanıt dilimi: sürüm (4), tarama numarası (8), sıra (4), sonra en az bir kayıt. Kayıt dilimler
 /// arasında bölünmez.
 ///
@@ -14,7 +14,7 @@ import ScanCore
 /// memory leaks.
 ///
 /// Request: version (4), scan number (8), folder count (4), then for each folder device (4), inode
-/// (8), path length (2) and the path.
+/// (8), volume UUID (16, zero if unknown), path length (2) and the path.
 /// Answer chunk: version (4), scan number (8), sequence (4), then at least one record. A record is
 /// not split between chunks.
 public enum AdminScanFormat {
@@ -87,6 +87,10 @@ package struct MessageWriter {
         bytes.append(contentsOf: value)
     }
 
+    package mutating func add(_ volumeID: UUID?) {
+        withUnsafeBytes(of: volumeID?.uuid ?? UUID_NULL) { bytes.append(contentsOf: $0) }
+    }
+
     package mutating func removeAll() {
         bytes.removeAll(keepingCapacity: true)
     }
@@ -111,6 +115,11 @@ package struct MessageReader {
     ) throws(EndOfMessage) -> Value {
         let value = try read(MemoryLayout<Value>.size).loadUnaligned(as: Value.self)
         return Value(littleEndian: value)
+    }
+
+    package mutating func readVolumeID() throws(EndOfMessage) -> UUID? {
+        let id = UUID(uuid: try read(16).loadUnaligned(as: uuid_t.self))
+        return id == UUID(uuid: UUID_NULL) ? nil : id
     }
 
     package mutating func read(_ count: Int) throws(EndOfMessage) -> UnsafeRawBufferPointer {

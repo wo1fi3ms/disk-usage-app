@@ -75,3 +75,19 @@ private func service(home: String) -> SystemTrashService {
     }
     #expect(try verdict("plain/file", in: result, of: result) == .allowed)
 }
+
+/// Yardımcının mantığı klasörleri kirasız, yoluyla açar; uygulamaya girmemelidir
+/// The logic of the helper opens folders by path and without a lease; it must stay out of the app
+@Test func theAppDoesNotImportTheHelper() throws {
+    let repository = URL(filePath: #filePath).appending(path: "../../../../..").standardized
+    let app = repository.appending(path: "App")
+    let files = try #require(
+        FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil))
+    var count = 0
+    for case let file as URL in files where file.pathExtension == "swift" {
+        count += 1
+        let text = try String(contentsOf: file, encoding: .utf8)
+        #expect(!text.contains("import AdminScanHelper"), "\(file.lastPathComponent)")
+    }
+    #expect(count > 0)
+}

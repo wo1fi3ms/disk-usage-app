@@ -33,6 +33,7 @@ public struct AdminScanRequest: Sendable {
             }
             writer.add(folder.device)
             writer.add(folder.inode)
+            writer.add(folder.volumeID)
             writer.add(UInt16(folder.path.count))
             writer.add(folder.path)
             fitting.append(folder)
@@ -55,7 +56,7 @@ public struct AdminScanRequest: Sendable {
     public var folderCount: Int { folders.count }
 
     private static let headerSize = 16
-    private static let entrySize = 14
+    private static let entrySize = 30
 }
 
 /// Yardımcının okuduğu istek. Gönderene güvenilmez: yollar mutlak ve sade, sırası artan, yani tekrar
@@ -63,11 +64,19 @@ public struct AdminScanRequest: Sendable {
 ///
 /// The request as the helper reads it. The sender is not trusted: the paths are absolute and
 /// plain, and in rising order, hence without repeats and not inside one another.
+/// Yardımcı, bir klasörün kullanıcıya gerçekten kapalı olup olmadığını bilemez: onay, istekteki
+/// bütün klasörleri kapsar.
+///
+/// The helper cannot tell whether a folder really is closed to the user: the confirmation covers
+/// every folder in the request.
 package struct ParsedRequest: Sendable {
     package struct Folder: Sendable, Equatable {
         package let path: [UInt8]
         package let device: Int32
         package let inode: UInt64
+        /// Başka bir disk aynı aygıt numarasını ve inode'u taşıyabilir; bilinmiyorsa `nil`
+        /// Another disk can have the same device number and inode; `nil` if not known
+        package let volumeID: UUID?
     }
 
     package enum Failure: Error, Equatable {
@@ -111,6 +120,7 @@ package struct ParsedRequest: Sendable {
             for _ in 0..<count {
                 let device = try reader.read(Int32.self)
                 let inode = try reader.read(UInt64.self)
+                let volumeID = try reader.readVolumeID()
                 let length = Int(try reader.read(UInt16.self))
                 let path = Array(try reader.read(length))
                 guard isPlainPath(path),
@@ -119,7 +129,8 @@ package struct ParsedRequest: Sendable {
                 else {
                     throw Failure.malformed
                 }
-                folders.append(Folder(path: path, device: device, inode: inode))
+                folders.append(
+                    Folder(path: path, device: device, inode: inode, volumeID: volumeID))
             }
             guard reader.isAtEnd else {
                 throw Failure.malformed

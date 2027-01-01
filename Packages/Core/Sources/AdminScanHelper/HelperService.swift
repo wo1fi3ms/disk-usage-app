@@ -6,10 +6,22 @@ import Synchronization
 /// Says before every scan, and before the first folder is opened, whether an administrator agreed
 public protocol AdministratorCheck: Sendable {
     /// Her tarama için bir kez, taramanın kendi iş parçacığında sorulur; bekleyebilir.
-    /// `proof` uygulamanın gönderdiği bayttır ve güvenilmez.
-    /// Asked once for every scan, on the thread of that scan; it may wait. `proof` is what the app
-    /// sent and is not to be trusted.
-    func isConfirmed(_ proof: Data) -> Bool
+    ///
+    /// `proof` uygulamanın gönderdiği bayttır ve güvenilmez. `request` denetlenmiş isteğin bütünü:
+    /// rastgele tarama numarası ve klasörler. Onay bu istek için verilmiş olmalı ve bir kez
+    /// kullanılmalıdır. Tarama bu arada iptal edilirse `isWithdrawn` doğru olur; o zaman soru
+    /// kaldırılıp dönülmelidir, çünkü dönene kadar yeni tarama başlayamaz.
+    ///
+    /// Asked once for every scan, on the thread of that scan; it may wait.
+    ///
+    /// `proof` is what the app sent and is not to be trusted. `request` is the whole request, which
+    /// has been checked: the random scan number and the folders. The confirmation has to be for
+    /// this request and to be used once. `isWithdrawn` turns true if the scan is cancelled
+    /// meanwhile; then the question has to be taken back and the call has to return, since no new
+    /// scan can start before it does.
+    func isConfirmed(
+        _ proof: Data, for request: Data, isWithdrawn: @escaping @Sendable () -> Bool
+    ) -> Bool
 }
 
 /// Bağlantının öteki ucu / The other end of the connection
@@ -18,6 +30,12 @@ public protocol AnswerReceiver: Sendable {
     /// `done` has to be called once the chunk has been dealt with; the reading waits when too many
     /// are outstanding.
     func receive(_ chunk: Data, done: @escaping @Sendable () -> Void)
+
+    /// Uzun süre hiçbir dilimin karşılığı gelmedi ve tarama bıraktı. Artık bir şey gelmeyecek;
+    /// uygulama beklemesin diye bağlantı kesilmelidir.
+    /// No chunk was acknowledged for a long time and the scan gave up. Nothing more will come; the
+    /// connection has to be ended so that the app does not wait.
+    func didGiveUp()
 }
 
 /// `start` çağrısının yanıtı / The reply to `start`
@@ -29,6 +47,9 @@ public enum StartReply: UInt8, Sendable {
     case busy = 1
     case otherVersion = 2
     case malformedRequest = 3
+    /// Bağlantı bitmiş sayılıyor (`HelperConnection.invalidate`)
+    /// The connection counts as ended (`HelperConnection.invalidate`)
+    case connectionEnded = 4
 }
 
 /// Yardımcı sürecin bütün mantığı; süreçte bir tanedir. Dışarıya açık olan yalnızca sürüm, başlat
@@ -89,7 +110,8 @@ public final class HelperService: Sendable {
             return (.malformedRequest, nil)
         }
         let scan = HelperScan(
-            request: request, proof: proof, check: check, system: system, receiver: receiver)
+            request: request, message: message, proof: proof, check: check, system: system,
+            receiver: receiver)
         let isFirst = running.withLock { running in
             guard running == nil else {
                 return false
@@ -114,12 +136,12 @@ public final class HelperService: Sendable {
     }
 }
 
-/// Bir uygulamayla bağlantı. Bağlantı koparsa sahibi `cancel` çağırmalıdır.
-/// A connection with one app. Whoever owns it has to call `cancel` when the connection is lost.
+/// Bir uygulamayla bağlantı. Bağlantı koparsa sahibi `invalidate` çağırmalıdır.
+/// A connection with one app. Whoever owns it has to call `invalidate` when the connection is lost.
 public final class HelperConnection: Sendable {
     private let service: HelperService
     private let receiver: any AnswerReceiver
-    private let scan = Mutex<HelperScan?>(nil)
+    private let state = Mutex<(scan: HelperScan?, hasEnded: Bool)>((nil, false))
 
     fileprivate init(service: HelperService, receiver: any AnswerReceiver) {
         self.service = service
@@ -128,10 +150,13 @@ public final class HelperConnection: Sendable {
 
     /// Hemen döner / Returns at once
     public func start(_ request: Data, proof: Data) -> StartReply {
-        scan.withLock { current in
+        state.withLock { state in
+            guard !state.hasEnded else {
+                return .connectionEnded
+            }
             let (reply, scan) = service.start(request, proof: proof, receiver: receiver)
             if let scan {
-                current = scan
+                state.scan = scan
             }
             return reply
         }
@@ -142,11 +167,18 @@ public final class HelperConnection: Sendable {
     /// Stops the scan of this connection and waits for nothing; no chunk is sent after it, save one
     /// that is being sent at that moment.
     public func cancel() {
-        scan.withLock { $0 }?.cancel()
+        state.withLock { $0.scan }?.cancel()
+    }
+
+    /// Bağlantı koptu: taraması durur ve geç gelen bir `start` artık geri çevrilir
+    /// The connection is lost: its scan stops, and a `start` that comes late is refused
+    public func invalidate() {
+        state.withLock { $0.hasEnded = true }
+        cancel()
     }
 
     /// Testler için / For tests
     func waitUntilIdle(seconds: Int = 30) -> Bool {
-        scan.withLock { $0 }?.waitUntilLeft(seconds: seconds) ?? true
+        state.withLock { $0.scan }?.waitUntilLeft(seconds: seconds) ?? true
     }
 }

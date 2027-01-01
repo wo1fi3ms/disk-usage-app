@@ -24,7 +24,7 @@ public struct TreeScanner: Sendable {
     var openDirectoryLimit = 64
     var openDirectoryShare: Int { max(openDirectoryLimit / workerCount, 1) }
     var progressInterval = Duration.milliseconds(100)
-    var stuckWorkers = StuckWorkers.shared
+    package var stuckWorkers = StuckWorkers.shared
     /// Testler bir işçiyi takılmış gösterebilsin diye, her işçinin başında çağrılır
     /// Called as each worker starts, so tests can make one look stuck
     var workerDidStart: @Sendable () -> Void = {}

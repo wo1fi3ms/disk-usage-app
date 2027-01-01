@@ -1,4 +1,5 @@
 import Darwin
+import Foundation
 
 /// Dosya izinlerinin taramaya kapattığı bir klasör / A folder that file permissions closed to the scan
 package struct ClosedFolder: Sendable {
@@ -7,9 +8,14 @@ package struct ClosedFolder: Sendable {
     package let path: [UInt8]
     package let device: Int32
     package let inode: UInt64
+    /// Taramada okunduysa klasörün birimi / The volume of the folder, if the scan read it
+    package let volumeID: UUID?
 
-    package init(node: NodeID, path: [UInt8], device: Int32, inode: UInt64) {
+    package init(
+        node: NodeID, path: [UInt8], device: Int32, inode: UInt64, volumeID: UUID? = nil
+    ) {
         self.node = node
+        self.volumeID = volumeID
         self.path = path
         self.device = device
         self.inode = inode
@@ -42,7 +48,8 @@ extension ScanTree {
                 ]), path.count < Int(PATH_MAX), known.insert(file).inserted {
                     result.append(
                         ClosedFolder(
-                            node: folder, path: path, device: file.device, inode: file.inode))
+                            node: folder, path: path, device: file.device, inode: file.inode,
+                            volumeID: volumeID(of: folder)))
                 }
                 continue
             }

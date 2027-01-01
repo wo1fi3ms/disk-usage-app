@@ -21,6 +21,7 @@ private func request(
     for folder in folders {
         writer.add(folder.device)
         writer.add(folder.inode)
+        writer.add(nil as UUID?)
         writer.add(UInt16(folder.path.count))
         writer.add(folder.path)
     }

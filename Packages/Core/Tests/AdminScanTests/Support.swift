@@ -32,6 +32,7 @@ func node(_ path: String, in tree: some TreeReading) throws -> NodeID {
 /// Stands in for the administrator's confirmation and counts how often it was asked for
 final class FakeCheck: AdministratorCheck {
     private let asked = Mutex<[Data]>([])
+    private let requests = Mutex<[Data]>([])
     private let answer: @Sendable () -> Bool
 
     init(_ answer: @escaping @Sendable () -> Bool = { true }) {
@@ -39,9 +40,13 @@ final class FakeCheck: AdministratorCheck {
     }
 
     var proofs: [Data] { asked.withLock { $0 } }
+    var confirmedRequests: [Data] { requests.withLock { $0 } }
 
-    func isConfirmed(_ proof: Data) -> Bool {
+    func isConfirmed(
+        _ proof: Data, for request: Data, isWithdrawn: @escaping @Sendable () -> Bool
+    ) -> Bool {
         asked.withLock { $0.append(proof) }
+        requests.withLock { $0.append(request) }
         return answer()
     }
 }
@@ -52,6 +57,8 @@ final class Inbox: AnswerReceiver {
 
     private let received = Mutex<[Data]>([])
     private let didReceive: Receive
+    private let givenUp = Atomic<Int>(0)
+    var timesGivenUp: Int { givenUp.load(ordering: .relaxed) }
 
     /// Bir şey verilmezse her dilim hemen karşılanır
     /// Every chunk is acknowledged at once unless told otherwise
@@ -60,6 +67,10 @@ final class Inbox: AnswerReceiver {
     }
 
     var chunks: [Data] { received.withLock { $0 } }
+
+    func didGiveUp() {
+        givenUp.wrappingAdd(1, ordering: .relaxed)
+    }
 
     func receive(_ chunk: Data, done: @escaping @Sendable () -> Void) {
         let number = received.withLock { received in

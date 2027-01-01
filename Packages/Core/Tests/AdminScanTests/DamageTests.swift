@@ -113,6 +113,7 @@ func damagedAnswersNeverBreakAnything(seed: UInt64) throws {
     for (number, path) in paths.enumerated() {
         writer.add(Int32(1))
         writer.add(UInt64(number))
+        writer.add(number == 1 ? UUID() : nil)
         writer.add(UInt16(path.utf8.count))
         writer.add(path.utf8)
     }

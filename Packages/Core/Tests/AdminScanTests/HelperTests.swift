@@ -4,6 +4,7 @@ import Foundation
 import Synchronization
 import TestSupport
 import Testing
+import VolumeInfo
 
 @testable import AdminScanHelper
 @testable import ScanCore
@@ -44,6 +45,16 @@ private func ending(
     } catch {
         return .failure(error)
     }
+}
+
+private func eventually(_ condition: () throws -> Bool) rethrows -> Bool {
+    for _ in 0..<1_000 {
+        if try condition() {
+            return true
+        }
+        usleep(10_000)
+    }
+    return false
 }
 
 // MARK: Onay / The confirmation
@@ -89,6 +100,7 @@ private func ending(
         #expect(connection.waitUntilIdle())
         #expect(check.proofs.count == scan)
         #expect(check.proofs.last == proof)
+        #expect(check.confirmedRequests.last == request.message)
         #expect(openedBefore.load(ordering: .relaxed) == (scan - 1) * 2)
         #expect(opened.value == scan * 2)
     }
@@ -209,6 +221,111 @@ private func ending(
     #expect(inbox.chunks.isEmpty)
 }
 
+/// İptal edilmiş bir tarama için kimseye bir şey sorulmaz
+/// Nobody is asked anything for a cancelled scan
+@Test func aScanCancelledBeforeTheConfirmationDoesNotAsk() throws {
+    let (fixture, _, request) = try closedFolder()
+    defer { fixture.remove() }
+    let connection = Mutex<HelperConnection?>(nil)
+    let check = FakeCheck()
+    let service = HelperService(
+        check: check,
+        system: system {
+            $0.rulesAreInEffect = {
+                connection.withLock { $0 }?.cancel()
+                return true
+            }
+        })
+    let first = service.connection(to: Inbox())
+    connection.withLock { $0 = first }
+
+    #expect(first.start(request.message, proof: Data()) == .started)
+    #expect(first.waitUntilIdle())
+    connection.withLock { $0 = nil }
+
+    #expect(check.proofs.isEmpty)
+}
+
+/// Yanıt bekleyen soru, tarama iptal edilince geri çekilebilir
+/// A question that waits for its answer can be taken back when the scan is cancelled
+@Test func aPendingConfirmationLearnsOfTheCancel() throws {
+    final class WaitingCheck: AdministratorCheck {
+        let isAsking = DispatchSemaphore(value: 0)
+
+        func isConfirmed(
+            _ proof: Data, for request: Data, isWithdrawn: @escaping @Sendable () -> Bool
+        ) -> Bool {
+            isAsking.signal()
+            while !isWithdrawn() {
+                usleep(1_000)
+            }
+            return true
+        }
+    }
+    let (fixture, _, request) = try closedFolder()
+    defer { fixture.remove() }
+    let check = WaitingCheck()
+    let opened = Opened()
+    let service = HelperService(check: check, system: system { $0.openFolder = opened.open })
+    let connection = service.connection(to: Inbox())
+
+    #expect(connection.start(request.message, proof: Data()) == .started)
+    check.isAsking.wait()
+    connection.cancel()
+
+    #expect(connection.waitUntilIdle(seconds: 10))
+    #expect(opened.value == 0)
+}
+
+@Test func aLostConnectionStartsNothingMore() throws {
+    let (fixture, _, request) = try closedFolder()
+    defer { fixture.remove() }
+    let check = FakeCheck()
+    let connection = HelperService(check: check, system: system()).connection(to: Inbox())
+
+    connection.invalidate()
+
+    #expect(connection.start(request.message, proof: Data()) == .connectionEnded)
+    #expect(check.proofs.isEmpty)
+}
+
+/// Yanıt vermeyen bir birim: iptal yeri boşaltır, geç açılan klasör kapatılır
+/// A volume that does not answer: cancelling frees the slot and a folder opened late is closed
+@Test func aHangingOpenDoesNotHoldTheSlot() throws {
+    let (fixture, own, request) = try closedFolder()
+    defer { fixture.remove() }
+    let isHanging = DispatchSemaphore(value: 0)
+    let mayReturn = DispatchSemaphore(value: 0)
+    let hangs = Atomic<Bool>(true)
+    let helper = system {
+        $0.openFolder = { path in
+            if hangs.exchange(false, ordering: .relaxed) {
+                isHanging.signal()
+                mayReturn.wait()
+            }
+            return HelperSystem.openFolder(path)
+        }
+    }
+    let service = HelperService(check: FakeCheck(), system: helper)
+    let first = service.connection(to: Inbox())
+
+    #expect(first.start(request.message, proof: Data()) == .started)
+    isHanging.wait()
+    first.cancel()
+    #expect(first.waitUntilIdle(seconds: 10))
+    #expect(helper.scanner.stuckWorkers.count == 1)
+
+    let inbox = Inbox()
+    let second = service.connection(to: inbox)
+    #expect(second.start(request.message, proof: Data()) == .started)
+    #expect(second.waitUntilIdle())
+    #expect(try merged(request, inbox.chunks).nodeCount == own.nodeCount + 50)
+
+    mayReturn.signal()
+    #expect(eventually { helper.scanner.stuckWorkers.count == 0 })
+    #expect(try fixture.openDescriptorCount() == 0)
+}
+
 /// Yardımcı firmlink'e girmez: hedefini asıl tarama başka yoldan okur
 /// The helper does not enter a firmlink: the scan itself reads its target by another path
 @Test func aFirmlinkInAClosedFolderIsNotEntered() throws {
@@ -253,7 +370,9 @@ private func ending(
     #expect(first.waitUntilIdle())
 
     #expect(inbox.chunks.isEmpty)
-    #expect(try fixture.openDescriptorCount() == 0)
+    // Tarama işçileri beklemez; onlar da hemen ardından çıkar
+    // The scan does not wait for its workers; they leave right after it
+    #expect(try eventually { try fixture.openDescriptorCount() == 0 })
 }
 
 /// Kopan bağlantıda karşılık gelmez: yolda en çok dört dilim olur ve sabır bitince iş biter
@@ -275,6 +394,7 @@ private func ending(
     #expect(connection.waitUntilIdle())
 
     #expect(inbox.chunks.count == 4)
+    #expect(inbox.timesGivenUp == 1)
     #expect(service.connection(to: Inbox()).start(request.message, proof: Data()) == .started)
 }
 
@@ -296,6 +416,7 @@ private func ending(
 
     #expect(connection.waitUntilIdle(seconds: 10))
     #expect(inbox.chunks.count == 4)
+    #expect(inbox.timesGivenUp == 0)
 }
 
 /// Aynı dilimi birkaç kez karşılamak daha çok dilim getirmez
@@ -398,6 +519,54 @@ func noChunkIsLargerThanTheLimit(size: Int) throws {
 
     #expect(marked(try merged(request, chunks)).isEmpty)
     #expect(try fixture.openDescriptorCount() == 0)
+}
+
+/// Ağ birimindeki yola hiç dokunulmaz; kuşkulu yazılışlar da ağda sayılır
+/// A path on a network volume is not touched at all; doubtful spellings count as on it too
+@Test(arguments: ["", "/System/Volumes/Data"])
+func aPathOnANetworkVolumeIsNotOpened(prefix: String) throws {
+    let (fixture, _, request) = try closedFolder()
+    defer { fixture.remove() }
+    let opened = Opened()
+    let share = MountedVolume(
+        mountPoint: prefix + fixture.root.uppercased(), source: "//server/share",
+        fileSystem: "smbfs", isLocal: false)
+    let other = MountedVolume(
+        mountPoint: fixture.path("close"), source: "//server/other", fileSystem: "smbfs",
+        isLocal: false)
+
+    for (volumes, count) in [([share], 0), ([other], 1)] {
+        let chunks = answerChunks(
+            to: request,
+            system: system {
+                $0.openFolder = opened.open
+                $0.mountedVolumes = { volumes }
+            })
+        #expect(opened.value == count)
+        #expect(marked(try merged(request, chunks)).isEmpty == (count == 0))
+    }
+}
+
+/// Aynı aygıt numarası ve inode başka bir diskte de olabilir
+/// Another disk can have the same device number and inode
+@Test func aFolderOnAnotherVolumeIsNotRead() throws {
+    let (fixture, _, request) = try closedFolder()
+    defer { fixture.remove() }
+    let folder = try #require(try ParsedRequest(request.message).folders.first)
+    let id = try #require(folder.volumeID)
+    var message = request.message
+    let position = try #require(message.firstRange(of: withUnsafeBytes(of: id.uuid) { Data($0) }))
+    message.replaceSubrange(position, with: withUnsafeBytes(of: UUID().uuid) { Data($0) })
+    let inbox = Inbox()
+    let connection = HelperService(check: FakeCheck(), system: system()).connection(to: inbox)
+
+    #expect(connection.start(message, proof: Data()) == .started)
+    #expect(connection.waitUntilIdle())
+
+    let result = try merged(request, inbox.chunks)
+    #expect(
+        result.flags(of: try node("closed", in: result))
+            == [.directory, .readFailed, .sizeIsLowerBound])
 }
 
 @Test(arguments: [EMFILE, ENFILE, ENOMEM])

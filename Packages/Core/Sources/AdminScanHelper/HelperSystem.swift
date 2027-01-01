@@ -1,6 +1,7 @@
 import AdminScan
 import Darwin
 import ScanCore
+import VolumeInfo
 
 /// Yardımcının sisteme dokunduğu yerler; testler yerlerine kendi işlevlerini koyar
 /// Where the helper touches the system; tests put functions of their own in place
@@ -8,6 +9,8 @@ struct HelperSystem: Sendable {
     /// `open`'ın sonucu gibi: tanıtıcı ya da eksi `errno`
     /// The descriptor, or minus `errno`
     var openFolder: @Sendable ([UInt8]) -> Int32 = Self.openFolder
+    /// Beklemeyen bağlama tablosu / The mount table, which does not wait
+    var mountedVolumes: @Sendable () -> [MountedVolume] = { Volumes.mounted() }
     var isLocal: @Sendable (Int32) -> Bool = Self.isLocal
     var rulesAreInEffect: @Sendable () -> Bool = { ProcessRules.areInEffect }
     var scanner = TreeScanner()
@@ -33,6 +36,24 @@ struct HelperSystem: Sendable {
                 return -errno
             }
         }
+    }
+
+    /// Yola bakılarak, açmadan önce: ağ birimine yetkili süreçten hiç dokunulmaz. Kuşkuda yol ağda
+    /// sayılır: harf farkı gözetilmez ve Data biriminin iki yazılışı bir tutulur. Asıl denetim
+    /// açık tanıtıcıdadır (`isLocal`).
+    ///
+    /// By the path, before opening: the process with rights does not touch a network volume at
+    /// all. In doubt the path counts as on the network: case is ignored and the two spellings of
+    /// the Data volume are taken as one. What decides is the check on the open descriptor
+    /// (`isLocal`).
+    func leadsToTheNetwork(_ path: [UInt8]) -> Bool {
+        func plain(_ path: String) -> String {
+            let data = "/system/volumes/data/"
+            let path = path.lowercased() + "/"
+            return path.hasPrefix(data) ? String(path.dropFirst(data.count - 1)) : path
+        }
+        let path = plain(String(decoding: path, as: UTF8.self))
+        return mountedVolumes().contains { !$0.isLocal && path.hasPrefix(plain($0.mountPoint)) }
     }
 
     private static func isLocal(_ descriptor: Int32) -> Bool {

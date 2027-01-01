@@ -27,7 +27,8 @@ let package = Package(
         // The administrator scan; a store build takes neither. The app links only the first: the
         // helper logic, which opens folders, is in a product of its own.
         .target(name: "AdminScan", dependencies: ["ScanCore"]),
-        .target(name: "AdminScanHelper", dependencies: ["AdminScan", "ScanCore"]),
+        .target(
+            name: "AdminScanHelper", dependencies: ["AdminScan", "ScanCore", "VolumeInfo"]),
         .target(name: "ChartLayout", dependencies: ["ScanCore"]),
         // Ekranların penceresiz sınanabilen mantığı / The testable logic behind the screens
         .target(
@@ -47,7 +48,7 @@ let package = Package(
             name: "AdminScanTests",
             dependencies: [
                 "AdminScan", "AdminScanHelper", "BrowseCore", "FileAccess", "ScanCore",
-                "TestSupport", "TrashCore",
+                "TestSupport", "TrashCore", "VolumeInfo",
             ]),
         .testTarget(
             name: "BrowseCoreTests",

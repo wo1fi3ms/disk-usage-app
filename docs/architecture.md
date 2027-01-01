@@ -189,17 +189,17 @@ An optional, read-only second reading of the folders that file permissions close
 The parts:
 
 - `AdminScan` (app side): the message format, `AdminScanRequest`, `AdminScanAnswer`.
-- `AdminScanHelper` (helper side): `HelperService`, one per process, and a `HelperConnection` for each connection. What it offers is the version, start and cancel.
+- `AdminScanHelper` (helper side): `HelperService`, one per process, and a `HelperConnection` for each connection. What it offers is the version, start and cancel; `invalidate()` is for the owner of the connection when it is lost.
 - `ScanCore`: `FolderReading`, `closedFolders`, `FolderReadings` (what another reading found, checked item by item) and `ScanTree.adding` (the merge). It knows nothing about rights or messages.
 
 A build for the App Store leaves out both products.
 
 ### One scan
 
-1. The request lists the topmost closed folder of each branch: path, device and inode. Folders closed by privacy protection (`EPERM`), firmlinks and folders on other volumes are not asked for. The helper does not go through the disk again.
+1. The request lists the topmost closed folder of each branch: path, device, inode and the UUID of the volume. Folders closed by privacy protection (`EPERM`), firmlinks and folders on other volumes are not asked for. The helper does not go through the disk again.
 2. The helper checks the request, then takes the only scan slot; a second scan is refused as busy.
-3. It makes sure that the rules of its own process are in effect (no downloads of dataless files, no automounts), then asks for the administrator's confirmation: once for every scan, before the first folder is opened. Without a yes nothing is opened. How the confirmation is obtained is a parameter (`AdministratorCheck`).
-4. Folder by folder: it opens the path without following a link anywhere in it (`O_NOFOLLOW_ANY`), compares device and inode on the open descriptor, makes sure the volume is local, and reads with the directory reader of the normal scan. No path is used after that.
+3. It makes sure that the rules of its own process are in effect (no downloads of dataless files, no automounts), then asks for the administrator's confirmation: once for every scan, before the first folder is opened. Without a yes nothing is opened, and a scan that was cancelled before that asks nobody. How the confirmation is obtained is a parameter (`AdministratorCheck`). It gets the whole request, so that it can tie the confirmation to it, and learns when the scan is cancelled while the question is open.
+4. Folder by folder: a path that leads to a network volume by the mount table is not opened. Any other is opened without following a link anywhere in it (`O_NOFOLLOW_ANY`); on the open descriptor the volume has to be local, and device, inode and, if the scan knew it, the volume UUID have to be those of the request. Then the directory reader of the normal scan reads it. No path is used after that. Each folder is opened on a thread of its own: if the volume does not answer, a cancel leaves that thread behind, and it counts as stuck like a worker.
 5. The answer is sent in chunks. When it is complete the app merges it into a new tree.
 
 The reading follows the rules of a normal scan with two differences. Firmlinks are not entered. Packages are marked by the app, so that the helper needs no lookup of document types.
@@ -213,7 +213,7 @@ Flat records, little endian, without padding. A request has a version, a random 
 | Folders in a request | 20,000, and 4 MiB in all; the rest stays unread |
 | A chunk | 1 MiB |
 | Chunks on their way | 4; the helper waits for an acknowledgement before it sends more |
-| No acknowledgement | After 120 seconds the helper stops |
+| No acknowledgement | After 120 seconds the helper stops and its side of the connection is told to end it |
 | All items of an answer | 1 GiB, counted as 56 bytes and the name: about 14 million items |
 | Levels below a folder | 1,024 |
 | A name | 1,023 bytes |
@@ -223,20 +223,29 @@ A folder that does not fit what is left of the limits is left out as a whole and
 
 Neither side trusts the other:
 
-- **The helper** accepts only absolute paths without empty, `.` or `..` parts, in rising order, so without repeats and not inside one another, and checks counts and lengths.
+- **The helper** accepts only absolute paths without empty, `.` or `..` parts, in rising order, so that no path repeats or begins with another, and checks counts and lengths. Two spellings of one folder (upper and lower case, the two paths of the Data volume) are not recognised; such a folder would be read twice. The helper cannot tell whether a folder really is closed to the user: a confirmation covers every folder in the request, whatever it is.
 - **The app** accepts only folders it asked for, in the order of the request, and checks counts, names, parents, flags and limits before an item is stored. Flags that the app sets itself are refused. Children are adjacent and there can be no cycles, since parents never go back and always point to an earlier item. Chunks of another scan are skipped; the first error makes the whole answer void.
 
-Cancelling, or losing the connection, stops the workers and sends nothing more. The slot is free once the work has left, so a start right after a cancel can still be refused as busy. Whatever goes wrong, the tree of the user's own scan is not touched.
+Cancelling, or losing the connection, stops the workers and sends nothing more. The slot is free once the thread of the scan has left, so a start right after a cancel can still be refused as busy. System calls that do not return, and workers about to leave, can outlive it; with more than 16 of them stuck the next scan ends with `EBUSY`. Whatever goes wrong, the tree of the user's own scan is not touched.
 
 ### Merging
 
-`ScanTree.adding` builds a new tree from the old one and the answer. It equals, apart from the mark below, that of a single scan that could read everything: hard links, pure copies and linked folders count once across both readings by the same rule of path order, and totals, lower bounds, mount points and the list of unread folders follow from the new tree. Node numbers are different in the new tree, so a selection has to be found again by path.
+`ScanTree.adding` builds a new tree from the old one and the answer. Apart from the mark below and the firmlinks named here, it equals that of a single scan that could read everything: hard links, pure copies and linked folders count once across both readings by the same rule of path order, and totals, lower bounds, mount points and the list of unread folders follow from the new tree. Node numbers are different in the new tree, so a selection has to be found again by path.
 
 - A folder the helper could not open stays unread: closed by permissions, closed by privacy protection (`EPERM`), or not readable if it is gone or is another folder by now.
 - Below the Data volume, a folder that the first pass counted through its firmlink is not counted again.
+- A firmlink whose own target was closed stays unread, and the contents are under the path on the Data volume. A firmlink inside a closed folder is listed as not readable.
 - If the scanned location itself was closed, the UUID of its volume stays unknown.
 
 Every item that came from the helper, and every closed folder it read, is flagged `readByHelper`. The Trash policy refuses a flagged item, everything below it and every folder that holds one. The flag is part of the tree, so this does not depend on the helper still being there.
+
+### What the missing parts have to do
+
+- **The helper program** calls `HelperService.prepareProcess()` before it looks at any file, accepts only connections of the app, and calls `invalidate()` when one is lost. When the helper gives up (`didGiveUp`), it ends the connection, so that the app does not wait for the rest.
+- **The confirmation** is good for one request and for one use.
+- **The app** never links `AdminScanHelper`; a test looks for the import.
+- **A review made before the merge** knows nothing of the mark: a folder that held an unread part then can still be confirmed and moved. So pending reviews have to be withdrawn before the merged tree is shown, and no merge may be shown while a move runs.
+- **Items moved since the scan** are only missing in the `TreeOverlay`, not in the tree below it. They are in the merged tree again and have to be taken out by path.
 
 ### Measurements
 

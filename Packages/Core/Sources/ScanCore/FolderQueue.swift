@@ -4,7 +4,7 @@ import Synchronization
 /// Takılmış olabilecek işçiler: iptal edilmiş ya da hata vermiş taramaların henüz çıkmamış
 /// işçileri.
 /// Workers that may be stuck: those of cancelled or failed scans that have not left yet.
-final class StuckWorkers: Sendable {
+package final class StuckWorkers: Sendable {
     static let shared = StuckWorkers()
     /// Bundan fazlası varken yeni tarama başlamaz / With more than this no new scan starts
     static let limit = 16
@@ -12,9 +12,9 @@ final class StuckWorkers: Sendable {
     private let total = Atomic<Int>(0)
 
     var count: Int { total.load(ordering: .relaxed) }
-    var isOverLimit: Bool { count > Self.limit }
+    package var isOverLimit: Bool { count > Self.limit }
 
-    func add(_ change: Int) {
+    package func add(_ change: Int) {
         total.wrappingAdd(change, ordering: .relaxed)
     }
 }

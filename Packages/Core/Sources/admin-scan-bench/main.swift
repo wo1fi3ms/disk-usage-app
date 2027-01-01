@@ -129,8 +129,14 @@ do {
     for folder in [root] + closed {
         mkdir(folder, 0o700)
     }
-    closed.forEach { chmod($0, 0) }
-    defer { (closed + [root]).forEach { rmdir($0) } }
+    for folder in closed {
+        chmod(folder, 0)
+    }
+    defer {
+        for folder in closed + [root] {
+            rmdir(folder)
+        }
+    }
     let empty = try TreeScanner().scan(
         .forTesting(directory: URL(filePath: root, directoryHint: .isDirectory)))
     let folders = empty.closedFolders()

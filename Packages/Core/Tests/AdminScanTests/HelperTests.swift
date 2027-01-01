@@ -264,7 +264,9 @@ private func ending(
         })
     let inbox = Inbox { number, done in
         if number == 1 {
-            (0..<50).forEach { _ in done() }
+            for _ in 0..<50 {
+                done()
+            }
         }
     }
     let connection = service.connection(to: inbox)

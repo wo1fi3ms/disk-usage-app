@@ -1,7 +1,7 @@
 DERIVED_DATA := build/DerivedData
 PRODUCT_NAME := $(shell sed -n 's/^PRODUCT_NAME = //p' Config/App.xcconfig)
 APP := $(DERIVED_DATA)/Build/Products/Release/$(PRODUCT_NAME).app
-SWIFT_SOURCES := App Packages/Core/Package.swift Packages/Core/Sources Packages/Core/Tests scripts/render
+SWIFT_SOURCES := App Helper Packages/Core/Package.swift Packages/Core/Sources Packages/Core/Tests scripts/render
 CATALOGS := $(wildcard App/*.xcstrings)
 export PYTHONDONTWRITEBYTECODE := 1
 

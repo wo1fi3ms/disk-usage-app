@@ -12,15 +12,45 @@
 		A10000000000000000000019 /* VolumeInfo in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000001A /* VolumeInfo */; };
 		A1000000000000000000001B /* TrashCore in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000001C /* TrashCore */; };
 		A1000000000000000000001D /* UpdateCheck in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000001E /* UpdateCheck */; };
+		A1000000000000000000001F /* AdminScan in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000020 /* AdminScan */; };
+		A10000000000000000000021 /* AdminScanClient in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000022 /* AdminScanClient */; };
+		A10000000000000000000023 /* AdminScanHelper in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000024 /* AdminScanHelper */; };
+		A10000000000000000000025 /* DiskUsageHelper in Copy Helper */ = {isa = PBXBuildFile; fileRef = A10000000000000000000026 /* DiskUsageHelper */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A10000000000000000000027 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A10000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A10000000000000000000028;
+			remoteInfo = Helper;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A10000000000000000000029 /* Copy Helper */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 6;
+			files = (
+				A10000000000000000000025 /* DiskUsageHelper in Copy Helper */,
+			);
+			name = "Copy Helper";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A10000000000000000000006 /* DiskUsage.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DiskUsage.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000007 /* App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = App.xcconfig; sourceTree = "<group>"; };
+		A10000000000000000000026 /* DiskUsageHelper */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = DiskUsageHelper; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		A10000000000000000000003 /* App */ = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+		A1000000000000000000002A /* Helper */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Helper; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -34,6 +64,16 @@
 				A10000000000000000000019 /* VolumeInfo in Frameworks */,
 				A1000000000000000000001B /* TrashCore in Frameworks */,
 				A1000000000000000000001D /* UpdateCheck in Frameworks */,
+				A1000000000000000000001F /* AdminScan in Frameworks */,
+				A10000000000000000000021 /* AdminScanClient in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1000000000000000000002B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000023 /* AdminScanHelper in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -44,6 +84,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000003 /* App */,
+				A1000000000000000000002A /* Helper */,
 				A10000000000000000000004 /* Config */,
 				A10000000000000000000005 /* Products */,
 			);
@@ -61,6 +102,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000006 /* DiskUsage.app */,
+				A10000000000000000000026 /* DiskUsageHelper */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -75,10 +117,13 @@
 				A10000000000000000000009 /* Sources */,
 				A1000000000000000000000A /* Frameworks */,
 				A1000000000000000000000B /* Resources */,
+				A10000000000000000000029 /* Copy Helper */,
+				A1000000000000000000002C /* Write launchd list */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A1000000000000000000002D /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A10000000000000000000003 /* App */,
@@ -91,10 +136,34 @@
 				A1000000000000000000001A /* VolumeInfo */,
 				A1000000000000000000001C /* TrashCore */,
 				A1000000000000000000001E /* UpdateCheck */,
+				A10000000000000000000020 /* AdminScan */,
+				A10000000000000000000022 /* AdminScanClient */,
 			);
 			productName = App;
 			productReference = A10000000000000000000006 /* DiskUsage.app */;
 			productType = "com.apple.product-type.application";
+		};
+		A10000000000000000000028 /* Helper */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1000000000000000000002E /* Build configuration list for PBXNativeTarget "Helper" */;
+			buildPhases = (
+				A1000000000000000000002F /* Sources */,
+				A1000000000000000000002B /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A1000000000000000000002A /* Helper */,
+			);
+			name = Helper;
+			packageProductDependencies = (
+				A10000000000000000000024 /* AdminScanHelper */,
+			);
+			productName = Helper;
+			productReference = A10000000000000000000026 /* DiskUsageHelper */;
+			productType = "com.apple.product-type.tool";
 		};
 /* End PBXNativeTarget section */
 
@@ -125,6 +194,7 @@
 			projectRoot = "";
 			targets = (
 				A10000000000000000000008 /* App */,
+				A10000000000000000000028 /* Helper */,
 			);
 		};
 /* End PBXProject section */
@@ -139,6 +209,27 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		A1000000000000000000002C /* Write launchd list */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/scripts/write_launchd_plist.sh",
+			);
+			name = "Write launchd list";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/LaunchDaemons/$(PRODUCT_BUNDLE_IDENTIFIER).helper.plist",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "exec \"$SCRIPT_INPUT_FILE_0\"\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		A10000000000000000000009 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -147,7 +238,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1000000000000000000002F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A1000000000000000000002D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A10000000000000000000028 /* Helper */;
+			targetProxy = A10000000000000000000027 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		A10000000000000000000011 /* Debug */ = {
@@ -205,6 +311,36 @@
 			};
 			name = Release;
 		};
+		A10000000000000000000030 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				ENTITLEMENTS_REQUIRED = NO;
+				EXCLUDED_SOURCE_FILE_NAMES = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(inherited).helper";
+				PRODUCT_NAME = "$(inherited)Helper";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		A10000000000000000000031 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				ENTITLEMENTS_REQUIRED = NO;
+				EXCLUDED_SOURCE_FILE_NAMES = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(inherited).helper";
+				PRODUCT_NAME = "$(inherited)Helper";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -222,6 +358,15 @@
 			buildConfigurations = (
 				A10000000000000000000013 /* Debug */,
 				A10000000000000000000014 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A1000000000000000000002E /* Build configuration list for PBXNativeTarget "Helper" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000030 /* Debug */,
+				A10000000000000000000031 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -259,6 +404,18 @@
 		A1000000000000000000001E /* UpdateCheck */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = UpdateCheck;
+		};
+		A10000000000000000000020 /* AdminScan */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = AdminScan;
+		};
+		A10000000000000000000022 /* AdminScanClient */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = AdminScanClient;
+		};
+		A10000000000000000000024 /* AdminScanHelper */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = AdminScanHelper;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

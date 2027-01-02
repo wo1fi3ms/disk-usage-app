@@ -20,6 +20,20 @@ ENABLE_HARDENED_RUNTIME = YES
 
 // Üretilen Info.plist'e eklenenler / What is added to the generated Info.plist
 INFOPLIST_FILE = Config/Info.plist
+
+// Yönetici taraması yalnızca doğrudan kanalda vardır. Mağaza derlemesi `ADMIN_SCAN = NO` der: yardımcı program ve
+// launchd listesi pakete girmez, uygulamadaki kod derlenmez. Yardımcının adı, imza kimliği, launchd etiketi ve Mach
+// hizmeti yukarıdaki ad ile kimlikten türer. Paketin nesne dosyaları bağlamaya bütünüyle girer; bu yüzden adları da
+// dışarıda bırakılır.
+// The administrator scan exists in the direct channel only. A store build says `ADMIN_SCAN = NO`: the helper program
+// and its launchd list stay out of the bundle, and the code in the app is not compiled. The helper's name, signing
+// identifier, launchd label and Mach service are derived from the name and the identifier above. The object files of
+// the package are linked as a whole, so they are left out by name as well.
+ADMIN_SCAN = YES
+ADMIN_SCAN_CONDITION_YES = ADMIN_SCAN
+ADMIN_SCAN_EXCLUDED_NO = *Helper AdminScan.o AdminScanClient.o AdminScanLink.o
+EXCLUDED_SOURCE_FILE_NAMES = $(ADMIN_SCAN_EXCLUDED_$(ADMIN_SCAN))
+
 // Güncelleme denetimi yalnızca doğrudan kanalda derlenir; mağaza derlemesi bu koşulu kaldırır
 // The update check is compiled for the direct channel only; a store build drops this condition
-SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) UPDATE_CHECK
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) UPDATE_CHECK $(ADMIN_SCAN_CONDITION_$(ADMIN_SCAN))

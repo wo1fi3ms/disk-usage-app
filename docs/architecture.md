@@ -15,7 +15,7 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 | `Packages/Core`, `VolumeInfo` | Mount table, the local disks of the start screen, size, used and free space and purgeable estimate of a volume |
 | `Packages/Core`, `ChartLayout` | Grouping rule, node and half ring layouts, hit testing. No drawing |
 | `Packages/Core`, `TrashCore` | Trash policy, checks before and after a move, Trash service, overlay for moved items |
-| `Packages/Core`, `AdminScan` | The app's half of the administrator scan: message format, request, checks on the answer. No screen uses it yet |
+| `Packages/Core`, `AdminScan` | The messages of the administrator scan, used by both ends: format, request and its parser, checks on the answer. No screen uses it yet |
 | `Packages/Core`, `AdminScanClient` | The app's end of the connection to the helper, and the registration of the helper. No screen uses it yet |
 | `Packages/Core`, `AdminScanLink` | What both ends agree on: the calls, the form of the proof, the names and how a signature is checked. Opens no files, asks for no rights |
 | `Packages/Core`, `AdminScanHelper` | The helper's half of the administrator scan: the listener, the confirmation, checks on the request, opening and reading the folders |
@@ -31,7 +31,7 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 
 Everything that reads files (scan, freed space, volume measurement) takes an `AccessLease`, never a path or URL. `VolumeInfo` is below that line: it takes mount point paths and reads figures of mounted volumes, and lists no files. Outside the package a lease can only come from a `LocationAccess`: the system open panel, or an item dropped on the window. A third one, for the scan button of a listed disk, can only be made inside the package. The boundary stops accidental use, not a determined caller: the way that takes a dropped item also gives a lease to code that puts a URL into an item provider. A released lease is refused, also by a scan that is already running. Every scan worker holds the lease: after a release the access itself ends only when the last holder has left, so it is not withdrawn under a worker that is inside a system call (in the direct build there is nothing to withdraw). The package has a `package`-level factory, used by the tests and by the benchmark tools.
 
-One reading has no lease: `FolderReading` reads a folder that its caller has already opened. It is meant for the helper of the administrator scan, is `package`-level, and takes an open descriptor instead of a path. What the app links of the administrator scan (`AdminScan`, `AdminScanClient`) opens no files of the user; it reads its own bundle to recognise the registered helper; the code that opens folders by path is in a product of its own (`AdminScanHelper`), which the app must not link.
+One reading has no lease: `FolderReading` reads a folder that its caller has already opened. It is meant for the helper of the administrator scan, is `package`-level, and takes an open descriptor instead of a path. What the app links of the administrator scan (`AdminScan`, `AdminScanClient`, `AdminScanLink`) opens no files of the user; it reads its own bundle to recognise the registered helper; the code that opens folders by path is in a product of its own (`AdminScanHelper`), which the app must not link.
 
 ## Scan tree
 
@@ -192,13 +192,13 @@ An optional, read-only second reading of the folders that file permissions close
 
 The parts:
 
-- `AdminScan` (app side): the message format, `AdminScanRequest`, `AdminScanAnswer`.
+- `AdminScan` (both sides): the message format, `AdminScanRequest` and the parser of it, `AdminScanAnswer`.
 - `AdminScanClient` (app side): `HelperClient`, which runs one scan over a connection of its own, and `HelperRegistration`.
 - `AdminScanHelper` (helper side): `HelperProcess`, the whole program; `HelperListener`, its XPC end; `ConfirmationCheck`, the question to the administrator; `HelperService`, one per process, and a `HelperConnection` for each connection. What it offers is the version, start and cancel; `invalidate()` is called when the connection is lost.
 - `AdminScanLink` (both sides): the two XPC interfaces, the proof, `HelperNames` and `SignedIdentity`.
 - `ScanCore`: `FolderReading`, `closedFolders`, `FolderReadings` (what another reading found, checked item by item) and `ScanTree.adding` (the merge). It knows nothing about rights or messages.
 
-A build for the App Store says `ADMIN_SCAN = NO` in `Config/App.xcconfig`. Then the bundle holds neither the helper nor its launchd list, the app links none of the products above, and code under `#if ADMIN_SCAN` is not compiled.
+A build for the App Store says `ADMIN_SCAN = NO` in `Config/App.xcconfig`. Then the bundle holds neither the helper nor its launchd list, the app links none of the `AdminScan…` products above, and code under `#if ADMIN_SCAN` is not compiled.
 
 ### The helper program
 
@@ -214,7 +214,7 @@ Both ends check the signature of the other before any message counts: the listen
 
 The interface is `version`, `start` and `cancel`, and one call back to the app, `receive`, answered when a chunk has been dealt with. `Data` is the only class allowed. Sizes are checked before anything is decoded.
 
-Nothing waits for ever. The app opens a connection for each scan, asks the helper for a sign of life every 15 seconds and gives up after 45 seconds of silence; a quiet scan that is alive is waited for. If the connection is interrupted or lost, the scan ends on both sides and is not resumed. The helper ends the connection when the app no longer acknowledges chunks.
+Nothing waits for ever. The app opens a connection for each scan, asks the helper for a sign of life every 15 seconds and gives up when such a question has stayed unanswered for 45 seconds (noticed at the next of these steps); a quiet scan that is alive is waited for. If the connection is interrupted or lost, the scan ends on both sides and is not resumed. The helper ends the connection when the app no longer acknowledges chunks.
 
 ### The confirmation
 

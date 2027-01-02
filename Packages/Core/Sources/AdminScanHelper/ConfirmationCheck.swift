@@ -59,9 +59,9 @@ struct ConfirmationCheck: AdministratorCheck {
     /// Yanıtsız pencere bundan sonra hayır sayılır / A dialog without an answer is a no after this
     var patienceInSeconds = 300.0
     /// Pencere açıkken tarama geri çekildi. Açık bir pencereyi kapatmanın belgeli bir yolu yoktur;
-    /// süreç biter ve pencere soranıyla birlikte gider.
+    /// süreç biter ve pencerenin de soranıyla birlikte gitmesi beklenir.
     /// The scan was withdrawn while the dialog is open. There is no documented way to take an open
-    /// dialog away; the process ends, and the dialog goes with the one who asked.
+    /// dialog away; the process ends, and the dialog should go with the one who asked.
     var abandon: @Sendable () -> Void
 
     func isConfirmed(

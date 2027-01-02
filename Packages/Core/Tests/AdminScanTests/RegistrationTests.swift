@@ -64,7 +64,10 @@ private struct SampleApp {
     let folder: URL
     let bundle: URL
     let names = HelperNames(app: "org.example.sample")
-    private let suite = "admin-scan-tests-\(UUID().uuidString)"
+    /// Ayar alanı geçici klasörde bir yoldur; testler `~/Library/Preferences` içinde dosya bırakmaz
+    /// The settings domain is a path in the temporary folder; tests leave no file in
+    /// `~/Library/Preferences`
+    var suite: String { folder.appending(path: "defaults").path(percentEncoded: false) }
 
     init() throws {
         folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
@@ -217,7 +220,7 @@ func theApprovalOfAnAdministratorIsWaitedFor(fails: Bool) async throws {
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: app.bundle)
     let registration = HelperRegistration(
         bundle: link, names: app.names, registry: FakeRegistry(),
-        defaults: UserDefaults(suiteName: "admin-scan-tests-link")!,
+        defaults: UserDefaults(suiteName: app.suite)!,
         applications: applications.path(percentEncoded: false))
     #expect(await registration.state() == .unavailable(.notInApplications))
 }

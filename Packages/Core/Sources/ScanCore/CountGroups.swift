@@ -82,6 +82,11 @@ func precedesInPathOrder(
         }
         return depth
     }
+    // Aynı klasördeki iki ad: derinliğe bakmak gerekmez
+    // Two names in the same folder: their depth does not matter
+    if left != 0, right != 0, parent(left) == parent(right) {
+        return name(left).lexicographicallyPrecedes(name(right))
+    }
     var a = left
     var b = right
     var depthOfA = depth(a)

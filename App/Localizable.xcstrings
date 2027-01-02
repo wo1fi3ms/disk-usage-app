@@ -2364,6 +2364,23 @@
         }
       }
     },
+    "It holds items found by the administrator scan: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It holds items found by the administrator scan: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yönetici taramasının bulduğu öğeler içeriyor: %@"
+          }
+        }
+      }
+    },
     "It holds items that macOS protects." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2904,6 +2921,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bloklarını, boyutu sayılan başka bir kopyayla paylaşıyor. Kaldırmak çok az yer açar ya da hiç açmaz."
+          }
+        }
+      }
+    },
+    "It was found by the administrator scan, which only looks and changes nothing." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It was found by the administrator scan, which only looks and changes nothing."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yönetici taraması buldu; o tarama yalnızca bakar, hiçbir şeyi değiştirmez."
           }
         }
       }

@@ -28,7 +28,9 @@ struct Walk {
     }
 
     let scanner: TreeScanner
-    let lease: AccessLease
+    /// Çağıranın açıp denetlediği bir klasör okunurken `nil` (`FolderReading`)
+    /// `nil` when reading a folder the caller has opened and checked (`FolderReading`)
+    let lease: AccessLease?
     let buffer: UnsafeMutableRawBufferPointer
     var builder: ScanTreeBuilder
     let detailScope: DetailScope
@@ -74,7 +76,7 @@ struct Walk {
     private var firstOpen = 1
 
     init(
-        scanner: TreeScanner, lease: AccessLease, buffer: UnsafeMutableRawBufferPointer,
+        scanner: TreeScanner, lease: AccessLease?, buffer: UnsafeMutableRawBufferPointer,
         builder: ScanTreeBuilder, details: DetailScope, crew: Crew? = nil
     ) {
         self.scanner = scanner
@@ -134,7 +136,7 @@ struct Walk {
         if crew?.run.queue.isStopped == true {
             throw .cancelled
         }
-        if lease.isReleased {
+        if lease?.isReleased == true {
             throw .accessReleased
         }
     }
@@ -511,7 +513,15 @@ struct Walk {
             if complete.folderLinkCount ?? 1 > 1 {
                 node.flags.insert(.hardLink)
             }
-            if packages.isPackage(name: name) {
+            if lease == nil {
+                // Hedefi asıl tarama başka yoldan okur; girilirse iki kez sayılırdı. Paket olup
+                // olmadığını da sonucu alan taraf söyler.
+                // The scan itself reads the target by another path; entering it here would count
+                // it twice. Whether it is a package is for the receiving side to say, too.
+                if node.flags.contains(.firmlink) {
+                    node.flags.insert(.readFailed)
+                }
+            } else if packages.isPackage(name: name) {
                 node.flags.insert(.package)
             }
             if countedElsewhere.contains(FileID(device: node.device, inode: node.inode)) {
@@ -520,6 +530,7 @@ struct Walk {
         } else if detailScope == .all {
             details.append(FileDetail(complete, node: node, ownsItsBlocks: ownsItsBlocks))
         }
+        try crew?.run.countTowardsLimit(nameLength: name.count)
         try builder.append(node, name: name, to: parent)
         if crew?.run.meter != nil {
             foundItems += 1

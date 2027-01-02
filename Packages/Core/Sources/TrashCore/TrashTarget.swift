@@ -50,12 +50,18 @@ struct TrashTarget: Sendable {
         if flags.isSuperset(of: [.directory, .hardLink]) {
             return .linkedFolder
         }
+        if flags.contains(.readByHelper) {
+            return .readByHelper
+        }
         return isRoot ? .scannedLocation : nil
     }
 
     private static func block(fromEnclosing flags: [NodeFlags]) -> BlockReason? {
         if flags.contains(where: { $0.contains(.otherSystemData) }) {
             return .otherSystemData
+        }
+        if flags.contains(where: { $0.contains(.readByHelper) }) {
+            return .readByHelper
         }
         return flags.contains { $0.contains(.package) } ? .insidePackage : nil
     }
@@ -64,7 +70,7 @@ struct TrashTarget: Sendable {
         var pending = tree.children(of: node).map { (node: $0, path: "") }
         while let (current, folder) = pending.popLast() {
             let flags = tree.flags(of: current)
-            guard flags.contains(.directory) else {
+            guard !flags.isDisjoint(with: [.directory, .readByHelper]) else {
                 continue
             }
             let name = tree.name(of: current)
@@ -73,6 +79,7 @@ struct TrashTarget: Sendable {
             case .mountPoint, .otherSystemData: return .containsMountPoint(path)
             case .firmlink: return .containsProtectedFolder(path)
             case .linkedFolder: return .containsLinkedFolder(path)
+            case .readByHelper: return .containsItemsReadByHelper(path)
             default: break
             }
             pending += tree.children(of: current).map { (node: $0, path: path) }

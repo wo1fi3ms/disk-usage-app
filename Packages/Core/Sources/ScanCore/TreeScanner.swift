@@ -24,7 +24,7 @@ public struct TreeScanner: Sendable {
     var openDirectoryLimit = 64
     var openDirectoryShare: Int { max(openDirectoryLimit / workerCount, 1) }
     var progressInterval = Duration.milliseconds(100)
-    var stuckWorkers = StuckWorkers.shared
+    package var stuckWorkers = StuckWorkers.shared
     /// Testler bir işçiyi takılmış gösterebilsin diye, her işçinin başında çağrılır
     /// Called as each worker starts, so tests can make one look stuck
     var workerDidStart: @Sendable () -> Void = {}
@@ -32,6 +32,9 @@ public struct TreeScanner: Sendable {
     var nameStoreLimit = ScanTreeBuilder.maximumNameStore
     var downloadsAreDisabled: @Sendable () -> Bool = { DatalessPolicy.downloadsAreDisabled }
     var startupDisk = StartupDiskLayout()
+    /// Bundan fazla okuyan tarama `.treeTooLarge` ile durur; birimi `readSize`'dır
+    /// A scan that reads more stops with `.treeTooLarge`; counted in `readSize`
+    package var readLimit: Int?
     /// Testler çağrının desteklenmediği bir dosya sistemini taklit edebilsin diye
     /// So that tests can stand in for a file system that does not support the call
     var bulkList: @Sendable (Int32, inout attrlist, UnsafeMutableRawBufferPointer) -> Int32 = {
@@ -60,7 +63,7 @@ public struct TreeScanner: Sendable {
             of: ScanProgress.self, bufferingPolicy: .bufferingNewest(1))
         let meter = ProgressMeter(
             scan: number, interval: progressInterval, continuation: continuation)
-        let run = try run(lease, details: .none, meter: meter)
+        let run = try run(.location(lease), details: .none, meter: meter)
         return Scan(number: number, progress: stream, run: run)
     }
 
@@ -77,11 +80,13 @@ public struct TreeScanner: Sendable {
     func walk(
         _ lease: AccessLease, details: DetailScope
     ) throws(ScanError) -> (tree: ScanTree, details: [FileDetail]) {
-        try run(lease, details: details, meter: nil).completion.wait().get()
+        try run(.location(lease), details: details, meter: nil).completion.wait().get()
     }
 
-    private func run(
-        _ lease: AccessLease, details: DetailScope, meter: ProgressMeter?
+    /// Her okumanın başladığı yer; indirme kuralı burada denetlenir
+    /// Where every reading starts; the download rule is checked here
+    func run(
+        _ source: ScanRun.Source, details: DetailScope, meter: ProgressMeter?
     ) throws(ScanError) -> ScanRun {
         guard downloadsAreDisabled() else {
             throw .downloadPolicyNotInEffect
@@ -89,9 +94,15 @@ public struct TreeScanner: Sendable {
         guard !stuckWorkers.isOverLimit else {
             throw .tooManyStuckWorkers
         }
-        let run = ScanRun(scanner: self, lease: lease, details: details, meter: meter)
+        let run = ScanRun(scanner: self, source: source, details: details, meter: meter)
         try run.start()
         return run
+    }
+
+    /// Okunan bir öğenin sınırdan yediği pay: düğümü ve adı
+    /// What an item read takes of the limit: its node and its name
+    package static func readSize(nameLength: Int) -> Int {
+        MemoryLayout<ScanTree.Node>.stride + nameLength
     }
 
     func builder(

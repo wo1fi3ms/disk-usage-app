@@ -48,6 +48,7 @@ private func block(_ depth: Int, _ flags: NodeFlags) -> BlockReason? {
     #expect(block(2, .countedElsewhere) == .firmlink)
     #expect(block(2, [.countedElsewhere, .hardLink]) == .linkedFolder)
     #expect(block(2, .hardLink) == .linkedFolder)
+    #expect(block(2, .readByHelper) == .readByHelper)
     // Paketin kendisi taşınabilir / A package itself can be moved
     #expect(block(2, .package) == nil)
     let tree = FlaggedTree()
@@ -58,6 +59,7 @@ private func block(_ depth: Int, _ flags: NodeFlags) -> BlockReason? {
     for depth in [0, 1] {
         #expect(block(depth, [.mountPoint, .otherSystemData]) == .otherSystemData)
         #expect(block(depth, .package) == .insidePackage)
+        #expect(block(depth, .readByHelper) == .readByHelper)
     }
 }
 
@@ -67,5 +69,6 @@ private func block(_ depth: Int, _ flags: NodeFlags) -> BlockReason? {
     #expect(block(3, .firmlink) == .containsProtectedFolder("below"))
     #expect(block(3, .countedElsewhere) == .containsProtectedFolder("below"))
     #expect(block(3, .hardLink) == .containsLinkedFolder("below"))
+    #expect(block(3, .readByHelper) == .containsItemsReadByHelper("below"))
     #expect(block(3, .package) == nil)
 }

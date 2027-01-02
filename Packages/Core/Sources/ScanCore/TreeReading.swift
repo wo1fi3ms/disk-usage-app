@@ -87,6 +87,11 @@ public struct NodeFlags: OptionSet, Hashable, Sendable {
     /// Dosyanın yer tutmayan boş bölgeleri var (`EF_IS_SPARSE`)
     /// The file has empty regions that take no space (`EF_IS_SPARSE`)
     public static let sparse = NodeFlags(rawValue: 1 << 17)
+    /// Bu sürecin okuyamadığı, başka haklarla okuyan yardımcı bir sürecin okuduğu öğe; klasörde
+    /// içindekiler böyle okundu. Hiçbir zaman taşınmaya sunulmaz.
+    /// An item this process could not read and a helper process with other rights did; for a
+    /// folder, what is in it was read that way. It is never offered for removal.
+    public static let readByHelper = NodeFlags(rawValue: 1 << 18)
 
     /// Klasörün içeriği eksik olabilir / The contents of a folder may be incomplete
     public static let unreadable: NodeFlags = [.permissionDenied, .privacyDenied, .readFailed]

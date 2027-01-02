@@ -13,8 +13,10 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 | `Packages/Core`, `VolumeInfo` | Mount table, the local disks of the start screen, size, used and free space and purgeable estimate of a volume |
 | `Packages/Core`, `ChartLayout` | Grouping rule, node and half ring layouts, hit testing. No drawing |
 | `Packages/Core`, `TrashCore` | Trash policy, checks before and after a move, Trash service, overlay for moved items |
+| `Packages/Core`, `AdminScan` | The app's half of the administrator scan: message format, request, checks on the answer. The app does not use it yet |
+| `Packages/Core`, `AdminScanHelper` | The helper's half of the administrator scan, as a library: checks on the request, opening and reading the folders. No program uses it yet |
 | `Packages/Core`, `UpdateCheck` | The check for a new version: the one request, reading its answer, consent and the daily limit. The only part that uses the network. Direct channel only |
-| `Packages/Core`, `scan-bench` | Local command-line tool that times a scan. Not part of the app, not shipped |
+| `Packages/Core`, `scan-bench`, `admin-scan-bench` | Local command-line tools that time a scan and the parts of an administrator scan. Not part of the app, not shipped |
 | `Packages/Core/Tests` | Tests and the fixture generator (`TestSupport`, not part of any product) |
 | `Config/App.xcconfig` | Product name, release slug, repository owner, bundle identifier, version and deployment target; `Config/Info.plist` adds the repository to the generated property list |
 | `scripts/` | Translation check, personal data check, the screen rendering tool and the release scripts ([releasing.md](releasing.md)) |
@@ -23,7 +25,9 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 
 ## Access boundary
 
-Everything that reads files (scan, freed space, volume measurement) takes an `AccessLease`, never a path or URL. `VolumeInfo` is below that line: it takes mount point paths and reads figures of mounted volumes, and lists no files. Outside the package a lease can only come from a `LocationAccess`: the system open panel, or an item dropped on the window. A third one, for the scan button of a listed disk, can only be made inside the package. The boundary stops accidental use, not a determined caller: the way that takes a dropped item also gives a lease to code that puts a URL into an item provider. A released lease is refused, also by a scan that is already running. Every scan worker holds the lease: after a release the access itself ends only when the last holder has left, so it is not withdrawn under a worker that is inside a system call (in the direct build there is nothing to withdraw). The package has a `package`-level factory, used by the tests and by `scan-bench`.
+Everything that reads files (scan, freed space, volume measurement) takes an `AccessLease`, never a path or URL. `VolumeInfo` is below that line: it takes mount point paths and reads figures of mounted volumes, and lists no files. Outside the package a lease can only come from a `LocationAccess`: the system open panel, or an item dropped on the window. A third one, for the scan button of a listed disk, can only be made inside the package. The boundary stops accidental use, not a determined caller: the way that takes a dropped item also gives a lease to code that puts a URL into an item provider. A released lease is refused, also by a scan that is already running. Every scan worker holds the lease: after a release the access itself ends only when the last holder has left, so it is not withdrawn under a worker that is inside a system call (in the direct build there is nothing to withdraw). The package has a `package`-level factory, used by the tests and by the benchmark tools.
+
+One reading has no lease: `FolderReading` reads a folder that its caller has already opened. It is meant for the helper of the administrator scan, is `package`-level, and takes an open descriptor instead of a path. What the app links of the administrator scan (`AdminScan`) opens no files; the code that opens folders by path is in a product of its own (`AdminScanHelper`), which the app must not link.
 
 ## Scan tree
 
@@ -50,7 +54,7 @@ Sizes:
 - A file with several hard links is counted once. The link whose path sorts first (name by name, as bytes) has the size; the others show 0 and are flagged. The node keeps the real sizes and the tree keeps the names that share one count together, so that a layer which removes the counted one can move the size to the next in path order.
 - HFS+ can also hold hard links to folders. The contents of such a folder are listed once and put under the path that sorts first among those that can be opened; the others are flagged and show 0. Unlike files they form no group, so the size cannot be passed on.
 - APFS clones that are pure copies (files of one volume with the same clone id and the same allocated size) are counted once, at the path that sorts first; the others show 0 and are flagged as copies counted elsewhere. Only copies the scan saw count: in a scan of one folder, a copy outside it does not matter. A file with hard links is first handled as a hard link and then takes part as one file. A copy that was partly changed has a clone id of its own: it counts in full and is flagged "may share blocks", as is the counted copy, so where such files exist the totals are an upper bound. The same holds for a copy whose resource fork was written afterwards: it keeps the id but not the size. Copies with the same id and size whose resource forks differ only in content are not told apart. File systems without clones, and files that do not report that they may share blocks, count as before.
-- Clone ids are read with the listing and kept only for files that may share blocks and take space, in a table apart from the nodes (12 bytes each). Grouping them needs one sort.
+- Clone ids are read with the listing and kept only for files that may share blocks and take space, in a table apart from the nodes (12 bytes each). Grouping them needs one sort. The table stays with the tree, so that copies can be grouped again when the result of another reading is added.
 - A file that is not on this Mac counts with its local allocated size; its logical size is its full length. It is flagged "not local".
 - A node whose size, or the size of something below it, could not be read is flagged as a lower bound. Mount points do not count towards that; a folder that is not local does.
 - Totals stop at the largest value instead of overflowing.
@@ -158,7 +162,7 @@ Both layouts can be resized without reading the tree again; a chart does so when
 | Second level and below in `~/Library`; dot items at the home root and what is in them; inside `/opt/homebrew` and `/usr/local`; photo libraries; backups on the start-up disk | Extra confirmation |
 | Inside a local external volume without macOS, if the user owns the item | Allowed; extra confirmation if the volume ignores ownership |
 
-Blocked even there: those places and the standard home folders themselves, direct children of `~/Library`, the root of a synced area (see below), keychains, volume roots, mount points, firmlinks, the inside of packages, what is in the Trash, this app, items the system protects or that are locked, folders with several hard links, and the scanned location itself. On external volumes also `Library`, `System`, `Users` and all dot items at the root, and backups with the folders that hold them. Volumes that are read-only, not local, or not APFS or HFS+ with persistent ids and a UUID are view only, as is an external volume with macOS on it or with a Time Machine backup in the APFS layout.
+Blocked even there: those places and the standard home folders themselves, direct children of `~/Library`, the root of a synced area (see below), keychains, volume roots, mount points, firmlinks, the inside of packages, what is in the Trash, this app, items the system protects or that are locked, folders with several hard links, what the [administrator scan](#administrator-scan) read and every folder that holds such items, and the scanned location itself. On external volumes also `Library`, `System`, `Users` and all dot items at the root, and backups with the folders that hold them. Volumes that are read-only, not local, or not APFS or HFS+ with persistent ids and a UUID are view only, as is an external volume with macOS on it or with a Time Machine backup in the APFS layout.
 
 The path is read back from the open descriptor of the parent folder. To be blocked, a match by name (ignoring case, Unicode form and invisible characters) or by device and inode is enough; to be allowed, the path must match byte for byte and the folder by its identity too. This app is known by its identity at launch, by its path, and, when macOS runs it from a randomized read-only location, by its inode alone; if it was not found at launch, nothing is moved.
 
@@ -177,6 +181,89 @@ The path is read back from the open descriptor of the parent folder. To be block
 **Overlay** (`TreeOverlay`): wraps a `ScanTree` and implements `TreeReading` without the moved items. Totals and lower-bound marks of the folders above are worked out again, and the size of a removed counted hard link or copy passes to the first link or copy that remains in path order, so the result equals a new scan that does not cover the Trash.
 
 Tests make real moves only inside disk images they mount themselves, after checking that the Trash of the image is inside the image. Everything else uses a stand-in. No step of a test image can ask for a password: images are made and attached unmounted with `hdiutil`, mounted with `/sbin/mount` and let go with `umount` and `hdiutil detach`, one at a time, and `diskutil` is not used. ExFAT cannot be mounted that way unless its kernel extension is already loaded, so its cases are left out otherwise.
+
+## Administrator scan
+
+An optional, read-only second reading of the folders that file permissions closed to the user's own scan (`EACCES`), by a helper process with administrator rights. **The app does not use it yet**: this is the part that needs no such rights. The helper program, its installation, the connection, the real confirmation and the screens are missing. Everything here runs in the tests with a stand-in for the helper.
+
+The parts:
+
+- `AdminScan` (app side): the message format, `AdminScanRequest`, `AdminScanAnswer`.
+- `AdminScanHelper` (helper side): `HelperService`, one per process, and a `HelperConnection` for each connection. What it offers is the version, start and cancel; `invalidate()` is for the owner of the connection when it is lost.
+- `ScanCore`: `FolderReading`, `closedFolders`, `FolderReadings` (what another reading found, checked item by item) and `ScanTree.adding` (the merge). It knows nothing about rights or messages.
+
+A build for the App Store leaves out both products.
+
+### One scan
+
+1. The request lists the topmost closed folder of each branch: path, device, inode and the UUID of the volume. Folders closed by privacy protection (`EPERM`), firmlinks and folders on other volumes are not asked for. The helper does not go through the disk again.
+2. The helper checks the request, then takes the only scan slot; a second scan is refused as busy.
+3. It makes sure that the rules of its own process are in effect (no downloads of dataless files, no automounts), then asks for the administrator's confirmation: once for every scan, before the first folder is opened. Without a yes nothing is opened, and a scan that was cancelled before that asks nobody. How the confirmation is obtained is a parameter (`AdministratorCheck`). It gets the whole request, so that it can tie the confirmation to it, and learns when the scan is cancelled while the question is open.
+4. Folder by folder: a path that leads to a network volume by the mount table is not opened. Any other is opened without following a link anywhere in it (`O_NOFOLLOW_ANY`); on the open descriptor the volume has to be local, and device, inode and, if the scan knew it, the volume UUID have to be those of the request. Then the directory reader of the normal scan reads it. No path is used after that. Each folder is opened on a thread of its own: if the volume does not answer, a cancel leaves that thread behind, and it counts as stuck like a worker.
+5. The answer is sent in chunks. When it is complete the app merges it into a new tree.
+
+The reading follows the rules of a normal scan with two differences. Firmlinks are not entered. Packages are marked by the app, so that the helper needs no lookup of document types.
+
+### Messages
+
+Flat records, little endian, without padding. A request has a version, a random scan number and the folders. An answer is a sequence of chunks, each with the version, the scan number and a running number, followed by whole records: a folder with its outcome, an item, or the end. The items of a folder come level by level, each pointing to its parent before it.
+
+| Limit | Value |
+|---|---|
+| Folders in a request | 20,000, and 4 MiB in all; the rest stays unread |
+| A chunk | 1 MiB |
+| Chunks on their way | 4; the helper waits for an acknowledgement before it sends more |
+| No acknowledgement | After 120 seconds the helper stops and its side of the connection is told to end it |
+| All items of an answer | 1 GiB, counted as 56 bytes and the name: about 14 million items |
+| Levels below a folder | 1,024 |
+| A name | 1,023 bytes |
+| Different devices of mount points | 64 |
+
+A folder that does not fit what is left of the limits is left out as a whole and stays unread; the scan goes on with the next. The helper holds the tree of one folder at a time and writes nothing to disk.
+
+Neither side trusts the other:
+
+- **The helper** accepts only absolute paths without empty, `.` or `..` parts, in rising order, so that no path repeats or begins with another, and checks counts and lengths. A device and inode may appear only once. A folder inside another one is not recognised if the two paths are spelled differently (upper and lower case, the two paths of the Data volume); it would be read twice. The helper cannot tell whether a folder really is closed to the user: a confirmation covers every folder in the request, whatever it is.
+- **The app** accepts only folders it asked for, in the order of the request, and checks counts, names, parents, flags and limits before an item is stored. Flags that the app sets itself are refused. Children are adjacent and there can be no cycles, since parents never go back and always point to an earlier item. Chunks of another scan are skipped; the first error makes the whole answer void.
+
+Cancelling, or losing the connection, stops the workers and sends nothing more. The slot is free once the thread of the scan has left, so a start right after a cancel can still be refused as busy. System calls that do not return, and workers about to leave, can outlive it; with more than 16 of them stuck the next scan ends with `EBUSY`. Whatever goes wrong, the tree of the user's own scan is not touched.
+
+### Merging
+
+`ScanTree.adding` builds a new tree from the old one and the answer. Apart from the mark below and the firmlinks named here, it equals that of a single scan that could read everything: hard links, pure copies and linked folders count once across both readings by the same rule of path order, and totals, lower bounds, mount points and the list of unread folders follow from the new tree. Node numbers are different in the new tree, so a selection has to be found again by path.
+
+- A folder the helper could not open stays unread: closed by permissions, closed by privacy protection (`EPERM`), or not readable if it is gone or is another folder by now.
+- Below the Data volume, a folder that the first pass counted through its firmlink is not counted again.
+- A firmlink whose own target was closed stays unread. In a scan of the start-up disk the contents are under the path on the Data volume; in a scan of a folder they are not asked for. A firmlink inside a closed folder is listed as not readable.
+- If the scanned location itself was closed, the UUID of its volume stays unknown.
+
+Every item that came from the helper, and every closed folder it read, is flagged `readByHelper`. The Trash policy refuses a flagged item, everything below it and every folder that holds one. The flag is part of the tree, so this does not depend on the helper still being there.
+
+### What the missing parts have to do
+
+- **The helper program** calls `HelperService.prepareProcess()` before it looks at any file, accepts only connections of the app, and calls `invalidate()` when one is lost. When the helper gives up (`didGiveUp`), it ends the connection, so that the app does not wait for the rest.
+- **The confirmation** is good for one request and for one use.
+- **The app** never links `AdminScanHelper`; a test looks for the import.
+- **A review made before the merge** knows nothing of the mark: a folder that held an unread part then can still be confirmed and moved. So pending reviews have to be withdrawn before the merged tree is shown, and no merge may be shown while a move runs.
+- **Items moved since the scan** are only missing in the `TreeOverlay`, not in the tree below it. They are in the merged tree again and have to be taken out by path.
+
+### Measurements
+
+`admin-scan-bench` makes up 1,010,100 entries (110,100 folders; of the files 5 % hard links and 10 % copies). Release build, Apple silicon, median of three runs, memory above what was in use before:
+
+| Step | Time | Peak memory | Kept |
+|---|---|---|---|
+| Helper: write 1,010,100 items as chunks | 0.21 s | under 1 MB | none |
+| App: check 74 MB in 72 chunks | 0.08 s | 76 MB | 76 MB until merged |
+| App: merge into a tree of 3 nodes | 0.13 s | 135 MB | 76 MB |
+| App: merge into a tree of 1,010,103 nodes | 0.29 s | 283 MB | 155 MB |
+
+The times leave out the listing itself, which costs what a normal scan costs, and the transport between the processes.
+
+```bash
+swift build -c release --package-path Packages/Core --product admin-scan-bench
+MallocLargeCache=0 Packages/Core/.build/release/admin-scan-bench
+```
 
 ## Access guide and unread folders
 

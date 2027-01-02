@@ -41,6 +41,8 @@ extension BlockReason {
         case .systemProtected: Phrase("macOS protects it.")
         case .locked: Phrase("It is locked. Unlock it in Finder first.")
         case .linkedFolder: Phrase("It is a folder that has more than one path.")
+        case .readByHelper:
+            Phrase("It was found by the administrator scan, which only looks and changes nothing.")
         case .containsMountPoint(let path):
             Phrase("Another volume is attached inside it: %@", displayName(path))
         case .containsProtectedFolder(let path):
@@ -50,6 +52,8 @@ extension BlockReason {
             Phrase("It holds a folder that has more than one path: %@", displayName(path))
         case .containsSyncRoot(let path):
             Phrase("It holds the top folder of a synced area: %@", displayName(path))
+        case .containsItemsReadByHelper(let path):
+            Phrase("It holds items found by the administrator scan: %@", displayName(path))
         case .notVerified(let failure): failure.phrase
         }
     }

@@ -30,9 +30,15 @@ public struct ScanTree: TreeReading {
     let nodes: [Node]
     let names: [UInt8]
     /// Birim tablosu: `volumeIndex` -> `st_dev` / Volume table: `volumeIndex` -> `st_dev`
-    let devices: [Int32]
+    package let devices: [Int32]
     /// Sabit bağlar ve saf kopyalar / Hard links and pure copies
     let countGroups: CountGroups
+    /// Klon kimliği olan düğümler, düğüm sırasında, ve kimlikleri: başka bir okumanın sonucu
+    /// eklenirken kopyalar yeniden gruplanır.
+    /// The nodes with a clone id, in node order, and their ids: copies are grouped again when the
+    /// result of another reading is added.
+    let cloneNodes: [UInt32]
+    let cloneIDs: [UInt64]
     /// Taranan konumun içinde geçilmeyen bağlama noktaları; başlangıç diskinin Data düğümü
     /// sayıldığı için burada yoktur.
     /// Mount points inside the scanned location that were not crossed; the Data node of the
@@ -61,7 +67,7 @@ public struct ScanTree: TreeReading {
         String(decoding: bytes(of: node), as: UTF8.self)
     }
 
-    private func bytes(of node: NodeID) -> ArraySlice<UInt8> {
+    package func bytes(of node: NodeID) -> ArraySlice<UInt8> {
         let entry = self[node]
         let start = Int(entry.nameOffset)
         return names[start..<start + Int(entry.nameLength)]
@@ -179,16 +185,27 @@ public struct ScanTree: TreeReading {
 }
 
 /// Ağaca henüz eklenmemiş bir öğe / An item not yet added to the tree
-struct NewNode {
-    var sizes = NodeSizes(allocated: 0, logical: 0)
-    var flags: NodeFlags = []
-    var device: Int32
-    var inode: UInt64 = 0
-    var modificationTime = FileTime(seconds: 0, nanoseconds: 0)
+package struct NewNode: Sendable {
+    package var sizes = NodeSizes(allocated: 0, logical: 0)
+    package var flags: NodeFlags = []
+    package var device: Int32
+    package var inode: UInt64 = 0
+    package var modificationTime = FileTime(seconds: 0, nanoseconds: 0)
     var linkCount: UInt32 = 1
     /// Yalnızca blok paylaşıyor olabilecek, yer tutan dosyalarda; ötekilerde 0
     /// Only on files that may share blocks and take space; 0 otherwise
-    var cloneID: UInt64 = 0
+    package var cloneID: UInt64 = 0
+}
+
+extension NewNode {
+    package init(
+        sizes: NodeSizes, flags: NodeFlags, device: Int32, inode: UInt64,
+        modificationTime: FileTime, cloneID: UInt64
+    ) {
+        self.init(
+            sizes: sizes, flags: flags, device: device, inode: inode,
+            modificationTime: modificationTime, linkCount: 1, cloneID: cloneID)
+    }
 }
 
 /// Ağacı kurar. Bir klasörün çocukları art arda eklenmelidir.
@@ -405,7 +422,7 @@ struct ScanTreeBuilder: Sendable {
         }
         return ScanTree(
             rootPath: rootPath, nodes: nodes, names: names, devices: devices,
-            countGroups: countGroups,
+            countGroups: countGroups, cloneNodes: cloneNodes, cloneIDs: cloneIDs,
             mountPoints: mountPoints.reversed(), rootVolumeID: rootVolumeID,
             firmlinkVolumeID: firmlinkVolumeID)
     }
@@ -494,10 +511,10 @@ struct ScanTreeBuilder: Sendable {
     private typealias CloneFile = (volume: UInt16, cloneID: UInt64, allocated: UInt64, node: UInt32)
 
     /// Klon kimliği olan her dosya bir kez, kimlik ve boyut sırasında; sabit bağlı dosyayı sayılan
-    /// bağı temsil eder. Kimlikler burada bırakılır.
+    /// bağı temsil eder.
     /// Each file with a clone id once, in the order of id and size; a hard linked file is stood
-    /// for by its counted link. The ids are let go here.
-    private mutating func cloneFiles(
+    /// for by its counted link.
+    private func cloneFiles(
         links: [[UInt32]], groupOfLink: [UInt32: Int]
     ) -> [CloneFile] {
         var files: [CloneFile] = []
@@ -526,8 +543,6 @@ struct ScanTreeBuilder: Sendable {
         for (number, cloneID) in others where taken.insert(number).inserted {
             add(links[number][0], cloneID)
         }
-        cloneNodes = []
-        cloneIDs = []
         files.sort {
             ($0.volume, $0.cloneID, $0.allocated, $0.node)
                 < ($1.volume, $1.cloneID, $1.allocated, $1.node)

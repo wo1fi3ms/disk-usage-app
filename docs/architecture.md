@@ -7,6 +7,7 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 | Part | Contents |
 |---|---|
 | `App/` | The app: start, scanning, result and error screens, the outline list, the detail panel with its two charts, the access guide, the list of unread folders, the sheet of a move to the Trash, the Settings window and the string catalog (English and Turkish) |
+| `Helper/` | The helper program of the administrator scan: one line that starts `AdminScanHelper`. It is inside the app bundle. Direct channel only |
 | `Packages/Core`, `BrowseCore` | What the screens show and do, without views: session and scan state, the list's rows and selection, the flow of a move to the Trash, the elements of the charts, the width of the panel, error and item states, colour tones, the choice of language |
 | `Packages/Core`, `LeasedAccess` | The access lease: the one thing that lets code read a location. Links no window framework |
 | `Packages/Core`, `FileAccess` | Location selection (system open panel, a dropped folder, a listed disk), which gives a lease |
@@ -14,13 +15,15 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 | `Packages/Core`, `VolumeInfo` | Mount table, the local disks of the start screen, size, used and free space and purgeable estimate of a volume |
 | `Packages/Core`, `ChartLayout` | Grouping rule, node and half ring layouts, hit testing. No drawing |
 | `Packages/Core`, `TrashCore` | Trash policy, checks before and after a move, Trash service, overlay for moved items |
-| `Packages/Core`, `AdminScan` | The app's half of the administrator scan: message format, request, checks on the answer. The app does not use it yet |
-| `Packages/Core`, `AdminScanHelper` | The helper's half of the administrator scan, as a library: checks on the request, opening and reading the folders. No program uses it yet |
+| `Packages/Core`, `AdminScan` | The app's half of the administrator scan: message format, request, checks on the answer. No screen uses it yet |
+| `Packages/Core`, `AdminScanClient` | The app's end of the connection to the helper, and the registration of the helper. No screen uses it yet |
+| `Packages/Core`, `AdminScanLink` | What both ends agree on: the calls, the form of the proof, the names and how a signature is checked. Opens no files, asks for no rights |
+| `Packages/Core`, `AdminScanHelper` | The helper's half of the administrator scan: the listener, the confirmation, checks on the request, opening and reading the folders |
 | `Packages/Core`, `UpdateCheck` | The check for a new version: the one request, reading its answer, consent and the daily limit. The only part that uses the network. Direct channel only |
 | `Packages/Core`, `scan-bench`, `admin-scan-bench` | Local command-line tools that time a scan and the parts of an administrator scan. Not part of the app, not shipped |
 | `Packages/Core/Tests` | Tests and the fixture generator (`TestSupport`, not part of any product) |
-| `Config/App.xcconfig` | Product name, release slug, repository owner, bundle identifier, version and deployment target; `Config/Info.plist` adds the repository to the generated property list |
-| `scripts/` | Translation check, personal data check, the screen rendering tool and the release scripts ([releasing.md](releasing.md)) |
+| `Config/App.xcconfig` | Product name, release slug, repository owner, bundle identifier, version, deployment target and the switch of the administrator scan; `Config/Info.plist` adds the repository to the generated property list |
+| `scripts/` | Translation check, personal data check, checks of the bundle and of privileged calls, the screen rendering tool and the release scripts ([releasing.md](releasing.md)) |
 
 `App.xcodeproj` uses a file-system-synchronized folder for `App/`, so adding a file there does not change the project file.
 
@@ -28,7 +31,7 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 
 Everything that reads files (scan, freed space, volume measurement) takes an `AccessLease`, never a path or URL. `VolumeInfo` is below that line: it takes mount point paths and reads figures of mounted volumes, and lists no files. Outside the package a lease can only come from a `LocationAccess`: the system open panel, or an item dropped on the window. A third one, for the scan button of a listed disk, can only be made inside the package. The boundary stops accidental use, not a determined caller: the way that takes a dropped item also gives a lease to code that puts a URL into an item provider. A released lease is refused, also by a scan that is already running. Every scan worker holds the lease: after a release the access itself ends only when the last holder has left, so it is not withdrawn under a worker that is inside a system call (in the direct build there is nothing to withdraw). The package has a `package`-level factory, used by the tests and by the benchmark tools.
 
-One reading has no lease: `FolderReading` reads a folder that its caller has already opened. It is meant for the helper of the administrator scan, is `package`-level, and takes an open descriptor instead of a path. What the app links of the administrator scan (`AdminScan`) opens no files; the code that opens folders by path is in a product of its own (`AdminScanHelper`), which the app must not link.
+One reading has no lease: `FolderReading` reads a folder that its caller has already opened. It is meant for the helper of the administrator scan, is `package`-level, and takes an open descriptor instead of a path. What the app links of the administrator scan (`AdminScan`, `AdminScanClient`) opens no files of the user; it reads its own bundle to recognise the registered helper; the code that opens folders by path is in a product of its own (`AdminScanHelper`), which the app must not link.
 
 ## Scan tree
 
@@ -185,21 +188,72 @@ Tests make real moves only inside disk images they mount themselves, after check
 
 ## Administrator scan
 
-An optional, read-only second reading of the folders that file permissions closed to the user's own scan (`EACCES`), by a helper process with administrator rights. **The app does not use it yet**: this is the part that needs no such rights. The helper program, its installation, the connection, the real confirmation and the screens are missing. Everything here runs in the tests with a stand-in for the helper.
+An optional, read-only second reading of the folders that file permissions closed to the user's own scan (`EACCES`), by a helper process with administrator rights. **No screen uses it yet**, so the app neither registers nor calls the helper. The tests run both ends over anonymous connections, with stand-ins for the signature, the confirmation and the registration; what only a copy signed with a Developer ID can show is listed below.
 
 The parts:
 
 - `AdminScan` (app side): the message format, `AdminScanRequest`, `AdminScanAnswer`.
-- `AdminScanHelper` (helper side): `HelperService`, one per process, and a `HelperConnection` for each connection. What it offers is the version, start and cancel; `invalidate()` is for the owner of the connection when it is lost.
+- `AdminScanClient` (app side): `HelperClient`, which runs one scan over a connection of its own, and `HelperRegistration`.
+- `AdminScanHelper` (helper side): `HelperProcess`, the whole program; `HelperListener`, its XPC end; `ConfirmationCheck`, the question to the administrator; `HelperService`, one per process, and a `HelperConnection` for each connection. What it offers is the version, start and cancel; `invalidate()` is called when the connection is lost.
+- `AdminScanLink` (both sides): the two XPC interfaces, the proof, `HelperNames` and `SignedIdentity`.
 - `ScanCore`: `FolderReading`, `closedFolders`, `FolderReadings` (what another reading found, checked item by item) and `ScanTree.adding` (the merge). It knows nothing about rights or messages.
 
-A build for the App Store leaves out both products.
+A build for the App Store says `ADMIN_SCAN = NO` in `Config/App.xcconfig`. Then the bundle holds neither the helper nor its launchd list, the app links none of the products above, and code under `#if ADMIN_SCAN` is not compiled.
+
+### The helper program
+
+The helper is a target of the Xcode project, `Contents/MacOS/<name>Helper`, with its launchd list in `Contents/Library/LaunchDaemons`. The list is written from the build settings. Product name and bundle identifier in `Config/App.xcconfig` are the only source: launchd label, Mach service, signing identifier and the name of the list are the bundle identifier with `.helper`. At run time the code takes the identifier from its own signature. `check_bundle.py` and the tests fail if one of them differs.
+
+launchd starts the helper when the app connects. There is no `RunAtLoad` and no `KeepAlive`. The process ends after 15 seconds without a running scan; an open connection does not keep it, nor does a cancelled scan that hangs in a system call. launchd starts a job at most once in 10 seconds (`launchd.plist(5)`, `ThrottleInterval`), so a scan right after the helper ended can begin late.
+
+`main` is one call, so that all the logic can be tested in the package. The helper links no window framework and no code that registers; the bundle check looks at the libraries it links.
+
+### The connection
+
+Both ends check the signature of the other before any message counts: the listener with `setConnectionCodeSigningRequirement`, the app with `setCodeSigningRequirement`. The requirement names Apple's anchor, the two marks of a Developer ID certificate, the team and the exact identifier of the other program. The team is not written down anywhere. Each side reads it from its own signature and then has the system confirm that its running code is valid and meets a requirement with that very team (`SecCodeCheckValidity`). **A copy without a Developer ID signature**, such as every build made from this repository, has no identity in this sense: its helper exits before it listens, and the app says that the scan is not available.
+
+The interface is `version`, `start` and `cancel`, and one call back to the app, `receive`, answered when a chunk has been dealt with. `Data` is the only class allowed. Sizes are checked before anything is decoded.
+
+Nothing waits for ever. The app opens a connection for each scan, asks the helper for a sign of life every 15 seconds and gives up after 45 seconds of silence; a quiet scan that is alive is waited for. If the connection is interrupted or lost, the scan ends on both sides and is not resumed. The helper ends the connection when the app no longer acknowledges chunks.
+
+### The confirmation
+
+The helper, not the app, asks an administrator, once for every scan and after the request has arrived. The app only sends the external form of an empty authorization object, which lets the dialog appear in the session of the user, and the language. The form carries no right, so a stolen or repeated one leads to a new dialog and to nothing else. In this order the helper:
+
+1. reads the rule of the right `system.privilege.admin` (`kAuthorizationRightExecute`) and refuses unless it makes a member of the group `admin` authenticate;
+2. asks for the right without allowing interaction. If it is given, there is an old confirmation or a rule that asks nobody, and the scan is refused. If not, the next call has to ask someone;
+3. asks with interaction. The answer is the return value of this one call and is kept nowhere, so it belongs to the request at hand;
+4. destroys the right and the object.
+
+Nothing is written to the system's authorization database. An own right with a timeout of 0 would need an entry there.
+
+| Guarantee | Source |
+|---|---|
+| A call without the interaction flag fails if someone would have to be asked | `Authorization.h`, `kAuthorizationFlagInteractionAllowed` |
+| The right gained in the call does not outlive it | `Authorization.h`, `kAuthorizationFlagDestroyRights` |
+| Creating an object without asking for rights raises no dialog | `Authorization.h`, `AuthorizationCreate` |
+| Reading a rule is open to everyone | `AuthorizationDB.h`, `AuthorizationRightGet` |
+| One yes, one scan | Our own code: the answer is a return value, and the scan that asked holds the only slot |
+
+The text of the dialog is written by the helper. It gives the number of folders and says that names, sizes and dates of everything inside are read, for one scan, and that nothing is changed.
+
+If the scan is cancelled while the dialog is open, the helper process ends, and the dialog should go with it: there is no documented call that takes an open dialog away. A dialog without an answer counts as a no after five minutes.
+
+### Registration
+
+`HelperRegistration` tells whether the helper is unavailable in this copy (no Developer ID signature, not part of the build, or the app is not in the Applications folder), not registered, waiting for an administrator's approval in System Settings, of another version, or ready. Nothing registers by itself; `register()` and `unregister()` are for a request of the user. Registering goes through `SMAppService`, behind a protocol.
+
+After an update the registration is that of the old helper. `SMAppService.h` recommends to unregister and register again, which `register()` does. To notice this, the app keeps a fingerprint of the helper and its launchd list in its preferences. The fingerprint is no security check.
+
+### What only a signed copy can show
+
+Tests, scripts and tools never register a job and never raise an administrator, Touch ID or keychain dialog; `check_privileges.py` keeps such calls in three small files and out of everything else. So these points are not covered by any test: that the dialog appears for every scan and how its text looks, that it disappears with the process, the approval in System Settings, and that two copies with the same Developer ID accept each other.
 
 ### One scan
 
 1. The request lists the topmost closed folder of each branch: path, device, inode and the UUID of the volume. Folders closed by privacy protection (`EPERM`), firmlinks and folders on other volumes are not asked for. The helper does not go through the disk again.
 2. The helper checks the request, then takes the only scan slot; a second scan is refused as busy.
-3. It makes sure that the rules of its own process are in effect (no downloads of dataless files, no automounts), then asks for the administrator's confirmation: once for every scan, before the first folder is opened. Without a yes nothing is opened, and a scan that was cancelled before that asks nobody. How the confirmation is obtained is a parameter (`AdministratorCheck`). It gets the whole request, so that it can tie the confirmation to it, and learns when the scan is cancelled while the question is open.
+3. It makes sure that the rules of its own process are in effect (no downloads of dataless files, no automounts), then asks for the administrator's confirmation: once for every scan, before the first folder is opened. Without a yes nothing is opened, and a scan that was cancelled before that asks nobody. How the confirmation is obtained is a parameter (`AdministratorCheck`); the program uses `ConfirmationCheck`, described above.
 4. Folder by folder: a path that leads to a network volume by the mount table is not opened. Any other is opened without following a link anywhere in it (`O_NOFOLLOW_ANY`); on the open descriptor the volume has to be local, and device, inode and, if the scan knew it, the volume UUID have to be those of the request. Then the directory reader of the normal scan reads it. No path is used after that. Each folder is opened on a thread of its own: if the volume does not answer, a cancel leaves that thread behind, and it counts as stuck like a worker.
 5. The answer is sent in chunks. When it is complete the app merges it into a new tree.
 
@@ -242,9 +296,8 @@ Every item that came from the helper, and every closed folder it read, is flagge
 
 ### What the missing parts have to do
 
-- **The helper program** calls `HelperService.prepareProcess()` before it looks at any file, accepts only connections of the app, and calls `invalidate()` when one is lost. When the helper gives up (`didGiveUp`), it ends the connection, so that the app does not wait for the rest.
-- **The confirmation** is good for one request and for one use.
-- **The app** never links `AdminScanHelper`; a test looks for the import.
+- **The app** never links `AdminScanHelper`; a test looks for the import. Code that uses `AdminScanClient` goes under `#if ADMIN_SCAN`.
+- **The screens** offer registering only when the user asks for it, and make use of every state above, also after an update.
 - **A review made before the merge** knows nothing of the mark: a folder that held an unread part then can still be confirmed and moved. So pending reviews have to be withdrawn before the merged tree is shown, and no merge may be shown while a move runs.
 - **Items moved since the scan** are only missing in the `TreeOverlay`, not in the tree below it. They are in the merged tree again and have to be taken out by path.
 
@@ -369,6 +422,7 @@ These hold for all code, existing and planned.
 
 - **Local only.** Files are read on this Mac and nothing about them leaves it. Network volumes are not scanned in the first release.
 - **Trash only.** The app only ever moves items to the Trash, after confirmation. It does not delete permanently, and protected locations are blocked.
+- **Administrator rights only to read, and only when asked.** They belong to one small program that offers a single read-only scan, in the direct channel only. It reads nothing without a fresh confirmation, and no test, script or build step uses such rights.
 - **One connection only.** The check for a new version is the only network use, in the direct channel only and never before the user agrees or asks (below). No telemetry, no built-in updater.
 - **No signing secrets in the repository or on GitHub.** Builds here are signed ad hoc; release signing happens on the owner's machine ([releasing.md](releasing.md)).
 - **Two languages.** User-facing text exists in English and Turkish. The build checks enforce this for localizable strings in the app target; a test covers the keys that `BrowseCore` returns.

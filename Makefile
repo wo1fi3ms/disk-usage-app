@@ -54,4 +54,4 @@ store-check:
 	xcodebuild -project App.xcodeproj -scheme App -configuration Release \
 		-derivedDataPath build/StoreData -destination 'generic/platform=macOS' \
 		ARCHS=arm64 ADMIN_SCAN=NO -quiet build
-	python3 scripts/check_bundle.py --store build/StoreData/Build/Products/Release/DiskUsage.app
+	python3 scripts/check_bundle.py --store build/StoreData/Build/Products/Release/$(PRODUCT_NAME).app

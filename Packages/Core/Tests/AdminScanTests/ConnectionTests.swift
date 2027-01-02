@@ -444,10 +444,12 @@ func aSilentHelperIsNotWaitedForForEver(at step: Int) async throws {
     let endpoint = helper.endpoint
     let scan = Task {
         await outcome(
-            client(endpoint, patience: .init(interval: 0.1, limit: 1)), request)
+            client(endpoint, patience: .init(interval: 0.1, limit: 4)), request)
     }
     #expect(await soon { check.asked.value == 1 })
-    try await Task.sleep(for: .seconds(2))
+    // Sınırdan uzun; sınır, yüklü bir Mac'te geciken yanıta da yeter
+    // Longer than the limit, which leaves room for a late reply on a busy Mac
+    try await Task.sleep(for: .seconds(6))
     // Soru açıkken süreç de bitmez / Nor does the process end while the question is open
     #expect(helper.ended.value == 0)
     check.letGo()

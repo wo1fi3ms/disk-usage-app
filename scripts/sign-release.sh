@@ -221,6 +221,9 @@ while IFS= read -r -d '' item; do
         fail "code without a signature from the build: ${item#"$work/app/"}"
     [ ! -s "$work/entitlements" ] || fail "entitlements this script does not know: ${item#"$work/app/"}"
 done < "$work/order"
+# Yalnızca bilinen dosyalar imzalanır: fazladan bir program Developer ID imzası alamaz
+# Only known files are signed: an extra program cannot get a Developer ID signature
+python3 -I scripts/check_bundle.py "$app" || fail "the bundle is not as expected"
 
 step "Review"
 # Bu bir hatırlatmadır: betiğin kendisi de incelenen kodun parçasıdır. Asıl inceleme, betik çalıştırılmadan

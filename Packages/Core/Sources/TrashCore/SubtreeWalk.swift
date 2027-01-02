@@ -1,6 +1,6 @@
 import Darwin
-import FileAccess
 import Foundation
+import LeasedAccess
 import ScanCore
 
 /// Bir klasörün altını diskten okur ve taşımayı engelleyen ya da ek onay isteyen her şeyi

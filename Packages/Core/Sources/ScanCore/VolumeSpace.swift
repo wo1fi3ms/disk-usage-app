@@ -1,4 +1,4 @@
-import FileAccess
+import LeasedAccess
 import VolumeInfo
 
 /// Birimin kullanımı ile ağacın saydığı toplam arasındaki farkın üç sonucu. Cümleleri arayüz

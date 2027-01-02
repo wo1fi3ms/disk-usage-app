@@ -1,4 +1,5 @@
 import AppKit
+import LeasedAccess
 
 /// Kullanıcıya bir konum seçtirir ve onun için kira verir.
 /// Lets the user pick a location and hands out a lease for it.

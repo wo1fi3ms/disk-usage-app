@@ -9,6 +9,8 @@ How a release of this app is made, and what you can and cannot verify about it. 
 3. The maintainer reads the changes since the last signed release, then runs [scripts/sign-release.sh](../scripts/sign-release.sh) on their own Mac. It signs the app, has Apple notarize it and adds it to the draft.
 4. The maintainer publishes the draft by hand. [homebrew.yml](../.github/workflows/homebrew.yml) then updates the Homebrew cask; pre-releases are skipped.
 
+The app holds two programs: the app itself and the helper of the administrator scan, which would run with root's rights once registered ([architecture.md](architecture.md)). No screen uses the helper yet. Every step below covers both.
+
 The signing key never reaches GitHub. It is in a keychain of its own on the maintainer's Mac, locked except while a release is being signed.
 
 ## What you can verify
@@ -57,6 +59,14 @@ It exits with 0 if both hold the same app, 1 if they do not and 2 if they could 
 
 The comparison was tested with ad hoc signatures made large on purpose. The maintainer also signed a copy of the unsigned build of `v0.1.0-rc.1` with the Developer ID (secure timestamp, not notarized): the earlier script refused it as it did the release candidate, the fixed script accepts it, and refuses it with one byte changed. The fixed script has not yet been run on a notarized and stapled app.
 
+**The app holds only the expected files.** Run on the unpacked signed app:
+
+```sh
+python3 scripts/check_bundle.py --stapled <App>.app
+```
+
+It compares the bundle with the exact list of files, requires the launchd list of the helper to be the expected one to the last key, checks that both programs have the identifiers derived from `Config/App.xcconfig` and no entitlements, and that the helper links only the libraries it needs, each in every architecture. The release workflow, the signing script and the check of the signed archive run it, too, so an extra program stops a release.
+
 ## What you cannot verify
 
 - **The attestation does not cover the signed archive.** It is made outside GitHub Actions. What ties it to the source is the comparison above.
@@ -71,6 +81,8 @@ The comparison was tested with ad hoc signatures made large on purpose. The main
 
 - `MARKETING_VERSION` in [Config/App.xcconfig](../Config/App.xcconfig) is the version of the tag. A pre-release has the version it leads to: `v1.2.0-rc.1` needs `1.2.0`. The update check compares numbers only, so a copy of a release candidate is told it is up to date when the final version comes out; install that one by hand.
 - Product name, bundle identifier, `RELEASE_SLUG` and `RELEASE_OWNER` are in the same file. The slug is the name of the repository, of the archives and of the cask. Owner and slug are also the repository the app's update check asks, so the workflow stops if either differs from the repository it runs in. `sign-release.sh` additionally pins the owner itself, so that a tag cannot point its checks at another repository: after a move to another owner, change both.
+
+A file that is new in the bundle, such as an icon or another language, has to be added to the list in [scripts/check_bundle.py](../scripts/check_bundle.py); otherwise the build is refused.
 
 The workflow refuses a tag in another form, a tag that differs from the app version and a commit that is not on `main`. If it fails after the draft exists, delete the draft before running it again: there may be only one release for a tag.
 
@@ -106,14 +118,14 @@ scripts/sign-release.sh v<version>
 The script, in this order:
 
 1. checks that this copy is unchanged, at the commit the tag has on GitHub, and that the commit is on `main`;
-2. downloads the unsigned archive from the draft and verifies the attestation for repository, workflow, tag and commit;
+2. downloads the unsigned archive from the draft, verifies the attestation for repository, workflow, tag and commit, and refuses a bundle with an unexpected file, launchd list or entitlement;
 3. shows the range that should have been read and goes on only when the tag is typed as confirmation;
 4. opens the keychain. `security` asks for the password itself; the script never sees it. `codesign` finds only keychains on the user's search list, so the keychain is added to it now and taken off again when it is locked;
-5. signs nested code first, then the app, with the hardened runtime and a secure timestamp, and locks the keychain;
+5. signs the helper first, then the app, with the hardened runtime and a secure timestamp, and locks the keychain;
 6. checks that the signed app equals the attested build, before anything goes to Apple;
 7. opens the keychain again, so the password is asked a second time (a mistyped one can be tried again, three times in all), sends the app to Apple and locks the keychain;
 8. waits for Return, opens the keychain again, reads Apple's log and locks the keychain. If Apple is not ready, it asks again;
-9. staples the ticket, packs the app again, and checks that archive: signature, team, version, ticket, Gatekeeper, and that it equals the attested build;
+9. staples the ticket, packs the app again, and checks that archive: the exact files, signature, team and identifier of both programs, version, ticket, Gatekeeper, and that it equals the attested build;
 10. adds it to the draft, notes the commit as signed and prints the SHA-256 of the archive.
 
 When macOS asks whether `codesign` may use the key, choose **Allow**, never **Always Allow**. The keychain is locked on every way out: success, error, Ctrl+C, a closed window. Only a killed process or a crash gets past that, so the keychain should also be set to lock itself: `security set-keychain-settings -l -u -t 1200 <full path of the separate .keychain-db file>`. Without the path the command changes the login keychain.
@@ -122,7 +134,7 @@ The script never publishes. Compare the SHA-256 with the one on the release page
 
 ### Homebrew
 
-The cask changes only for a published release with a stable version, and only after these were checked on the file users will download: signature, team (repository variable `SIGNING_TEAM_ID`), app version, stapled ticket, and that it holds the same app as the build attested for this very tag. An older version never replaces a newer one. The cask file itself has to be in the tap already; the workflow changes its `version` and `sha256` lines and nothing else. Run by hand with `dry_run` on, it does everything but push, and accepts a pre-release too.
+The cask changes only for a published release with a stable version, and only after these were checked on the file users will download: the exact files, signature, team (repository variable `SIGNING_TEAM_ID`) and identifier of both programs, app version, stapled ticket, and that it holds the same app as the build attested for this very tag. An older version never replaces a newer one. The cask file itself has to be in the tap already; the workflow changes its `version` and `sha256` lines and nothing else. Run by hand with `dry_run` on, it does everything but push, and accepts a pre-release too.
 
 ### Settings on GitHub the pipeline relies on
 

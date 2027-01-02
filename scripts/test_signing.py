@@ -20,6 +20,7 @@ import unittest
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
+import check_bundle
 import code_order
 
 # macOS dışında da yüklenebilmelidir; `libc` yalnızca macOS testlerinde çağrılır
@@ -44,6 +45,8 @@ PRODUCT_BUNDLE_IDENTIFIER = org.example.sample
 MARKETING_VERSION = 1.2.3
 MACOSX_DEPLOYMENT_TARGET = 15.0
 """
+FACTS = {"name": "Sample", "bundle_id": "org.example.sample"}
+LIST = "Contents/Library/LaunchDaemons/org.example.sample.helper.plist"
 # Gerçek bir Developer ID imzası ad hoc imzadan çok büyüktür: yalnızca CMS için yaklaşık 18 KB ayrılır. Aşağıdaki
 # iç koşul imzaya sıfır olmayan baytlar koyar (artık bunlardan kalır), `--signature-size` de CMS yerini ayırır.
 # İkisiyle imza her mimaride 16 KB'den, yani bir sayfadan fazla büyür. Her kod bu koşulu sağlar; `codesign` daha
@@ -112,7 +115,10 @@ while [ $# -gt 0 ]; do
         --sign) arguments+=(--sign -); [ "$2" = - ] || signing=yes; shift ;;
         --keychain) shift ;;
         --timestamp) ;;
-        --test-requirement=*) ! is other-team || exit 3 ;;
+        --test-requirement=*)
+            # Koşul en azından geçerli bir koşuldur / The requirement at least is a valid one
+            /usr/bin/csreq -r "${1#--test-requirement=}" -t > /dev/null || exit 4
+            ! is other-team || exit 3 ;;
         *) arguments+=("$1") ;;
     esac
     shift
@@ -259,7 +265,7 @@ class SigningTests(unittest.TestCase):
         (self.clone / "Config").mkdir()
         (self.clone / "Config/App.xcconfig").write_text(SETTINGS)
         for name in (
-            "release_info.py", "code_order.py", "check_attributes.py",
+            "release_info.py", "code_order.py", "check_attributes.py", "check_bundle.py",
             "sign-release.sh", "verify-release.sh", "check-signed-zip.sh",
         ):
             shutil.copy(ROOT / "scripts" / name, self.clone / "scripts" / name)
@@ -272,25 +278,38 @@ class SigningTests(unittest.TestCase):
         self.git("tag", TAG)
         self.git("push", "--quiet", str(remote), "main", TAG)
 
-    def make_draft(self, entitlements=None):
+    def make_draft(self, entitlements=None, change=None):
         app = self.folder / "Sample.app"
         shutil.rmtree(app, ignore_errors=True)
-        (app / "Contents/MacOS").mkdir(parents=True)
+        for name in check_bundle.expected_files(FACTS):
+            (app / name).parent.mkdir(parents=True, exist_ok=True)
+            (app / name).write_text("text\n")
+        shutil.rmtree(app / "Contents/_CodeSignature")
+        (app / LIST).write_bytes(plistlib.dumps(check_bundle.expected_list(FACTS)))
         information = {
             "CFBundleExecutable": "Sample", "CFBundleIdentifier": "org.example.sample",
             "CFBundleShortVersionString": "1.2.3", "CFBundlePackageType": "APPL",
         }
         (app / "Contents/Info.plist").write_bytes(plistlib.dumps(information))
-        for name in ("Sample", "helper"):
+        for name in ("Sample", "SampleHelper"):
+            (app / "Contents/MacOS" / name).unlink()
             shutil.copy("/usr/bin/true", app / "Contents/MacOS" / name)
+        if change:
+            change(app)
         options = []
         if entitlements:
             (self.folder / "e.plist").write_bytes(plistlib.dumps(entitlements))
             options = ["--entitlements", str(self.folder / "e.plist")]
-        for item in (app / "Contents/MacOS/helper", app):
-            run("codesign", "--force", "--sign", "-", "--options", "runtime", *options, str(item))
+        for item in code_order.code_in(app):
+            self.sign_ad_hoc(item, "--options", "runtime", *options)
         archive = self.tools / "draft" / UNSIGNED
         run("ditto", "-c", "-k", "--norsrc", "--noextattr", "--keepParent", str(app), str(archive))
+
+    @staticmethod
+    def sign_ad_hoc(item, *options):
+        # Gerçek yardımcının kimliği içindeki Info.plist'ten gelir / The real helper has its identifier from its Info.plist
+        identifier = ["--identifier", "org.example.sample.helper"] if item.name == "SampleHelper" else []
+        run("codesign", "--force", "--sign", "-", *identifier, *options, str(item))
 
     def sign(self, answers=(TAG,), tag=TAG, when_waiting=None):
         """Betiği gerçek bir uçbirimde çalıştırır / Runs the script on a real terminal"""
@@ -390,7 +409,7 @@ class SigningTests(unittest.TestCase):
         self.assert_locked()
         calls = self.calls()
         signing = [line for line in calls if f"--sign {SHA1}" in line]
-        self.assertEqual([line.rsplit("/", 1)[1] for line in signing], ["helper", "Sample.app"])
+        self.assertEqual([line.rsplit("/", 1)[1] for line in signing], ["SampleHelper", "Sample.app"])
         for line in signing:
             self.assertIn(f"--keychain {self.keychain} --options runtime --timestamp ", line)
         attestation = self.calls("gh attestation")[0]
@@ -405,8 +424,10 @@ class SigningTests(unittest.TestCase):
         # Kodun her parçasında beklenen ekip istenir / The expected team is required of every piece of code
         required = [line for line in calls if "--test-requirement==anchor apple generic" in line]
         self.assertEqual(len(required), 2)
-        for line in required:
+        for line, identifier in zip(required, ("org.example.sample.helper", "org.example.sample")):
             self.assertIn(f'certificate leaf[subject.OU] = "{TEAM}"', line)
+            # Her parçanın tam kimliği de / The exact identifier of each piece as well
+            self.assertIn(f'and identifier "{identifier}" ', line)
         # İmzalı kopya, Apple'a gönderilmeden önce ve zincir kilitliyken derlemeyle karşılaştırılır
         # The signed copy is compared with the build before it goes to Apple, while the keychain is locked
         submitted = next(i for i, line in enumerate(calls) if "notarytool submit" in line)
@@ -528,6 +549,30 @@ class SigningTests(unittest.TestCase):
         self.assertIn("entitlements this script does not know", self.output)
         self.assert_never_opened()
 
+    def test_unexpected_bundles_are_never_signed(self):
+        """Fazladan bir program Developer ID imzası almamalı / An extra program must not get a Developer ID signature"""
+        def extra_program(app):
+            shutil.copy("/usr/bin/true", app / "Contents/MacOS/extra")
+
+        def no_helper(app):
+            (app / "Contents/MacOS/SampleHelper").unlink()
+
+        def starts_by_itself(app):
+            values = {**check_bundle.expected_list(FACTS), "RunAtLoad": True}
+            (app / LIST).write_bytes(plistlib.dumps(values))
+
+        for change, message in (
+            (extra_program, "unexpected file: 'Contents/MacOS/extra'"),
+            (no_helper, "missing file: Contents/MacOS/SampleHelper"),
+            (starts_by_itself, "the launchd list is not the expected one"),
+        ):
+            with self.case(change.__name__):
+                self.make_draft(change=change)
+                self.assertEqual(self.sign(), 1)
+                self.assertIn(message, self.output)
+                self.assert_never_opened()
+                self.assert_nothing_uploaded()
+
     def test_settings(self):
         good = self.settings.read_text()
         cases = (
@@ -586,8 +631,8 @@ class SigningTests(unittest.TestCase):
         ):
             with self.case(message):
                 (self.tools / "rights.plist").write_bytes(plistlib.dumps({"com.apple.security.cs.debugger": True}))
-                for item in (app / "Contents/MacOS/helper", app):
-                    run("codesign", "--force", "--sign", "-", *options, str(item))
+                for item in code_order.code_in(app):
+                    self.sign_ad_hoc(item, *options)
                 (app / "Contents/CodeResources").write_text("ticket\n")
                 archive = self.folder / "candidate.zip"
                 run("ditto", "-c", "-k", "--norsrc", "--noextattr", "--keepParent", str(app), str(archive))

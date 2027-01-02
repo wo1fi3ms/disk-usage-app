@@ -1,4 +1,5 @@
 import AdminScan
+import AdminScanLink
 import Foundation
 import Synchronization
 
@@ -36,20 +37,6 @@ public protocol AnswerReceiver: Sendable {
     /// No chunk was acknowledged for a long time and the scan gave up. Nothing more will come; the
     /// connection has to be ended so that the app does not wait.
     func didGiveUp()
-}
-
-/// `start` çağrısının yanıtı / The reply to `start`
-public enum StartReply: UInt8, Sendable {
-    /// Gerisi dilimlerle gelir / The rest arrives in chunks
-    case started = 0
-    /// Bir tarama sürüyor ya da iptal edilen henüz ayrılmadı
-    /// A scan is running, or a cancelled one has not left yet
-    case busy = 1
-    case otherVersion = 2
-    case malformedRequest = 3
-    /// Bağlantı bitmiş sayılıyor (`HelperConnection.invalidate`)
-    /// The connection counts as ended (`HelperConnection.invalidate`)
-    case connectionEnded = 4
 }
 
 /// Yardımcı sürecin bütün mantığı; süreçte bir tanedir. Dışarıya açık olan yalnızca sürüm, başlat
@@ -95,6 +82,14 @@ public final class HelperService: Sendable {
     /// Her bağlantı için bir tane / One for every connection
     public func connection(to receiver: any AnswerReceiver) -> HelperConnection {
         HelperConnection(service: self, receiver: receiver)
+    }
+
+    /// Sahibi hâlâ bekleyen bir tarama sürüyor. İptal edilen ya da bağlantısı kopan tarama, takılı
+    /// bir sistem çağrısında kalmış olsa da sayılmaz; süreç onun için beklemez.
+    /// A scan is running that someone still waits for. One that was cancelled or lost its connection
+    /// does not count, even if it hangs in a system call; the process does not wait for it.
+    var isWorking: Bool {
+        running.withLock { $0 }.map { !$0.isStopped } ?? false
     }
 
     fileprivate func start(

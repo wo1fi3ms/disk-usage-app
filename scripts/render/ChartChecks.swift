@@ -1,7 +1,7 @@
 import AppKit
 import BrowseCore
 import ChartLayout
-import FileAccess
+import LeasedAccess
 import ScanCore
 import SwiftUI
 

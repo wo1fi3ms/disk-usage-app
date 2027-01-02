@@ -8,8 +8,8 @@
 import AdminScan
 import AdminScanHelper
 import Darwin
-import FileAccess
 import Foundation
+import LeasedAccess
 import ScanCore
 import Synchronization
 

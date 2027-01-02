@@ -1,4 +1,4 @@
-import FileAccess
+import LeasedAccess
 import ScanCore
 import Synchronization
 import TrashCore

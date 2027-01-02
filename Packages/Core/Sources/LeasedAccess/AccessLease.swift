@@ -28,7 +28,9 @@ public final class AccessLease: Sendable {
     private let holders = Mutex(Holders())
     private let end: @Sendable () -> Void
 
-    init(url: URL, end: @escaping @Sendable () -> Void = {}) {
+    /// `package`: paketin dışındaki kod kirayı yalnızca bir `LocationAccess`'ten alır
+    /// `package`: code outside the package gets a lease from a `LocationAccess` only
+    package init(url: URL, end: @escaping @Sendable () -> Void = {}) {
         self.url = url
         self.end = end
     }

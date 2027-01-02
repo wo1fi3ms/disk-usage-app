@@ -11,7 +11,7 @@ import VolumeInfo
 
 /// Bir kapalı klasörü ve onun isteğini kurar; klasör artık yardımcıya açıktır
 /// Sets up a closed folder and the request for it; the folder is open to the helper by now
-private func closedFolder(
+func closedFolder(
     files: Int = 50, _ prepare: (FixtureTree) throws -> Void = { _ in }
 ) throws -> (fixture: FixtureTree, own: ScanTree, request: AdminScanRequest) {
     let fixture = try FixtureTree()
@@ -27,7 +27,7 @@ private func closedFolder(
 }
 
 /// Açma çağrılarını sayar / Counts the calls that open
-private final class Opened: Sendable {
+final class Opened: Sendable {
     private let count = Atomic<Int>(0)
     var value: Int { count.load(ordering: .relaxed) }
 
@@ -47,7 +47,7 @@ private func ending(
     }
 }
 
-private func eventually(_ condition: () throws -> Bool) rethrows -> Bool {
+func eventually(_ condition: () throws -> Bool) rethrows -> Bool {
     for _ in 0..<1_000 {
         if try condition() {
             return true

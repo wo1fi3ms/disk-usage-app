@@ -1,6 +1,6 @@
 import Darwin
-import FileAccess
 import Foundation
+import LeasedAccess
 import Synchronization
 import VolumeInfo
 

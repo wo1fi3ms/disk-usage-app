@@ -219,7 +219,7 @@ final class HelperScan: Sendable {
         }
     }
 
-    private var isStopped: Bool { state.withLock { $0.isStopped } }
+    var isStopped: Bool { state.withLock { $0.isStopped } }
 
     /// Yolda fazla dilim varsa bekler / Waits while too many chunks are on their way
     private func send(_ chunk: Data) throws {

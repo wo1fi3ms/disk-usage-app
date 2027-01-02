@@ -21,6 +21,9 @@ app="$root/build/DerivedData/Build/Products/Release/$name.app"
 [ "$(plist LSMinimumSystemVersion)" = "$(fact minimum_system)" ] || fail "the app has another minimum system version"
 [ "$(plist ReleaseRepository)" = "$(fact owner)/$(fact slug)" ] || fail "the app looks for updates elsewhere"
 
+# Tam dosya listesi, yardımcı program ve launchd listesi / The exact file list, the helper program and its launchd list
+python3 "$root/scripts/check_bundle.py" "$app" || fail "the bundle is not as expected"
+
 order=$(mktemp)
 trap 'rm -f "$order"' EXIT
 python3 "$root/scripts/code_order.py" "$app" > "$order"

@@ -1,5 +1,5 @@
 import Darwin
-import FileAccess
+import LeasedAccess
 
 /// Hangi dosyaların paylaşım bilgisinin okunacağı / Whose sharing information is read
 enum DetailScope {

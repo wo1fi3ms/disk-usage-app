@@ -1,8 +1,8 @@
 // Yerel ölçüm aracı; uygulamanın parçası değildir ve dağıtılmaz.
 // A local measurement tool; not part of the app and not shipped.
 import Darwin
-import FileAccess
 import Foundation
+import LeasedAccess
 import ScanCore
 import Synchronization
 

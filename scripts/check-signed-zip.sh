@@ -37,6 +37,9 @@ app="$work/contents/$name.app"
 plist() { plutil -extract "$1" raw "$app/Contents/Info.plist"; }
 [ "$(plist CFBundleShortVersionString)" = "$(fact app_version)" ] || fail "the app has another version"
 [ "$(plist CFBundleIdentifier)" = "$(fact bundle_id)" ] || fail "the app has another identifier"
+# Tam dosya listesi: uygulama ile yardımcısı, başka program yok
+# The exact file list: the app and its helper, no other program
+python3 "$root/scripts/check_bundle.py" --stapled "$app" || fail "the bundle is not as expected"
 
 # Apple'ın verdiği Developer ID sertifikası ve beklenen ekip; ad değil, sertifikanın alanları
 # A Developer ID certificate issued by Apple and the expected team: fields of the certificate, not names
@@ -49,7 +52,10 @@ codesign --verify --deep --strict "$app" || fail "the signature is broken"
 python3 "$root/scripts/code_order.py" "$app" > "$work/order"
 while IFS= read -r -d '' item; do
     shown=${item#"$work/contents/"}
-    codesign --verify --strict --test-requirement="$requirement" "$item" ||
+    # Listede yalnızca uygulama ve yardımcısı kaldı / Only the app and its helper are left in the list
+    identifier="$(fact bundle_id).helper"
+    [ "$item" != "$app" ] || identifier=$(fact bundle_id)
+    codesign --verify --strict --test-requirement="$requirement and identifier \"$identifier\"" "$item" ||
         fail "not signed with the expected Developer ID: $shown"
     codesign --display --verbose=2 "$item" 2> "$work/details"
     grep -Eq '^CodeDirectory .*flags=0x[0-9a-f]+\(([a-z-]+,)*runtime[,)]' "$work/details" ||

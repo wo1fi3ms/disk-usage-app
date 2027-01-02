@@ -5,7 +5,8 @@ SWIFT_SOURCES := App Helper Packages/Core/Package.swift Packages/Core/Sources Pa
 CATALOGS := $(wildcard App/*.xcstrings)
 export PYTHONDONTWRITEBYTECODE := 1
 
-.PHONY: build test test-package test-scripts check format format-check strings-check personal-data-check
+.PHONY: build test test-package test-scripts check format format-check strings-check personal-data-check \
+	privileges-check bundle-check
 
 # Evrensel uygulamayı imza kimliği olmadan derler / Builds the universal app without a signing identity
 build:
@@ -22,7 +23,7 @@ test-package:
 test-scripts:
 	python3 scripts/run_tests.py
 
-check: format-check strings-check personal-data-check
+check: format-check strings-check personal-data-check privileges-check bundle-check
 
 format:
 	xcrun swift-format format --in-place --recursive $(SWIFT_SOURCES)
@@ -37,3 +38,12 @@ strings-check: build
 
 personal-data-check:
 	python3 scripts/check_personal_data.py
+
+# Yönetici yetkisine dokunan çağrılar yalnızca kendi dosyalarında durur
+# Calls that touch administrator rights stay in the files made for them
+privileges-check:
+	python3 scripts/check_privileges.py
+
+# Pakette tam olarak beklenen dosyalar var / The bundle holds exactly the files it should
+bundle-check: build
+	python3 scripts/check_bundle.py $(APP)

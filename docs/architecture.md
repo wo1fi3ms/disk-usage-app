@@ -8,7 +8,8 @@ A native macOS app (macOS 15 or later, universal binary, Swift 6 language mode) 
 |---|---|
 | `App/` | The app: start, scanning, result and error screens, the outline list, the detail panel with its two charts, the access guide, the list of unread folders, the sheet of a move to the Trash, the Settings window and the string catalog (English and Turkish) |
 | `Packages/Core`, `BrowseCore` | What the screens show and do, without views: session and scan state, the list's rows and selection, the flow of a move to the Trash, the elements of the charts, the width of the panel, error and item states, colour tones, the choice of language |
-| `Packages/Core`, `FileAccess` | Location selection (system open panel, a dropped folder, a listed disk) and the access lease |
+| `Packages/Core`, `LeasedAccess` | The access lease: the one thing that lets code read a location. Links no window framework |
+| `Packages/Core`, `FileAccess` | Location selection (system open panel, a dropped folder, a listed disk), which gives a lease |
 | `Packages/Core`, `ScanCore` | Scan tree, read-only tree interface, directory reader and worker pool, progress and cancellation, size rules, the two passes over the start-up disk, volume figures, size formatting |
 | `Packages/Core`, `VolumeInfo` | Mount table, the local disks of the start screen, size, used and free space and purgeable estimate of a volume |
 | `Packages/Core`, `ChartLayout` | Grouping rule, node and half ring layouts, hit testing. No drawing |

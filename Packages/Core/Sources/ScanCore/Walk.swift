@@ -1,6 +1,6 @@
 import Darwin
-import FileAccess
 import Foundation
+import LeasedAccess
 import VolumeInfo
 
 /// Derinlik öncelikli yürüyüş. Özyineleme yoktur ve yol kurulmaz: her klasör üst klasörünün

@@ -1,4 +1,4 @@
-import FileAccess
+import LeasedAccess
 import ScanCore
 
 /// Ekranın gördüğü süren bir tarama; testler sahtesini koyar

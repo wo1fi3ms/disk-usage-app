@@ -1,6 +1,6 @@
 import AdminScan
-import FileAccess
 import Foundation
+import LeasedAccess
 import Synchronization
 import TestSupport
 import Testing

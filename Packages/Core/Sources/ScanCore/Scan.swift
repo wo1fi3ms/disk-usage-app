@@ -1,5 +1,5 @@
-import FileAccess
 import Foundation
+import LeasedAccess
 import Synchronization
 
 /// Süren bir taramanın anlık durumu. Sayılar yaklaşıktır: sabit bağlı dosya payıyla, saf

@@ -1,5 +1,5 @@
-import FileAccess
 import Foundation
+import LeasedAccess
 import TestSupport
 
 @testable import ScanCore

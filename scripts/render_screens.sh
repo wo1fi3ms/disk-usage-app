@@ -42,6 +42,7 @@ xcrun swiftc -O -swift-version 6 -parse-as-library -package-name core -D UPDATE_
     -o "$bundle/Contents/MacOS/RenderScreens" \
     $sources "$root"/scripts/render/*.swift \
     "$products"/BrowseCore.o "$products"/ChartLayout.o "$products"/FileAccess.o \
+    "$products"/LeasedAccess.o \
     "$products"/ScanCore.o "$products"/TrashCore.o "$products"/UpdateCheck.o "$products"/VolumeInfo.o
 
 run() {

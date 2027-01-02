@@ -1,7 +1,7 @@
 import AppKit
 import BrowseCore
-import FileAccess
 import Foundation
+import LeasedAccess
 import ScanCore
 import SwiftUI
 import TrashCore

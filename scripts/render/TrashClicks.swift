@@ -1,6 +1,6 @@
 import AppKit
 import BrowseCore
-import FileAccess
+import LeasedAccess
 import ScanCore
 
 extension Clicks {

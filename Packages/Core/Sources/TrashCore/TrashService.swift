@@ -1,5 +1,5 @@
-import FileAccess
 import Foundation
+import LeasedAccess
 import ScanCore
 
 /// Taranmış öğeleri Çöp Sepeti'ne taşır. Önce `review`, kullanıcı onaylayınca `move` çağrılır.

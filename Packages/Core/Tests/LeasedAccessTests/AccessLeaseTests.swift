@@ -2,7 +2,7 @@ import Foundation
 import Synchronization
 import Testing
 
-@testable import FileAccess
+@testable import LeasedAccess
 
 @Test func leaseGivesItsLocationUntilReleased() throws {
     let url = URL(filePath: "/private/tmp", directoryHint: .isDirectory)

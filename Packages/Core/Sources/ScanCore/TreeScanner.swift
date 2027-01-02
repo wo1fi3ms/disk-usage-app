@@ -1,6 +1,6 @@
 import Darwin
-import FileAccess
 import Foundation
+import LeasedAccess
 import Synchronization
 
 /// Bir konumu `getattrlistbulk` ile en çok 8 işçiyle tarar; işçiler ayrılmış iş parçacıklarıdır.

@@ -32,6 +32,10 @@ INFOPLIST_FILE = Config/Info.plist
 ADMIN_SCAN = YES
 ADMIN_SCAN_CONDITION_YES = ADMIN_SCAN
 ADMIN_SCAN_EXCLUDED_NO = *Helper AdminScan.o AdminScanClient.o AdminScanLink.o
+// Xcode çıktının klasörünü kendisi açar; mağaza paketinde boş klasör kalmasın
+// Xcode makes the folder of the output by itself; a store bundle shall not keep an empty one
+ADMIN_SCAN_LIST_FOLDER_YES = $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/LaunchDaemons
+ADMIN_SCAN_LIST_FOLDER_NO = $(DERIVED_FILE_DIR)
 EXCLUDED_SOURCE_FILE_NAMES = $(ADMIN_SCAN_EXCLUDED_$(ADMIN_SCAN))
 
 // Güncelleme denetimi yalnızca doğrudan kanalda derlenir; mağaza derlemesi bu koşulu kaldırır

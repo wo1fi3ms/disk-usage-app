@@ -115,7 +115,10 @@ while [ $# -gt 0 ]; do
         --sign) arguments+=(--sign -); [ "$2" = - ] || signing=yes; shift ;;
         --keychain) shift ;;
         --timestamp) ;;
-        --test-requirement=*) ! is other-team || exit 3 ;;
+        --test-requirement=*)
+            # Koşul en azından geçerli bir koşuldur / The requirement at least is a valid one
+            /usr/bin/csreq -r "${1#--test-requirement=}" -t > /dev/null || exit 4
+            ! is other-team || exit 3 ;;
         *) arguments+=("$1") ;;
     esac
     shift

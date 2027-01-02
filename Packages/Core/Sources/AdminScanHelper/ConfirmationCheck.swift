@@ -15,8 +15,11 @@ protocol AuthorizationSource: Sendable {
 }
 
 protocol AuthorizationSession: Sendable {
-    /// Hak, kimseye sorulmadan verilirdi / The right would be given without anybody being asked
-    func isGrantedWithoutAsking() -> Bool
+    /// Sistem, hakkın ancak birine sorularak verilebileceğini söylüyor. Başka her yanıt, hata da,
+    /// `false` demektir.
+    /// The system says that the right can only be given by asking someone. Any other answer, an
+    /// error too, means `false`.
+    func hasToAskSomeone() -> Bool
     /// Pencereyi açar ve yanıtı bekler; alınan hak saklanmaz
     /// Opens the dialog and waits for the answer; the right it gains is not kept
     func ask(prompt: String) -> Bool
@@ -29,13 +32,20 @@ struct AuthorizationRule: Equatable, Sendable {
     var ruleClass: String?
     var group: String?
     var authenticates = true
+    /// Başka bir programa verilmiş onay burada da geçerli olabilir
+    /// A confirmation given to another program may count here, too
+    var isShared = false
+    /// Oturumun sahibi, yönetici olmasa da onaylayabilir
+    /// The owner of the session may confirm, even if not an administrator
+    var acceptsSessionOwner = false
 
     /// Kural, yönetici grubundan birinin kimliğini doğrulatıyor. Bir kurum bu Mac'te kuralı
     /// değiştirmiş olabilir; o zaman evet denmiş sayılmaz.
     /// The rule has someone of the admin group authenticate. An organization may have changed the
     /// rule on this Mac; then nothing counts as a yes.
     var requiresAnAdministrator: Bool {
-        ruleClass == "user" && group == "admin" && authenticates
+        ruleClass == "user" && group == "admin" && authenticates && !isShared
+            && !acceptsSessionOwner
     }
 }
 
@@ -43,16 +53,17 @@ struct AuthorizationRule: Equatable, Sendable {
 ///
 /// - Soru, istek geldikten sonra, burada sorulur; sonuç bu çağrının dönüş değeridir ve hiçbir yerde
 ///   tutulmaz.
-/// - Önce aynı hak etkileşime izin verilmeden istenir. Verilirse eski bir onay ya da gevşek bir
-///   kural vardır ve tarama reddedilir; verilmezse sıradaki çağrı birine sormak zorundadır.
+/// - Önce aynı hak etkileşime izin verilmeden istenir. Yalnızca sistem "birine sormam gerekir"
+///   derse sorulur; hak verilirse eski bir onay ya da gevşek bir kural vardır ve tarama reddedilir.
 /// - Alınan hak, çağrı bitince ve nesneyle birlikte yok edilir.
 ///
 /// Asks an administrator for every scan. A yes is good for the request at hand, and once:
 ///
 /// - The question is asked here, after the request has come; the outcome is the return value of this
 ///   call and is kept nowhere.
-/// - The same right is first asked for without allowing interaction. If it is given, there is an old
-///   confirmation or a loose rule, and the scan is refused; if not, the next call has to ask someone.
+/// - The same right is first asked for without allowing interaction. Only if the system says that it
+///   has to ask someone is the question asked; if the right is given, there is an old confirmation or
+///   a loose rule, and the scan is refused.
 /// - The right that was gained is destroyed when the call ends, and with the object.
 struct ConfirmationCheck: AdministratorCheck {
     var source: any AuthorizationSource
@@ -64,28 +75,25 @@ struct ConfirmationCheck: AdministratorCheck {
     /// dialog away; the process ends, and the dialog should go with the one who asked.
     var abandon: @Sendable () -> Void
 
+    /// Yanıtsız pencerede hayır uygulamaya bu sürede ulaşır, sonra süreç biter
+    /// After an unanswered dialog the no has this long to reach the app, then the process ends
+    var farewellInSeconds = 1.0
+
     func isConfirmed(
         _ proof: Data, for request: Data, isWithdrawn: @escaping @Sendable () -> Bool
     ) -> Bool {
         guard let proof = ConfirmationProof(proof),
             let folders = try? ParsedRequest(request).folders.count,
-            source.rule()?.requiresAnAdministrator == true,
-            let session = source.session(from: proof.form)
+            !isWithdrawn()
         else {
-            return false
-        }
-        guard !session.isGrantedWithoutAsking(), !isWithdrawn() else {
-            session.end()
             return false
         }
         let prompt = Self.prompt(folders: folders, language: proof.language)
         let answer = Answer()
-        // `ask` bekletir; iptal bu sırada görülebilmelidir
-        // `ask` blocks; a cancel has to be seen meanwhile
-        let thread = Thread {
-            let isGranted = session.ask(prompt: prompt)
-            session.end()
-            answer.give(isGranted)
+        // Sistemin her çağrısı bekletebilir; iptal bu sırada görülebilmelidir
+        // Every call to the system can block; a cancel has to be seen meanwhile
+        let thread = Thread { [source] in
+            answer.give(Self.ask(source, proof.form, prompt, isWithdrawn: isWithdrawn))
         }
         thread.name = "admin-scan-confirmation"
         thread.qualityOfService = .userInitiated
@@ -100,7 +108,23 @@ struct ConfirmationCheck: AdministratorCheck {
                 return false
             }
         }
+        // Eski pencere açık kalıp yenisinin yanında durmasın
+        // So that the old dialog does not stay open next to a new one
+        DispatchQueue.global().asyncAfter(deadline: .now() + farewellInSeconds, execute: abandon)
         return false
+    }
+
+    private static func ask(
+        _ source: any AuthorizationSource, _ form: Data, _ prompt: String,
+        isWithdrawn: () -> Bool
+    ) -> Bool {
+        guard source.rule()?.requiresAnAdministrator == true,
+            let session = source.session(from: form)
+        else {
+            return false
+        }
+        defer { session.end() }
+        return session.hasToAskSomeone() && !isWithdrawn() && session.ask(prompt: prompt)
     }
 
     /// Evetin kapsadığı: istekteki bütün klasörler, içlerindeki her şeyle, tek tarama için.

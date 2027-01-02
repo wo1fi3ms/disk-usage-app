@@ -4,6 +4,7 @@ Checks that the built app holds exactly the files it should.
 
     check_bundle.py <app>              as built
     check_bundle.py --stapled <app>    signed; may hold Apple's ticket, which `stapler` checks
+    check_bundle.py --store <app>      built with `ADMIN_SCAN = NO`: nothing of the administrator scan
 
 Pakette root haklarıyla çalışan bir program vardır. Beklenmeyen tek bir dosya, fazladan
 bir program ya da launchd listesindeki bir fark bu yüzden sürümü durdurur. Bütün adlar
@@ -42,7 +43,7 @@ TOOL_TIME = 60
 TICKET = "Contents/CodeResources"
 
 
-def expected_files(facts, stapled=False):
+def expected_files(facts, stapled=False, store=False):
     """Yol ve çalıştırılabilir olup olmadığı / The path, and whether it can be run"""
     files = {
         "Contents/Info.plist": False,
@@ -57,6 +58,8 @@ def expected_files(facts, stapled=False):
             files[f"Contents/Resources/{language}.lproj/Localizable.{kind}"] = False
     if stapled:
         files[TICKET] = False
+    if store:
+        files = {name: value for name, value in files.items() if HELPER_SUFFIX not in name and "Helper" not in name}
     return files
 
 
@@ -73,8 +76,8 @@ def expected_list(facts):
     }
 
 
-def file_problems(app, facts, stapled=False):
-    expected = expected_files(facts, stapled)
+def file_problems(app, facts, stapled=False, store=False):
+    expected = expected_files(facts, stapled, store)
     folders = {str(parent) for path in expected for parent in Path(path).parents} - {"."}
     found = set()
     for path in sorted(app.rglob("*")):
@@ -118,32 +121,55 @@ def output(*command):
     return result
 
 
+def libraries(program):
+    """Bütün mimarilerin bağlandıkları; `otool` seçilmezse yalnızca bu Mac'inkini gösterir
+    What all architectures link; without a choice `otool` shows only the one of this Mac"""
+    lines = output("otool", "-arch", "all", "-L", str(program)).stdout.splitlines()
+    # Bağlanan kitaplıklar girintili satırlardadır / The linked libraries are on the indented lines
+    return sorted({line.split()[0] for line in lines if line.startswith("\t")})
+
+
+def signature_problems(code, program, shown, identifier):
+    for architecture in output("lipo", "-archs", str(program)).stdout.split():
+        display = ("codesign", "--display", "--architecture", architecture)
+        details = output(*display, "--verbose=2", str(code)).stderr
+        if re.findall(r"^Identifier=(.*)$", details, re.MULTILINE) != [identifier]:
+            yield f"{shown} is signed with another identifier than {identifier} ({architecture})"
+        if output(*display, "--entitlements", "-", "--xml", str(code)).stdout:
+            yield f"unexpected entitlements: {shown} ({architecture})"
+
+
 def code_problems(app, facts):
     helper = app / f"Contents/MacOS/{facts['name']}Helper"
-    for code, identifier in (
-        (app, facts["bundle_id"]), (helper, facts["bundle_id"] + HELPER_SUFFIX)
-    ):
-        shown = "the app" if code == app else "the helper"
-        details = output("codesign", "--display", "--verbose=2", str(code)).stderr
-        if re.findall(r"^Identifier=(.*)$", details, re.MULTILINE) != [identifier]:
-            yield f"{shown} is signed with another identifier than {identifier}"
-        if output("codesign", "--display", "--entitlements", "-", "--xml", str(code)).stdout:
-            yield f"unexpected entitlements: {shown}"
-    # Bağlanan kitaplıklar girintili satırlardadır / The linked libraries are on the indented lines
-    for line in sorted(set(output("otool", "-L", str(helper)).stdout.splitlines())):
-        if line.startswith("\t") and not HELPER_LIBRARIES.match(line.strip()):
-            yield f"the helper links {line.split()[0]}"
+    yield from signature_problems(app, app / f"Contents/MacOS/{facts['name']}", "the app", facts["bundle_id"])
+    yield from signature_problems(helper, helper, "the helper", facts["bundle_id"] + HELPER_SUFFIX)
+    for library in libraries(helper):
+        if not HELPER_LIBRARIES.match(library):
+            yield f"the helper links {library}"
 
 
-def problems(app, facts, stapled=False):
-    found = [*file_problems(app, facts, stapled), *list_problems(app, facts)]
+def store_problems(app, facts):
+    """Mağaza uygulamasında kayıt kodu da yoktur / A store app holds no code that registers, either"""
+    program = app / f"Contents/MacOS/{facts['name']}"
+    yield from signature_problems(app, program, "the app", facts["bundle_id"])
+    if any("ServiceManagement" in library for library in libraries(program)):
+        yield "the store app links ServiceManagement"
+    # Modül adı, kaldırılmış simgelerde bile tür adlarında kalır
+    # The name of the module stays in the names of types, even when symbols are stripped
+    if b"AdminScan" in program.read_bytes():
+        yield "the store app holds code of the administrator scan"
+
+
+def problems(app, facts, stapled=False, store=False):
+    found = [*file_problems(app, facts, stapled, store), *list_problems(app, facts)]
     # Araçlar yalnızca beklenen dosyalara bakar / The tools only look at files that are expected
-    return found or list(code_problems(app, facts))
+    return found or list(store_problems(app, facts) if store else code_problems(app, facts))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     parser.add_argument("--stapled", action="store_true")
+    parser.add_argument("--store", action="store_true")
     parser.add_argument("app", type=Path)
     options = parser.parse_args()
     settings = Path(__file__).resolve().parent.parent / release_info.CONFIG
@@ -151,14 +177,14 @@ def main():
         if options.app.is_symlink() or not options.app.is_dir():
             raise release_info.ReleaseError("there is no app")
         facts = release_info.read_settings(settings.read_text(encoding="utf-8"))
-        found = problems(options.app, facts, options.stapled)
+        found = problems(options.app, facts, options.stapled, options.store)
     except (release_info.ReleaseError, OSError, subprocess.SubprocessError) as error:
         sys.exit(f"bundle check failed: {error}")
     for problem in found:
         print(f"bundle refused: {problem}", file=sys.stderr)
     if found:
         sys.exit(1)
-    print(f"bundle: ok ({len(expected_files(facts, options.stapled))} files)")
+    print(f"bundle: ok ({len(expected_files(facts, options.stapled, options.store))} files)")
 
 
 if __name__ == "__main__":

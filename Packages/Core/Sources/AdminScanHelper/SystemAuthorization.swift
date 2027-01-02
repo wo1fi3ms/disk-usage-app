@@ -49,16 +49,20 @@ extension AuthorizationRule {
         ruleClass = definition["class"] as? String
         group = definition["group"] as? String
         authenticates = definition["authenticate-user"] as? Bool ?? true
+        // Kuralda yazmıyorsa gevşek sayılır / Taken as loose if the rule does not say
+        isShared = definition["shared"] as? Bool ?? true
+        acceptsSessionOwner = definition["session-owner"] as? Bool ?? false
     }
 }
 
 private struct SystemSession: AuthorizationSession, @unchecked Sendable {
     let authorization: AuthorizationRef
 
-    /// `Authorization.h`: etkileşime izin verilmezse, etkileşim gereken çağrı başarısız olur
-    /// `Authorization.h`: without the interaction flag a call that needs interaction fails
-    func isGrantedWithoutAsking() -> Bool {
-        copyRight(prompt: nil, flags: [.extendRights, .destroyRights]) == errAuthorizationSuccess
+    /// `Authorization.h`: etkileşime izin verilmezse, etkileşim gereken çağrı bu hatayla biter
+    /// `Authorization.h`: without the interaction flag a call that needs interaction ends with this error
+    func hasToAskSomeone() -> Bool {
+        copyRight(prompt: nil, flags: [.extendRights, .destroyRights])
+            == errAuthorizationInteractionNotAllowed
     }
 
     /// `destroyRights`: bu çağrıda alınan hak çağrıdan sonra kalmaz (`Authorization.h`)

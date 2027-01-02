@@ -15,7 +15,12 @@ struct FakeSignature: CodeSignature {
         identifier.map { ($0, team) }
     }
 
-    func satisfies(_ requirement: String) -> Bool { isValid }
+    /// Yalnızca kendi kimliğini ve ekibini adıyla isteyen koşul sağlanır
+    /// Only a requirement that names this very identifier and team is met
+    func satisfies(_ requirement: String) -> Bool {
+        isValid && requirement.contains("identifier \"\(identifier ?? "")\"")
+            && requirement.contains("certificate leaf[subject.OU] = \"\(team)\"")
+    }
 }
 
 @Test func everyNameIsDerivedFromTheApp() throws {

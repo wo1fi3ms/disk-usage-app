@@ -143,18 +143,18 @@ package struct ParsedRequest: Sendable {
 
     private static let slash = UInt8(ascii: "/")
 
-    /// Mutlak; boş, `.` ya da `..` bileşeni, sonda `/` ve NUL yok; `PATH_MAX`'a sığar
-    /// Absolute; no empty, `.` or `..` component, no trailing `/`, no NUL; fits in `PATH_MAX`
+    /// Mutlak ve `/` değil; boş, `.` ya da `..` bileşeni, sonda `/` ve NUL yok; `PATH_MAX`'a sığar
+    /// Absolute and not `/`; no empty, `.` or `..` component, no trailing `/`, no NUL; fits in
+    /// `PATH_MAX`
     private static func isPlainPath(_ path: [UInt8]) -> Bool {
         guard path.first == slash, path.count < Int(PATH_MAX), !path.contains(0) else {
             return false
         }
         let dot = UInt8(ascii: ".")
-        return path.count == 1
-            || path.dropFirst().split(separator: slash, omittingEmptySubsequences: false)
-                .allSatisfy { name in
-                    !name.isEmpty && !(name.count <= 2 && name.allSatisfy { $0 == dot })
-                }
+        return path.dropFirst().split(separator: slash, omittingEmptySubsequences: false)
+            .allSatisfy { name in
+                !name.isEmpty && !(name.count <= 2 && name.allSatisfy { $0 == dot })
+            }
     }
 
     /// Ad ad karşılaştırmada sonra gelir ve öncekinin içinde değildir. Bu sırada bir klasörün
@@ -162,8 +162,7 @@ package struct ParsedRequest: Sendable {
     /// Comes later when compared name by name and is not inside the one before. In this order the
     /// contents of a folder come right after it, so looking at the one before is enough.
     private static func comesAfter(_ path: [UInt8], _ previous: [UInt8]) -> Bool {
-        let inside = previous.last == slash ? previous : previous + [slash]
-        guard !path.starts(with: inside) else {
+        guard !path.starts(with: previous + [slash]) else {
             return false
         }
         // `/` adı bitirir, yani bütün baytlardan önce gelir / `/` ends a name: before all bytes

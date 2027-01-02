@@ -221,7 +221,7 @@
 			);
 			name = "Write launchd list";
 			outputPaths = (
-				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/LaunchDaemons/$(PRODUCT_BUNDLE_IDENTIFIER).helper.plist",
+				"$(ADMIN_SCAN_LIST_FOLDER_$(ADMIN_SCAN))/$(PRODUCT_BUNDLE_IDENTIFIER).helper.plist",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;

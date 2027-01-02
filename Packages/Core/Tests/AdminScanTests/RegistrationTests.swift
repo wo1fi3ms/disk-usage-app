@@ -139,6 +139,17 @@ func theApprovalOfAnAdministratorIsWaitedFor(fails: Bool) async throws {
     #expect(await registration.state() == .ready)
 }
 
+/// Hatadan sonra etkin görünen kayıt eskisi olabilir; hazır denmez
+/// A registration that is enabled after an error may be the old one; it is not called ready
+@Test func anErrorIsNotTakenForReady() async throws {
+    let app = try SampleApp()
+    defer { app.remove() }
+    let registration = app.registration(
+        FakeRegistry(afterRegistering: .enabled, failsToRegister: true))
+    await #expect(throws: HelperRegistrationError.self) { try await registration.register() }
+    #expect(await registration.state() == .otherVersion)
+}
+
 @Test func anUpdatedHelperIsRegisteredAgain() async throws {
     let app = try SampleApp()
     defer { app.remove() }

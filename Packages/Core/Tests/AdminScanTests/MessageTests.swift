@@ -44,7 +44,7 @@ private func failure(_ message: Data) -> ParsedRequest.Failure? {
 
 @Test func plainSortedPathsAreAccepted() {
     for message in [
-        request("/"), request("/a"), request("/a/b", "/a/c", "/b"), request("/...", "/..a", "/.b"),
+        request("/a"), request("/a/b", "/a/c", "/b"), request("/...", "/..a", "/.b"),
         // `-` ve boşluk `/`'dan önce gelen baytlardır / `-` and space are bytes before `/`
         request("/a/b", "/a b", "/a-b"),
         request([(Array("/\u{1F4C1}".utf8), 1, 1), ([47, 0xFF, 0xFE], 1, 2)]),
@@ -63,7 +63,8 @@ func aPathThatIsNotPlainIsRefused(path: String) {
 
 @Test func repeatedNestedAndUnsortedFoldersAreRefused() {
     for message in [
-        request("/a", "/a"), request("/a", "/a/b"), request("/a", "/a/b/c"), request("/", "/a"),
+        request("/a", "/a"), request("/a", "/a/b"), request("/a", "/a/b/c"), request("/"),
+        request("/", "/a"),
         request("/b", "/a"), request("/a b", "/a/b"),
         request([(Array("/a".utf8), 1, 5), (Array("/b".utf8), 1, 5)]),
     ] {
@@ -388,12 +389,31 @@ func aNameThatIsNotOneComponentIsRefused(name: [UInt8]) throws {
     #expect(tree.sizes(of: tree.root) == NodeSizes(allocated: .max, logical: .max))
 }
 
+/// Kuralına uygun ilk dilim; boyu `size` değerini en az sayıda öğeyle aşar
+/// A proper first chunk; its length passes `size` with as few items as it takes
+func filledChunk(scan: UInt64, over size: Int) -> Data {
+    let items = size / MessageWriter.itemSize + 1
+    var records = Records(scan: scan).folder(0, items: UInt32(items))
+    for _ in 0..<items {
+        records = records.item(Item())
+    }
+    return records.data
+}
+
+@Test func aFullChunkIsAccepted() throws {
+    let request = try #require(AdminScanRequest(for: try ownTree(), scan: 7))
+    var answer = AdminScanAnswer(to: request)
+    let chunk = filledChunk(scan: 7, over: AdminScanFormat.maximumChunkSize * 9 / 10)
+    #expect(chunk.count <= AdminScanFormat.maximumChunkSize)
+    #expect(try !answer.add(chunk))
+}
+
 @Test func anOversizedChunkIsRefused() throws {
     let request = try #require(AdminScanRequest(for: try ownTree(), scan: 7))
     var answer = AdminScanAnswer(to: request)
-    #expect(throws: AdminScanError.malformedAnswer) {
-        try answer.add(Data(count: AdminScanFormat.maximumChunkSize + 1))
-    }
+    // Boyu dışında her şeyi doğru / Everything but its size is in order
+    let oversized = filledChunk(scan: 7, over: AdminScanFormat.maximumChunkSize)
+    #expect(throws: AdminScanError.malformedAnswer) { try answer.add(oversized) }
     // İlk hatadan sonra doğru dilim de kabul edilmez
     // After the first error not even a proper chunk is accepted
     #expect(throws: AdminScanError.malformedAnswer) {

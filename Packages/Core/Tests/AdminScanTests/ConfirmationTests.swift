@@ -13,9 +13,9 @@ private final class FakeAuthorization: AuthorizationSource {
     private struct Session: AuthorizationSession {
         let owner: FakeAuthorization
 
-        func isGrantedWithoutAsking() -> Bool {
+        func hasToAskSomeone() -> Bool {
             owner.note("probe")
-            return owner.hasOldRight
+            return owner.probe()
         }
 
         func ask(prompt: String) -> Bool {
@@ -30,17 +30,17 @@ private final class FakeAuthorization: AuthorizationSource {
 
     private let noted = Mutex<[String]>([])
     private let currentRule: AuthorizationRule?
-    private let hasOldRight: Bool
+    private let probe: @Sendable () -> Bool
     private let acceptsForm: Bool
     private let answer: @Sendable () -> Bool
 
     init(
         rule: AuthorizationRule? = AuthorizationRule(ruleClass: "user", group: "admin"),
-        hasOldRight: Bool = false, acceptsForm: Bool = true,
+        acceptsForm: Bool = true, probe: @escaping @Sendable () -> Bool = { true },
         answer: @escaping @Sendable () -> Bool = { true }
     ) {
         currentRule = rule
-        self.hasOldRight = hasOldRight
+        self.probe = probe
         self.acceptsForm = acceptsForm
         self.answer = answer
     }
@@ -107,7 +107,7 @@ private func confirms(
 /// Hak sorulmadan verilecekse yeni bir evet alınamaz; kullanılmaz
 /// If the right would be given without a question there can be no fresh yes; it is not used
 @Test func anOldConfirmationIsNotUsed() throws {
-    let source = FakeAuthorization(hasOldRight: true)
+    let source = FakeAuthorization(probe: { false })
     let check = ConfirmationCheck(source: source, abandon: {})
     #expect(!confirms(check, proof, try requestMessage()))
     #expect(source.calls == ["form 32", "probe", "end"])
@@ -117,6 +117,8 @@ private func confirms(
     nil, AuthorizationRule(ruleClass: "allow"), AuthorizationRule(ruleClass: "rule"),
     AuthorizationRule(ruleClass: "user", group: "staff"), AuthorizationRule(ruleClass: "user"),
     AuthorizationRule(ruleClass: "user", group: "admin", authenticates: false),
+    AuthorizationRule(ruleClass: "user", group: "admin", isShared: true),
+    AuthorizationRule(ruleClass: "user", group: "admin", acceptsSessionOwner: true),
 ])
 func aRuleThatNeedsNoAdministratorIsRefused(rule: AuthorizationRule?) throws {
     let source = FakeAuthorization(rule: rule)
@@ -126,12 +128,17 @@ func aRuleThatNeedsNoAdministratorIsRefused(rule: AuthorizationRule?) throws {
 }
 
 @Test func theRuleIsReadFromItsDefinition() {
-    var definition: [String: Any] = [
+    let definition: [String: Any] = [
         "class": "user", "group": "admin", "shared": false, "timeout": 300, "allow-root": true,
     ]
     #expect(AuthorizationRule(definition).requiresAnAdministrator)
-    definition["authenticate-user"] = false
-    #expect(!AuthorizationRule(definition).requiresAnAdministrator)
+    for (key, value) in [
+        ("authenticate-user", false), ("shared", true), ("shared", nil), ("session-owner", true),
+    ] as [(String, Bool?)] {
+        var loose = definition
+        loose[key] = value
+        #expect(!AuthorizationRule(loose).requiresAnAdministrator, "\(key)")
+    }
     #expect(!AuthorizationRule(["class": "allow"]).requiresAnAdministrator)
     #expect(!AuthorizationRule([:]).requiresAnAdministrator)
 }
@@ -173,9 +180,38 @@ func aMalformedProofAsksNobody(proof: Data) throws {
     let wasWithdrawn = Flag()
     wasWithdrawn.set()
     #expect(!confirms(check, proof, try requestMessage(), withdrawn: wasWithdrawn))
-    #expect(source.calls == ["form 32", "probe", "end"])
-    // Pencere açılmadı; sürecin bitmesi gerekmez / No dialog was open; the process need not end
+    #expect(source.calls.isEmpty)
+    // Hiçbir şey sorulmadı; sürecin bitmesi gerekmez / Nothing was asked; the process need not end
     #expect(!wasAbandoned.isSet)
+}
+
+@Test func aScanWithdrawnBeforeTheQuestionRaisesNoDialog() throws {
+    let wasWithdrawn = Flag()
+    let source = FakeAuthorization(probe: {
+        wasWithdrawn.set()
+        return true
+    })
+    let check = ConfirmationCheck(source: source, abandon: {})
+    #expect(!confirms(check, proof, try requestMessage(), withdrawn: wasWithdrawn))
+    #expect(eventually { source.calls == ["form 32", "probe", "end"] })
+}
+
+/// Sistem daha soru sorulmadan takılsa da iptal beklemez
+/// A cancel does not wait even if the system hangs before the question
+@Test func aSystemThatHangsBeforeTheQuestionIsLeft() throws {
+    let mayAnswer = DispatchSemaphore(value: 0)
+    let (wasWithdrawn, wasAbandoned) = (Flag(), Flag())
+    let source = FakeAuthorization(probe: {
+        wasWithdrawn.set()
+        mayAnswer.wait()
+        return true
+    })
+    let check = ConfirmationCheck(source: source, abandon: { wasAbandoned.set() })
+    #expect(!confirms(check, proof, try requestMessage(), withdrawn: wasWithdrawn))
+    #expect(wasAbandoned.isSet)
+    mayAnswer.signal()
+    #expect(eventually { source.calls.last == "end" })
+    #expect(source.questions.isEmpty)
 }
 
 /// Pencere açıkken geri çekilen tarama süreci bitirtir; sonra gelen evetin etkisi yoktur
@@ -222,9 +258,14 @@ func aMalformedProofAsksNobody(proof: Data) throws {
         mayAnswer.wait()
         return true
     }
-    var check = ConfirmationCheck(source: source, abandon: {})
+    let wasAbandoned = Flag()
+    var check = ConfirmationCheck(source: source, abandon: { wasAbandoned.set() })
     check.patienceInSeconds = 0.3
+    check.farewellInSeconds = 0.5
     #expect(!confirms(check, proof, try requestMessage()))
+    // Önce hayır gider, sonra süreç ve penceresi / First the no goes out, then the process and its dialog
+    #expect(!wasAbandoned.isSet)
+    #expect(eventually { wasAbandoned.isSet })
     mayAnswer.signal()
     #expect(eventually { source.calls.last == "end" })
 }

@@ -111,8 +111,11 @@ public actor HelperRegistration {
         do {
             try registry.register()
         } catch {
-            // İzin bekleyen kayıt da hata döndürür / A registration that waits for approval fails too
-            guard registry.status() != .notRegistered else {
+            // İzin bekleyen kayıt da hata döndürür. Hatadan sonra `enabled` görünen ise eski kayıt
+            // olabilir; hazır sayılmaz.
+            // A registration that waits for approval fails, too. One that shows as `enabled` after an
+            // error may be the old one; it does not count as ready.
+            guard registry.status() == .requiresApproval else {
                 throw Self.failure(error)
             }
         }
@@ -158,10 +161,12 @@ public actor HelperRegistration {
         return .success((registry, fingerprint))
     }
 
-    /// Kaydın yapıldığı yardımcıyı ve ayarlarını tanır. Bir güvenlik denetimi değildir; imzayı sistem
-    /// ve bağlantı denetler.
-    /// Recognises the helper and the settings that were registered. Not a security check; the system
-    /// and the connection check the signature.
+    /// Kaydın yapıldığı yardımcıyı ve ayarlarını tanır. Bir güvenlik denetimi değildir. Uygulamanın
+    /// bağlandığı yardımcının imzasını bağlantı denetler; sistemin her başlatmada denetleyip
+    /// denetlemediği belgeli değildir (`docs/architecture.md`).
+    /// Recognises the helper and the settings that were registered. Not a security check. The
+    /// connection checks the signature of the helper that the app talks to; whether the system checks
+    /// it at every start is not documented (`docs/architecture.md`).
     static func fingerprint(in bundle: URL, names: HelperNames) -> String? {
         let list = bundle.appending(path: "Contents/Library/LaunchDaemons/\(names.propertyList)")
         guard let settings = try? Data(contentsOf: list),

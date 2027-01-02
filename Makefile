@@ -6,7 +6,7 @@ CATALOGS := $(wildcard App/*.xcstrings)
 export PYTHONDONTWRITEBYTECODE := 1
 
 .PHONY: build test test-package test-scripts check format format-check strings-check personal-data-check \
-	privileges-check bundle-check
+	privileges-check bundle-check store-check
 
 # Evrensel uygulamayı imza kimliği olmadan derler / Builds the universal app without a signing identity
 build:
@@ -47,3 +47,11 @@ privileges-check:
 # Pakette tam olarak beklenen dosyalar var / The bundle holds exactly the files it should
 bundle-check: build
 	python3 scripts/check_bundle.py $(APP)
+
+# Mağaza derlemesinde yönetici taramasından hiçbir şey yoktur; ayrıca derlediği için `check` içinde değildir
+# A store build holds nothing of the administrator scan; not part of `check`, because it builds once more
+store-check:
+	xcodebuild -project App.xcodeproj -scheme App -configuration Release \
+		-derivedDataPath build/StoreData -destination 'generic/platform=macOS' \
+		ARCHS=arm64 ADMIN_SCAN=NO -quiet build
+	python3 scripts/check_bundle.py --store build/StoreData/Build/Products/Release/DiskUsage.app

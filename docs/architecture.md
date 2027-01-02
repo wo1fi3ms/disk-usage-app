@@ -198,7 +198,7 @@ The parts:
 - `AdminScanLink` (both sides): the two XPC interfaces, the proof, `HelperNames` and `SignedIdentity`.
 - `ScanCore`: `FolderReading`, `closedFolders`, `FolderReadings` (what another reading found, checked item by item) and `ScanTree.adding` (the merge). It knows nothing about rights or messages.
 
-A build for the App Store says `ADMIN_SCAN = NO` in `Config/App.xcconfig`. Then the bundle holds neither the helper nor its launchd list, the app links none of the `AdminScan…` products above, and code under `#if ADMIN_SCAN` is not compiled.
+A build for the App Store says `ADMIN_SCAN = NO` in `Config/App.xcconfig`. Then the bundle holds neither the helper nor its launchd list, the app links none of the `AdminScan…` products above, and code under `#if ADMIN_SCAN` is not compiled. `make store-check` builds such an app and checks that; it is not part of `make check`.
 
 ### The helper program
 
@@ -214,14 +214,18 @@ Both ends check the signature of the other before any message counts: the listen
 
 The interface is `version`, `start` and `cancel`, and one call back to the app, `receive`, answered when a chunk has been dealt with. `Data` is the only class allowed. Sizes are checked before anything is decoded.
 
-Nothing waits for ever. The app opens a connection for each scan, asks the helper for a sign of life every 15 seconds and gives up when such a question has stayed unanswered for 45 seconds (noticed at the next of these steps); a quiet scan that is alive is waited for. If the connection is interrupted or lost, the scan ends on both sides and is not resumed. The helper ends the connection when the app no longer acknowledges chunks.
+The app opens a connection for each scan, asks the helper for a sign of life every 15 seconds and gives up when such a question has stayed unanswered for 45 seconds (noticed at the next of these steps); a quiet scan that is alive is waited for. If the connection is interrupted or lost, the scan ends on both sides and is not resumed. The helper ends the connection when the app no longer acknowledges chunks.
+
+One wait has no limit of its own: a file system that does not answer while the helper reads a folder. Reading a large folder is silent for long, too, and the two cannot be told apart. The scan then lasts until it is cancelled or the app quits, both of which work at once; until then other users of the Mac are told that the helper is busy.
+
+The requirement does not name a version. Every release signed with the same team and identifier is accepted by the other end, also an old one. If a release has a hole that matters here, the version of the message format has to be raised with the fix, so that both ends refuse the old one.
 
 ### The confirmation
 
-The helper, not the app, asks an administrator, once for every scan and after the request has arrived. The app only sends the external form of an empty authorization object, which lets the dialog appear in the session of the user, and the language. The form carries no right, so a stolen or repeated one leads to a new dialog and to nothing else. In this order the helper:
+The helper, not the app, asks an administrator, once for every scan and after the request has arrived. The app only sends the external form of an empty authorization object, which lets the dialog appear in the session of the user, and the language. The form carries no right, so a stolen or repeated one does not give a scan. Whoever holds it can raise a dialog of their own on the object, and a right gained that way makes the helper refuse the scan in step 2. In this order the helper:
 
-1. reads the rule of the right `system.privilege.admin` (`kAuthorizationRightExecute`) and refuses unless it makes a member of the group `admin` authenticate;
-2. asks for the right without allowing interaction. If it is given, there is an old confirmation or a rule that asks nobody, and the scan is refused. If not, the next call has to ask someone;
+1. reads the rule of the right `system.privilege.admin` (`kAuthorizationRightExecute`) and refuses unless it makes a member of the group `admin` authenticate, does not share confirmations with other programs and does not accept the owner of the session instead;
+2. asks for the right without allowing interaction. Only the answer "interaction not allowed" leads on: then someone has to be asked. If the right is given, there is an old confirmation or a rule that asks nobody; then, and after any other error, the scan is refused;
 3. asks with interaction. The answer is the return value of this one call and is kept nowhere, so it belongs to the request at hand;
 4. destroys the right and the object.
 
@@ -229,25 +233,27 @@ Nothing is written to the system's authorization database. An own right with a t
 
 | Guarantee | Source |
 |---|---|
-| A call without the interaction flag fails if someone would have to be asked | `Authorization.h`, `kAuthorizationFlagInteractionAllowed` |
+| A call without the interaction flag fails with an error of its own if someone would have to be asked | `Authorization.h`, `kAuthorizationFlagInteractionAllowed`, `errAuthorizationInteractionNotAllowed` |
 | The right gained in the call does not outlive it | `Authorization.h`, `kAuthorizationFlagDestroyRights` |
 | Creating an object without asking for rights raises no dialog | `Authorization.h`, `AuthorizationCreate` |
 | Reading a rule is open to everyone | `AuthorizationDB.h`, `AuthorizationRightGet` |
 | One yes, one scan | Our own code: the answer is a return value, and the scan that asked holds the only slot |
 
-The text of the dialog is written by the helper. It gives the number of folders and says that names, sizes and dates of everything inside are read, for one scan, and that nothing is changed.
+The text of the dialog is written by the helper. It gives the number of folders, not their paths, and says that names, sizes and dates of everything inside are read, for one scan, and that nothing is changed.
 
-If the scan is cancelled while the dialog is open, the helper process ends, and the dialog should go with it: there is no documented call that takes an open dialog away. A dialog without an answer counts as a no after five minutes.
+If the scan is cancelled while the dialog is open, the helper process ends, and the dialog should go with it: there is no documented call that takes an open dialog away. A dialog without an answer counts as a no after five minutes; the no is sent, and a second later the process ends, so that an old dialog does not stand next to a new one.
 
 ### Registration
 
 `HelperRegistration` tells whether the helper is unavailable in this copy (no Developer ID signature, not part of the build, or the app is not in the Applications folder), not registered, waiting for an administrator's approval in System Settings, of another version, or ready. Nothing registers by itself; `register()` and `unregister()` are for a request of the user. Registering goes through `SMAppService`, behind a protocol.
 
-After an update the registration is that of the old helper. `SMAppService.h` recommends to unregister and register again, which `register()` does. To notice this, the app keeps a fingerprint of the helper and its launchd list in its preferences. The fingerprint is no security check.
+After an update the registration is that of the old helper. `SMAppService.h` recommends to unregister and register again, which `register()` does. To notice this, the app keeps a fingerprint of the helper and its launchd list in its preferences. The fingerprint is no security check. It is kept per user, the registration is for the whole Mac: after another user has registered an updated helper, the state is "another version" here although all is well, and registering again ends a scan the other user may be running. An error while registering is passed on, except while the approval is waited for.
 
 ### What only a signed copy can show
 
 Tests, scripts and tools never register a job and never raise an administrator, Touch ID or keychain dialog; `check_privileges.py` keeps such calls in three small files and out of everything else. So these points are not covered by any test: that the dialog appears for every scan and how its text looks, that it disappears with the process, the approval in System Settings, and that two copies with the same Developer ID accept each other.
+
+**A replaced helper** is the most important of them. The checks above protect the connection: the app does not talk to another program in the helper's place. They do not say which program launchd starts. `SMAppService.h` promises a check of the signature when the helper is registered and is silent about later starts. Whoever drags the app to the Applications folder owns its files, so a program running as that user may be able to put another file in the place of the helper. Whether macOS then refuses to start it as root has to be seen with a signed copy before a screen offers the registration.
 
 ### One scan
 
@@ -278,7 +284,7 @@ A folder that does not fit what is left of the limits is left out as a whole and
 
 Neither side trusts the other:
 
-- **The helper** accepts only absolute paths without empty, `.` or `..` parts, in rising order, so that no path repeats or begins with another, and checks counts and lengths. A device and inode may appear only once. A folder inside another one is not recognised if the two paths are spelled differently (upper and lower case, the two paths of the Data volume); it would be read twice. The helper cannot tell whether a folder really is closed to the user: a confirmation covers every folder in the request, whatever it is.
+- **The helper** accepts only absolute paths below `/` without empty, `.` or `..` parts, in rising order, so that no path repeats or begins with another, and checks counts and lengths. A device and inode may appear only once. A folder inside another one is not recognised if the two paths are spelled differently (upper and lower case, the two paths of the Data volume); it would be read twice. The helper cannot tell whether a folder really is closed to the user: a confirmation covers every folder in the request, whatever it is.
 - **The app** accepts only folders it asked for, in the order of the request, and checks counts, names, parents, flags and limits before an item is stored. Flags that the app sets itself are refused. Children are adjacent and there can be no cycles, since parents never go back and always point to an earlier item. Chunks of another scan are skipped; the first error makes the whole answer void.
 
 Cancelling, or losing the connection, stops the workers and sends nothing more. The slot is free once the thread of the scan has left, so a start right after a cancel can still be refused as busy. System calls that do not return, and workers about to leave, can outlive it; with more than 16 of them stuck the next scan ends with `EBUSY`. Whatever goes wrong, the tree of the user's own scan is not touched.

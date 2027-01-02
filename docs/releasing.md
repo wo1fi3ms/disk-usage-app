@@ -65,7 +65,7 @@ The comparison was tested with ad hoc signatures made large on purpose. The main
 python3 scripts/check_bundle.py --stapled <App>.app
 ```
 
-It compares the bundle with the exact list of files, requires the launchd list of the helper to be the expected one to the last key, checks that both programs have the identifiers derived from `Config/App.xcconfig` and no entitlements, and that the helper links only the libraries it needs. The release workflow, the signing script and the check of the signed archive run it, too, so an extra program stops a release.
+It compares the bundle with the exact list of files, requires the launchd list of the helper to be the expected one to the last key, checks that both programs have the identifiers derived from `Config/App.xcconfig` and no entitlements, and that the helper links only the libraries it needs, each in every architecture. The release workflow, the signing script and the check of the signed archive run it, too, so an extra program stops a release.
 
 ## What you cannot verify
 

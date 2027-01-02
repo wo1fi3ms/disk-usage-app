@@ -11,7 +11,11 @@ set -euo pipefail
 output=$SCRIPT_OUTPUT_FILE_0
 rm -f "$output"
 # Mağaza derlemesinde yönetici taraması yoktur / A store build has no administrator scan
-[ "$ADMIN_SCAN" = YES ] || exit 0
+case "$ADMIN_SCAN" in
+    YES) ;;
+    NO) exit 0 ;;
+    *) echo "error: ADMIN_SCAN must be YES or NO" >&2; exit 1 ;;
+esac
 
 app=$PRODUCT_BUNDLE_IDENTIFIER
 label="$app.helper"

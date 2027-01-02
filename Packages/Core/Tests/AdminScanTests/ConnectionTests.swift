@@ -1,10 +1,10 @@
-import AdminScan
 import Dispatch
 import Foundation
 import Synchronization
 import TestSupport
 import Testing
 
+@testable import AdminScan
 @testable import AdminScanClient
 @testable import AdminScanHelper
 @testable import AdminScanLink
@@ -477,7 +477,10 @@ func anUnexpectedReplyEndsTheScan(reply: UInt8) async throws {
 @Test func aMalformedOrOversizedChunkEndsTheScan() async throws {
     let (fixture, _, request) = try closedFolder()
     defer { fixture.remove() }
-    for chunk in [Data([1, 2, 3]), Data(), Data(count: AdminScanFormat.maximumChunkSize + 1)] {
+    for chunk in [
+        Data([1, 2, 3]), Data(),
+        filledChunk(scan: request.scan, over: AdminScanFormat.maximumChunkSize),
+    ] {
         let helper = StandInHelper(chunks: [chunk])
         #expect(await failure(client(helper.endpoint), request) == .answer(.malformedAnswer))
     }

@@ -114,29 +114,51 @@ class BundleTests(unittest.TestCase):
         rights = self.app.parent / "rights.plist"
         rights.write_bytes(plistlib.dumps({"com.apple.security.cs.debugger": True}))
 
-        def found(identifier="org.example.sample.helper", options=(), links=()):
-            for program in ("Sample", "SampleHelper"):
-                command = ["clang", "-o", str(self.app / "Contents/MacOS" / program), str(source)]
-                subprocess.run(command + list(links), check=True, capture_output=True)
+        def found(identifier="org.example.sample.helper", options=(), links=(), store=False):
+            """`links` yalnızca x86_64 diliminde / `links` in the x86_64 slice only"""
+            for program in ("Sample",) if store else ("Sample", "SampleHelper"):
+                slices = []
+                for architecture, extra in (("arm64", ()), ("x86_64", links)):
+                    slices.append(str(self.app.parent / architecture))
+                    command = ["clang", "-arch", architecture, "-o", slices[-1], str(source), *extra]
+                    subprocess.run(command, check=True, capture_output=True)
+                command = ["lipo", "-create", *slices, "-output", str(self.app / "Contents/MacOS" / program)]
+                subprocess.run(command, check=True, capture_output=True)
             for item, arguments in (
                 (self.app / HELPER, ["--identifier", identifier, *options]), (self.app, [])
-            ):
+            )[store:]:
                 command = ["codesign", "--force", "--sign", "-", *arguments, str(item)]
                 subprocess.run(command, check=True, capture_output=True)
-            return check_bundle.problems(self.app, FACTS)
+            return check_bundle.problems(self.app, FACTS, store=store)
 
         self.assertEqual(found(), [])
         self.assertEqual(
             found(identifier="org.example.other"),
-            ["the helper is signed with another identifier than org.example.sample.helper"],
+            [
+                f"the helper is signed with another identifier than org.example.sample.helper ({name})"
+                for name in ("x86_64", "arm64")
+            ],
         )
         self.assertEqual(
-            found(options=["--entitlements", str(rights)]), ["unexpected entitlements: the helper"]
+            found(options=["--entitlements", str(rights)]),
+            [f"unexpected entitlements: the helper ({name})" for name in ("x86_64", "arm64")],
         )
         for framework in ("AppKit", "ServiceManagement"):
             with self.subTest(framework):
                 links = ["-Wl,-needed_framework," + framework]
                 self.assertTrue(any(framework in line for line in found(links=links)))
+
+        # Mağaza paketi / The bundle for the store
+        self.assertIn(f"unexpected file: {HELPER!r}", check_bundle.problems(self.app, FACTS, store=True))
+        shutil.rmtree(self.app / "Contents/Library")
+        (self.app / HELPER).unlink()
+        self.assertEqual(found(store=True), [])
+        self.assertEqual(
+            found(store=True, links=["-Wl,-needed_framework,ServiceManagement"]),
+            ["the store app links ServiceManagement"],
+        )
+        source.write_text('const char *name = "AdminScanClient";\nint main(void) { return !name; }\n')
+        self.assertEqual(found(store=True), ["the store app holds code of the administrator scan"])
 
 
 class OneSourceOfIdentityTests(unittest.TestCase):
@@ -180,6 +202,8 @@ class OneSourceOfIdentityTests(unittest.TestCase):
             self.assertFalse(output.exists())
             other = {**environment, "SCRIPT_OUTPUT_FILE_0": str(Path(folder) / "other.plist")}
             self.assertEqual(subprocess.run(script, env=other, capture_output=True).returncode, 1)
+            unclear = {**environment, "ADMIN_SCAN": "no"}
+            self.assertEqual(subprocess.run(script, env=unclear, capture_output=True).returncode, 1)
 
 
 def check_bundle_sources():
